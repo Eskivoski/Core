@@ -19,6 +19,5 @@ Shared game code and development index.
 | [Battle of Britain](https://github.com/Eskivoski/battle-of-britain) | Air | Planned scenario. |
 | [Operation Barbarossa (Moscow)](https://github.com/Eskivoski/operation-barbarossa) | Land | Planned scenario. |
 | [Operation Market Garden](https://github.com/Eskivoski/market-garden) | Land | Planned scenario. |
-| [Battle of the Coral Sea](https://github.com/Eskivoski/coral-sea) | Aeronaval | Experimental scenario, outside the initial lineup. |
 
 Keep scenario-specific maps, deployment, objectives and configuration in the scenario repositories. Record the engine and content revisions each playable build uses once shared dependencies are integrated. The shared engine and interface directories currently contain documentation only.
