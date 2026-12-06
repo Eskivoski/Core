@@ -24,4 +24,4 @@ Scenario configuration, maps, deployment, sides, objectives, reinforcements and 
 
 ## Current implementation status
 
-The `engine/` and `interface/` directories currently contain documentation and a prototype; they are not yet integrated production modules. Midway still contains separate demo, single-player and multiplayer builds. The scenarios repository records the migration status and will become their shared home as the common contracts are implemented.
+The `engine/` and `interface/` directories currently contain documentation and a prototype; they are not yet integrated production modules. The existing Midway demo, single-player and multiplayer files have been copied under `midway-1942/` in the scenarios repository, but still remain separate builds and have not yet been refactored to use the shared modules. The former per-scenario repositories remain intact until the migration is reviewed.
