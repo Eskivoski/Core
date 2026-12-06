@@ -1,23 +1,27 @@
 # Eskivoski Games
 
-Shared game code and development index.
+Repository map for the Eskivoski Games project. The project is organized into four repositories:
 
-| Area | Purpose |
+| Repository | Responsibility |
 | --- | --- |
-| [Engine](engine/) | Shared simulation, order validation and rules modules. |
-| [In-game interface](interface/) | Shared map controls, unit panels and reports. |
-| [Content library](https://github.com/eskivoski-cpu/eskivoski-games-library) | Unit documentation, capabilities and reusable artwork. |
-| [Website](https://github.com/Eskivoski/eskivoski-website) | Public-facing site and scenario catalogue. |
+| [eskivoski-games-core](https://github.com/Eskivoski/eskivoski-games-core) | Shared game engine and common in-game interface. |
+| [eskivoski-website](https://github.com/Eskivoski/eskivoski-website) | Public website and its server/deployment work. |
+| [eskivoski-games-library](https://github.com/eskivoski-cpu/eskivoski-games-library) | Reusable content pack: units, terrain, capabilities, rules, themes and artwork. This repository is currently under the personal account `eskivoski-cpu`; its intended home is the Eskivoski organization. |
+| [scenarios](https://github.com/Eskivoski/scenarios) | All scenario-specific content, organized by scenario directory. |
 
-## Scenario repositories
+## Core repository layout
 
-| Scenario | Family | Starting point |
-| --- | --- | --- |
-| [Midway](https://github.com/Eskivoski/Midway) | Aeronaval | Existing demo, single player and multiplayer versions. |
-| [Desert War](https://github.com/Eskivoski/desert-war) | Land | Development workspace for the existing prototype. |
-| [The Ardennes](https://github.com/Eskivoski/the-ardennes) | Land | Design and map development. |
-| [Battle of Britain](https://github.com/Eskivoski/battle-of-britain) | Air | Planned scenario. |
-| [Operation Barbarossa (Moscow)](https://github.com/Eskivoski/operation-barbarossa) | Land | Planned scenario. |
-| [Operation Market Garden](https://github.com/Eskivoski/market-garden) | Land | Planned scenario. |
+- [Engine](engine/) — shared simulation, state, orders, validation, rules and saving.
+- [Common interface](interface/) — shared map controls, unit panels and reports.
 
-Keep scenario-specific maps, deployment, objectives and configuration in the scenario repositories. Record the engine and content revisions each playable build uses once shared dependencies are integrated. The shared engine and interface directories currently contain documentation only.
+The engine and common interface are separate modules within this repository. A scenario should consume these shared modules instead of carrying its own copies.
+
+## Scenario repository
+
+All scenario work belongs in the single [scenarios repository](https://github.com/Eskivoski/scenarios), with one directory per scenario. Do not create a separate repository for a scenario.
+
+Scenario configuration, maps, deployment, sides, objectives, reinforcements and events belong with the scenario. Shared units, terrain, capabilities, rules and themes belong in the content pack. Record the engine, interface, pack and scenario schema versions used by each playable build.
+
+## Current implementation status
+
+The `engine/` and `interface/` directories currently contain documentation and a prototype; they are not yet integrated production modules. Midway still contains separate demo, single-player and multiplayer builds. The scenarios repository records the migration status and will become their shared home as the common contracts are implemented.
