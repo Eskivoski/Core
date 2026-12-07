@@ -8,7 +8,7 @@ The shared game engine and common in-game interface live together in this reposi
 | --- | --- |
 | **eskivoski-games-core** | Shared game engine and common in-game interface. |
 | [eskivoski-website](https://github.com/Eskivoski/eskivoski-website) | Website, its server and deployment work. |
-| [eskivoski-games-library](https://github.com/eskivoski-cpu/eskivoski-games-library) | Reusable content pack: units, terrain, capabilities, rules, themes and artwork. It is currently in the personal account `eskivoski-cpu`; its intended home is the Eskivoski organization. |
+| [eskivoski-games-library](https://github.com/Eskivoski/eskivoski-games-library) | Reusable content pack: units, terrain, capabilities, rules, themes and artwork. |
 | [scenarios](https://github.com/Eskivoski/scenarios) | All scenario-specific content, organized by scenario directory. |
 
 ## Core repository layout
@@ -24,4 +24,4 @@ Scenario-specific maps, deployment, sides, objectives, reinforcements and events
 
 ## Current implementation status
 
-The `engine/` and `interface/` directories currently contain documentation and a prototype; they are not yet integrated production modules. Midway remains in its archived source repository and has not yet been migrated to `scenarios/` or refactored to consume the shared modules. The other scenario repositories are archived rollback copies.
+The `engine/` and `interface/` directories currently contain documentation and a prototype; they are not yet integrated production modules. Midway's demo, single-player and multiplayer builds are now consolidated under [midway-1942](https://github.com/Eskivoski/scenarios/tree/main/midway-1942) as separate builds. They have not yet been refactored to consume the shared engine, interface and library modules. The archived source and scenario scaffold repositories remain as rollback copies.
