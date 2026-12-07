@@ -1,0 +1,1797 @@
+"use strict";
+
+function createMidwayEngine({ computerFactory, flightOperations, configuration, units, deployment }) {
+  const { types: TYPES, surface, airCombat, patrol } = configuration;
+  const { carrierCapacity: CARRIER_CAPACITY, shipVisualRange: visualShip, cruiserVisualRange, cruiserAA, landBase } = surface;
+  const { initialInstallations, damagePerHit, runways, runwayDamage, runwayThreshold, runwayRepairDelay,
+    runwayRepairRate, runwayLaunchInterval, legacySpeed } = landBase;
+
+  const INTERNAL_REPLAY = true;
+  const STEP = 0.25;
+  const LIMIT = 420;
+  const DEMO_LIMIT = 360;
+  const timeLimit = s => s.demo ? DEMO_LIMIT : LIMIT;
+  const SCALE = 3;
+  const RADAR = 45;
+  const MEMORY = 30;
+  const NAVAL_IDENTIFICATION = 2;
+  const RESERVE = 5;
+  const carrierCapacity = b => CARRIER_CAPACITY[b?.id] ?? Infinity;
+
+  function aboard(s, b) {
+    let count = 0;
+    for (const g of Object.values(s.flights)) {
+      if (g.state === "air") {
+        if (g.elements.some(e => e.status === "landed" && e.landing === b.id)) count++;
+      } else if (g.state !== "lost" && g.count > 0 && g.base === b.id) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  function hasLandingSpace(s, b, e) {
+    if (b.kind !== "carrier") return true;
+    const group = s.flights[e.group];
+    return group.elements.some(part => part.status === "landed" && part.landing === b.id) ||
+      aboard(s, b) < carrierCapacity(b);
+  }
+  const LAUNCH = 6;
+  const INTERCEPT = 6;
+  const ESCORT_RADIUS = 8;
+  const MAP = { width: 275, height: 200 };
+  const SEARCH_HALF_WIDTH = 20;
+  const searchWaypoints = o => o.route ?? [o.pos];
+  const MIDWAY = { x: MAP.width / 2, y: MAP.height / 2 };
+  const DEPLOY_MIN = 65;
+  const DEPLOY_MAX = 115;
+  const ZONES = {
+    jp: { axis: Math.PI, half: Math.PI / 4, inner: DEPLOY_MIN, outer: DEPLOY_MAX },
+    us: { axis: 0, half: Math.PI / 4, inner: DEPLOY_MIN, outer: DEPLOY_MAX }
+  };
+  const shipVisualRange = b => b.kind === "cruiser" && b.side === "jp" ? cruiserVisualRange : visualShip;
+  const visualAir = 5;
+  const isFloatplane = type => flightOperations.isFloatplane(TYPES[type]);
+  const openingScoutIds = new Set(deployment?.groups.filter(group => group.openingSearch).map(group => group.id));
+
+  const other = side => side === "us" ? "jp" : "us";
+  const point = (x, y) => ({ x, y });
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const copy = p => ({ x: p.x, y: p.y });
+  const outward = (a, b, amount) => {
+    const d = distance(a, b);
+    if (d <= amount || d < 1e-7) return copy(b);
+    return { x: a.x + (b.x - a.x) * amount / d, y: a.y + (b.y - a.y) * amount / d };
+  };
+  const inMap = p => p && p.x >= 0 && p.x <= MAP.width && p.y >= 0 && p.y <= MAP.height;
+  const bearingTo = (from, to) => Math.atan2(to.y - from.y, to.x - from.x);
+  const fromBearing = (from, angle, miles) => point(from.x + Math.cos(angle) * miles, from.y + Math.sin(angle) * miles);
+  const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+  const angleFrom = (angle, axis) => Math.atan2(Math.sin(angle - axis), Math.cos(angle - axis));
+  const sectorPoint = (side, fraction, miles) => {
+    const z = ZONES[side];
+    return fromBearing(MIDWAY, z.axis + (2 * fraction - 1) * z.half, miles);
+  };
+  const PATROL_RADIUS = (TYPES[patrol.type]?.speed ?? 0) * patrol.elapsed / 60;
+  const inZone = (side, p) => {
+    const z = ZONES[side];
+    if (!z || !inMap(p)) return false;
+    const radius = distance(MIDWAY, p);
+    return radius >= z.inner - 1e-7 && radius <= z.outer + 1e-7 &&
+      Math.abs(angleFrom(bearingTo(MIDWAY, p), z.axis)) <= z.half + 1e-7;
+  };
+  const withinMap = p => point(Math.max(0, Math.min(MAP.width, p.x)), Math.max(0, Math.min(MAP.height, p.y)));
+
+  // BEGIN SERVER SIMULATION
+  function base(entry, demo) {
+    const { id, side, typeId, fixed, start } = entry;
+    const { label: name, kind, speed } = units[typeId];
+    const island = kind === "island";
+    const pos = fixed ? copy(fixed) : sectorPoint(side, start.fraction, demo ? entry.demo.range : start.range);
+    return { id, name, side, pos, kind, island, speed: speed ?? legacySpeed,
+      route: [], hp: surface.initialHull, deck: surface.initialDeck, disabledUntil: 0, closedTime: 0, ...(island ? {
+        installations: initialInstallations, runways: runways.slice(), runwayRepairAt: 0, launchBatchSize: 0, nextLaunchBatch: 0
+      } : {}) };
+  }
+
+  function group(id, type, title, home, count) {
+    return { id, type, name: title, side: home.side, base: home.id, home: home.id, origin: home.id, count, initial: count,
+      state: "ready", until: 0, elements: [], order: null, spent: false, armed: false, sorties: 0, searchSorties: 0, package: null };
+  }
+
+  function nextAircraftNumber(numbers, side, title) {
+    const key = side + ":" + title;
+    const number = (numbers.get(key) ?? 0) + 1;
+    numbers.set(key, number);
+    return number;
+  }
+
+  // The current seed lives in the state so a loaded game continues the same random sequence.
+  function attachRandom(s) {
+    s.rng = () => {
+      s.randomState = (s.randomState + 0x6d2b79f5) >>> 0;
+      let value = Math.imul(s.randomState ^ (s.randomState >>> 15), s.randomState | 1);
+      value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+      return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+    };
+    return s;
+  }
+
+  function create({ rng, human = "us", computerSide = null, demo = false } = {}) {
+    const fleet = deployment.surface.filter(entry => !demo || entry.demo);
+    const bases = Object.fromEntries(fleet.map(entry => [entry.id, base(entry, demo)]));
+    const aircraftNumbers = new Map();
+    const flights = {};
+    for (const entry of deployment.groups) {
+      const { id, base: baseId, typeId, count, demoCount, firstLaunchAt, openingSearch, openingPatrol } = entry;
+      if (demo && demoCount === undefined) continue;
+      const { key: type, shortLabel: title, groupRole: role } = units[typeId];
+      const home = bases[baseId];
+      const number = nextAircraftNumber(aircraftNumbers, home.side, title);
+      const flight = group(id, type, { title, role, number }, home, demo ? demoCount : count);
+      if (firstLaunchAt !== undefined) flight.firstLaunchAt = firstLaunchAt;
+      if (openingSearch && computerSide !== flight.side) {
+        const { side, fraction, range } = openingSearch;
+        flight.order = { kind: "search", pos: sectorPoint(side, fraction, range) };
+      }
+      if (openingPatrol) {
+        const zone = ZONES[openingPatrol.side];
+        const bearing = zone.axis + (2 * openingPatrol.fraction - 1) * zone.half;
+        flight.opening = { bearing, heading: bearing };
+      }
+      flights[id] = flight;
+    }
+    const state = {
+      time: 0, phase: "setup", rng, randomState: Math.floor(Math.random() * 4294967296), human, computerSide, demo, bases, flights,
+      intel: { us: {}, jp: {} }, midwayIntel: { installations: 100, assessedAt: null, runway: null, runwayObservedAt: null }, events: { us: [], jp: [] }, engagements: [], replayLosses: [], audit: [], reports: [], aircraftNumbers, nextAI: 0, serial: 1, nextWave: { us: 1, jp: 1 },
+      airContactNumbers: { us: new Map(), jp: new Map() }, results: null
+    };
+    return rng ? state : attachRandom(state);
+  }
+
+  function deploy(s, b, pos) {
+    if (s.phase !== "setup" || b?.side !== s.human || b.island || !inZone(b.side, pos)) return false;
+    b.pos = copy(pos);
+    return true;
+  }
+  // END SERVER SIMULATION
+
+  function patrolStart(g) {
+    const { bearing, heading } = g.opening;
+    const type = TYPES[g.type];
+    const pos = fromBearing(MIDWAY, bearing, type.speed * patrol.elapsed / 60);
+    const edge = (value, limit, direction) => Math.abs(direction) < 1e-9 ? Infinity :
+      ((direction > 0 ? limit : 0) - value) / direction;
+    const reachX = edge(pos.x, MAP.width, Math.cos(heading));
+    const reachY = edge(pos.y, MAP.height, Math.sin(heading));
+    const aim = withinMap(fromBearing(pos, heading, Math.min(95, reachX, reachY)));
+    return { pos, heading, aim, fuel: type.fuel - patrol.elapsed };
+  }
+
+  function setOpeningPatrol(s, g, field, p) {
+    if (s.phase !== "setup" || g?.side !== s.human || !g.opening || !inMap(p) ||
+        !["bearing", "heading"].includes(field)) return false;
+    const origin = field === "bearing" ? MIDWAY : patrolStart(g).pos;
+    if (distance(origin, p) < .1) return false;
+    g.opening[field] = bearingTo(origin, p);
+    return true;
+  }
+
+  // BEGIN SERVER SIMULATION
+  function log(s, side, key, ...args) {
+    const list = s.events[side];
+    const report = { time: s.time, key, args };
+    if (INTERNAL_REPLAY) s.reports.push({ ...report, side });
+    list.unshift(report);
+    if (list.length > 50) list.pop();
+    return report;
+  }
+
+  function deployComputerFleet(s, opponent) {
+    const fleet = Object.values(s.bases).filter(b => b.side === opponent && !b.island);
+    const reverse = s.rng() < .5;
+    const split = opponent === "jp" && s.rng() < .4;
+    const near = .10 + s.rng() * .13;
+    const far = .77 + s.rng() * .13;
+    const lanes = opponent === "jp"
+      ? [near, near + .035, far, split ? .5 : far - .035, near, far]
+      : [near, near + .04, far];
+    for (const [index, ship] of fleet.entries()) {
+      const lane = reverse ? 1 - lanes[index] : lanes[index];
+      const radius = s.demo ? (ship.kind === "cruiser" ? 68 : 73 + s.rng() * 9) :
+        ship.kind === "cruiser" ? 98 : 105 + s.rng() * 9;
+      ship.pos = sectorPoint(opponent, lane, radius);
+      ship.stationLane = lane;
+    }
+  }
+
+  function start(s) {
+    if (s.phase !== "setup") return false;
+    if (s.computerSide) deployComputerFleet(s, s.computerSide);
+    for (const g of Object.values(s.flights).filter(g => g.opening)) {
+      const { pos, heading, aim, fuel } = patrolStart(g);
+      g.state = "air";
+      g.order = { kind: "search", pos: aim };
+      g.elements = [{ ...element(g, s.bases[g.base]), pos, heading, fuel }];
+      scouting(s, g, g.order, g.elements, { alreadyDispersed: true });
+    }
+    s.phase = "play";
+    for (const side of ["us", "jp"]) log(s, side, "evStart");
+    return true;
+  }
+  // END SERVER SIMULATION
+
+  function facility(s, b) {
+    return b.island ? runwayCount(b) > 0 : b.hp > 0 && b.deck > 0 && b.disabledUntil <= s.time;
+  }
+
+  const installationsPercent = b => 100 * b.installations / initialInstallations;
+
+  function serviceFactor(base) {
+    if (!base.island) return 1;
+    const percent = installationsPercent(base);
+    if (percent >= 50) return 2 - percent / 100;
+    if (percent >= 20) return 1.5 + (50 - percent) / 60;
+    return 2;
+  }
+
+  function runwayCount(b) {
+    return b.hp > 0 && b.installations > 0 ? b.runways.filter(condition => condition >= runwayThreshold).length : 0;
+  }
+
+  // BEGIN SERVER SIMULATION
+  function updateRunways(s, b) {
+    if (b.installations <= 0) b.runways.fill(0);
+    b.deck = b.runways.reduce((sum, condition) => sum + condition, 0) / b.runways.length;
+    const repairNeeded = runwayThreshold - Math.max(...b.runways);
+    b.disabledUntil = repairNeeded > 0 ? Math.max(s.time, b.runwayRepairAt) + repairNeeded / runwayRepairRate : s.time;
+  }
+  // END SERVER SIMULATION
+
+  function advanceBase(b, minutes) {
+    let remaining = minutes * (b.routeSpeed ?? b.speed ?? 25) / 60;
+    while (remaining > .0001 && b.route.length) {
+      const next = b.route[0];
+      const d = distance(b.pos, next);
+      if (d > .001) b.heading = Math.atan2(next.y - b.pos.y, next.x - b.pos.x);
+      b.pos = outward(b.pos, next, remaining);
+      remaining -= d;
+      if (remaining >= 0) b.route.shift();
+    }
+  }
+
+  function predict(b, time) {
+    const view = { pos: b.pos, route: b.route.slice(), speed: b.speed, routeSpeed: b.routeSpeed };
+    advanceBase(view, time);
+    return view.pos;
+  }
+
+  function rendezvous(b, pos, speed) {
+    if (!b.route.length || b.island) return { b, eta: distance(b.pos, pos) * 60 / speed, target: b.pos };
+    let lo = 0, hi = distance(b.pos, pos) * 60 / (speed - b.speed) + 0.01;
+    for (let i = 0; i < 11; i++) {
+      const mid = (lo + hi) / 2;
+      if (distance(pos, predict(b, mid)) > mid * speed / 60) lo = mid;
+      else hi = mid;
+    }
+    const target = predict(b, hi);
+    return { b, eta: distance(pos, target) * 60 / speed, target };
+  }
+
+  function landingPlan(s, b, pos, speed) {
+    if (!b || b.hp <= 0 || b.deck <= 0 && !b.island) return null;
+    const flight = rendezvous(b, pos, speed);
+    const wait = Math.max(0, b.disabledUntil - s.time);
+    if (!wait) return flight;
+    // The reopening estimate is reliable for fixed infrastructure.
+    if (!b.island) return null;
+    return { ...flight, eta: Math.max(flight.eta, wait) };
+  }
+
+  const carrierAircraft = (s, g) => TYPES[g.type].carrierOperations !== false &&
+    (s.bases[g.origin].kind === "carrier" || (g.side === "us" && TYPES[g.type].shoreCarrierTransfer));
+
+  function compatibleLandingBase(s, g, b) {
+    return Boolean(b && b.side === g.side && (b.island ||
+      flightOperations.floatplaneBase(TYPES[g.type], g.side, b) || (b.kind === "carrier" && carrierAircraft(s, g))));
+  }
+
+  const assignedHome = (g, e) => e?.kind === "transfer" && !e.returning
+    ? e.target || g.transferDestination || g.home
+    : e?.recoveryBase || g.home;
+
+  function landingOptions(s, g, e, previewBase = null) {
+    const speed = TYPES[g.type].speed;
+    const getBase = b => previewBase?.id === b.id ? previewBase : b;
+    const home = getBase(s.bases[assignedHome(g, e)]);
+    const origin = compatibleLandingBase(s, g, home) && hasLandingSpace(s, home, e)
+      ? landingPlan(s, home, e.pos, speed) : null;
+    const alternatives = [];
+    for (const b of Object.values(s.bases)) {
+      if (b.id === home.id || !compatibleLandingBase(s, g, b) || !hasLandingSpace(s, b, e)) continue;
+      const leg = landingPlan(s, getBase(b), e.pos, speed);
+      if (leg) alternatives.push(leg);
+    }
+    alternatives.sort((a, b) => a.eta - b.eta);
+    return { origin, alternatives };
+  }
+
+  function reachable(s, g, e, previewBase = null) {
+    const { origin, alternatives } = landingOptions(s, g, e, previewBase);
+    if (origin && facility(s, origin.b) && origin.eta <= e.fuel + .03) return origin;
+    return [origin, ...alternatives].filter(leg => leg && leg.eta <= e.fuel + .03)
+      .sort((a, b) => a.eta - b.eta)[0] || null;
+  }
+
+  function coursePlan(s, side, ids, route) {
+    if (s.phase !== "play" || !ids.length) return null;
+    const ships = [...new Set(ids)].map(id => s.bases[id]);
+    if (ships.some(b => !b || b.island || b.hp <= 0 || b.side !== side)) return null;
+    if (route.some(p => !inMap(p))) return null;
+    const speed = Math.min(...ships.map(b => b.speed));
+    if (ships.length === 1 || !route.length) {
+      return ships.map(b => ({ ...b, routeSpeed: speed, route: route.map(copy) }));
+    }
+
+    const center = point(
+      ships.reduce((sum, b) => sum + b.pos.x, 0) / ships.length,
+      ships.reduce((sum, b) => sum + b.pos.y, 0) / ships.length
+    );
+    const firstLeg = route.find(p => distance(center, p) > .01);
+    const heading = firstLeg ? Math.atan2(firstLeg.y - center.y, firstLeg.x - center.x) : 0;
+    const across = point(-Math.sin(heading), Math.cos(heading));
+    // Keep each ship on its side of the formation as it closes on the first waypoint.
+    const lateral = b => (b.pos.x - center.x) * across.x + (b.pos.y - center.y) * across.y;
+    const ranked = ships.slice().sort((a, b) => lateral(a) - lateral(b) || a.id.localeCompare(b.id));
+    const gap = 5; // Nautical miles between assigned positions.
+    const halfWidth = gap * (ships.length - 1) / 2;
+    const marginX = Math.abs(across.x) * halfWidth;
+    const marginY = Math.abs(across.y) * halfWidth;
+    const centers = route.map(p => point(
+      clamp(p.x, marginX, MAP.width - marginX),
+      clamp(p.y, marginY, MAP.height - marginY)
+    ));
+    return ships.map(b => {
+      const offset = ranked.indexOf(b) * gap - halfWidth;
+      const waypoints = centers.map(p => point(
+        clamp(p.x + across.x * offset, 0, MAP.width),
+        clamp(p.y + across.y * offset, 0, MAP.height)
+      ));
+      return { ...b, routeSpeed: speed, route: waypoints };
+    });
+  }
+
+  const validCourses = plans => Boolean(plans?.every(b => b.route.every(inMap)));
+
+  function routeRisk(s, plans) {
+    const preview = { ...s, bases: { ...s.bases } };
+    for (const b of plans) preview.bases[b.id] = b;
+    const affected = new Map();
+    for (const g of Object.values(s.flights)) {
+      if (g.side !== plans[0].side || g.state !== "air") continue;
+      for (const e of g.elements) {
+        if (e.status !== "air") continue;
+        const now = reachable(s, g, e);
+        const then = reachable(preview, g, e);
+        if (now && (!then || now.b.id !== then.b.id)) {
+          const key = JSON.stringify(g.name);
+          if (!affected.has(key) || !then) affected.set(key, { name: g.name, destination: then?.b.name });
+        }
+      }
+    }
+    return [...affected.values()];
+  }
+
+  // BEGIN SERVER SIMULATION
+  function setCourse(s, b, route) {
+    if (s.phase !== "play" || b.island || b.hp <= 0 || route.some(p => !inMap(p))) return false;
+    b.followTarget = null;
+    b.route = route.map(copy);
+    b.routeSpeed = null;
+    if (INTERNAL_REPLAY) s.audit.push({ time: s.time, kind: "course", side: b.side, id: b.id, route });
+    return true;
+  }
+
+  function setCourses(s, side, ids, route) {
+    const plans = coursePlan(s, side, ids, route);
+    if (!validCourses(plans)) return false;
+    for (const b of plans) {
+      s.bases[b.id].followTarget = null;
+      s.bases[b.id].route = b.route;
+      s.bases[b.id].routeSpeed = b.routeSpeed;
+    }
+    if (INTERNAL_REPLAY) s.audit.push({ time: s.time, kind: "course", side, routes: plans.map(b => ({ id: b.id, route: b.route.slice() })) });
+    return true;
+  }
+  // END SERVER SIMULATION
+
+  function contactFor(s, side, id) {
+    const contact = s.intel[side][id];
+    return contact && !contact.sunk && !contact.eliminated && s.time - contact.seen < MEMORY ? contact : undefined;
+  }
+
+  function canShadow(s, cruiser, id) {
+    const contact = cruiser && contactFor(s, cruiser.side, id);
+    return Boolean(s.phase === "play" && cruiser?.hp > 0 && cruiser.side === "jp" &&
+      cruiser.kind === "cruiser" && contact?.kind === "naval" && contact.live &&
+      distance(cruiser.pos, contact.pos) <= shipVisualRange(cruiser));
+  }
+
+  // BEGIN SERVER SIMULATION
+  function shadow(s, side, id, target) {
+    const cruiser = s.bases[id];
+    if (cruiser?.side !== side || !canShadow(s, cruiser, target)) return false;
+    cruiser.followTarget = target;
+    cruiser.routeSpeed = null;
+    cruiser.route = [];
+    log(s, side, "evFollowOrdered", cruiser.name, navalReference(contactFor(s, side, target)));
+    return true;
+  }
+
+  function updateShadow(s, cruiser) {
+    if (!cruiser.followTarget) return;
+    const target = s.bases[cruiser.followTarget];
+    const range = shipVisualRange(cruiser);
+    if (!target || target.hp <= 0 || distance(cruiser.pos, target.pos) > range) {
+      cruiser.followTarget = null;
+      log(s, cruiser.side, "shadowLost", cruiser.name);
+      const heading = cruiser.heading;
+      if (heading == null) return;
+      const x = Math.cos(heading), y = Math.sin(heading);
+      const toX = Math.abs(x) < 1e-9 ? Infinity : ((x > 0 ? MAP.width : 0) - cruiser.pos.x) / x;
+      const toY = Math.abs(y) < 1e-9 ? Infinity : ((y > 0 ? MAP.height : 0) - cruiser.pos.y) / y;
+      cruiser.route = [withinMap(fromBearing(cruiser.pos, heading, Math.min(toX, toY)))];
+      return;
+    }
+    // Leave room for the target to move between visual reports.
+    const bearing = bearingTo(target.pos, cruiser.pos);
+    cruiser.route = [withinMap(fromBearing(target.pos, bearing, range - .5))];
+  }
+  // END SERVER SIMULATION
+
+  function known(s, side) {
+    return Object.values(s.intel[side]).filter(c => !c.sunk && !c.eliminated && s.time - c.seen < MEMORY);
+  }
+
+  function navalStrikeUnlocked(s, side) {
+    // Retained intel includes lost, expired and sunk contacts.
+    return Object.values(s.intel[side]).some(contact =>
+      contact.kind === "naval" && (side === "us" || contact.unitType === "carrier"));
+  }
+
+  function strikeNeedsContact(s, g) {
+    const type = TYPES[g.type];
+    if (!type.strike || type.scout || type.fighter || s.bases[g.base].kind !== "carrier") return false;
+    return !Object.values(s.intel[g.side]).some(contact => contact.kind === "air" || contact.kind === "naval");
+  }
+
+  function canAttackMidway(s, g) {
+    return g.side === "jp" && s.bases.midway.hp > 0 && Boolean(TYPES[g.type].land);
+  }
+
+  function validOrder(s, g, o) {
+    const type = TYPES[g.type];
+    if (o.kind === "search") {
+      const points = searchWaypoints(o);
+      return type.scout && points.length > 0 && points.every(inMap);
+    }
+    if (o.kind === "route") return !strikeNeedsContact(s, g) && o.route.length > 0 && o.route.every(inMap);
+    if (o.kind === "patrol") return Boolean(type.fighter && (!o.pos || inMap(o.pos)));
+    if (o.kind === "attack") {
+      const c = contactFor(s, g.side, o.target);
+      if (!type.strike || (g.state === "air" && (g.spent || !g.armed))) return false;
+      if (o.target === "midway") return canAttackMidway(s, g);
+      return c?.kind === "naval" && navalStrikeUnlocked(s, g.side);
+    }
+    if (o.kind === "intercept") {
+      const c = contactFor(s, g.side, o.target);
+      return Boolean(type.fighter && c?.kind === "air");
+    }
+    if (o.kind === "follow") {
+      const c = contactFor(s, g.side, o.target);
+      return Boolean(type.scout && c?.kind === "naval" && c.live && g.state === "air");
+    }
+    if (o.kind === "escort") {
+      const target = s.flights[o.target];
+      if (!type.fighter) return false;
+      if (o.escortPackage != null) return escortWaveGroups(s, g.side, o.escortPackage).groups.length > 0;
+      return Boolean(target?.side === g.side && target.id !== g.id &&
+        !TYPES[target.type].fighter && ["air", "launching", "ready", "service"].includes(target.state));
+    }
+    if (o.kind === "transfer") {
+      const base = s.bases[o.target];
+      const suitable = isFloatplane(g.type) ? g.state === "air" && flightOperations.floatplaneBase(type, g.side, base) :
+        base?.kind === "carrier" ? carrierAircraft(s, g) :
+        base?.island && g.side === "us" && s.bases[g.base].kind === "carrier";
+      return Boolean(suitable && base.side === g.side && base.id !== g.base && facility(s, base) &&
+        (g.state === "air"
+          ? g.elements.some(e => e.status === "air" && !e.engagement && rendezvous(base, e.pos, type.speed).eta <= e.fuel)
+          : rendezvous(base, s.bases[g.base].pos, type.speed).eta + RESERVE <= type.fuel));
+    }
+    return o.kind === "return" && g.state === "air";
+  }
+
+  function offsetSearchPath(center, offset) {
+    if (!offset) return center.map(copy);
+    const shifted = [];
+    for (let index = 1; index < center.length; index++) {
+      const a = center[index - 1], b = center[index];
+      const length = distance(a, b);
+      const x = (a.y - b.y) * offset / length;
+      const y = (b.x - a.x) * offset / length;
+      // A bevel at each turn prevents a sharp bend widening the corridor.
+      shifted.push(withinMap(point(a.x + x, a.y + y)), withinMap(point(b.x + x, b.y + y)));
+    }
+    return shifted;
+  }
+
+  function searchPlan(s, g, o, air) {
+    if (g.state === "air" && !air.length) return null;
+    const origin = air.length ? point(
+      air.reduce((sum, e) => sum + e.pos.x, 0) / air.length,
+      air.reduce((sum, e) => sum + e.pos.y, 0) / air.length
+    ) : s.bases[g.base].pos;
+    const center = [copy(origin)];
+    for (const p of searchWaypoints(o)) {
+      if (distance(center.at(-1), p) > .1) center.push(copy(p));
+    }
+    if (center.length < 2) return null;
+    const count = air.length > 1 ? air.length : Math.ceil((air[0]?.count ?? g.count) / 2);
+    const radius = Math.min(TYPES[g.type].sea, count > 1 ? 10 : SEARCH_HALF_WIDTH);
+    const preferredSpacing = 2 * radius - 2;
+    const halfSpread = Math.min(SEARCH_HALF_WIDTH - radius, (count - 1) * preferredSpacing / 2);
+    const halfWidth = halfSpread + radius;
+    const tracks = Array.from({ length: count }, (_, index) => {
+      const offset = count === 1 ? 0 : (2 * index / (count - 1) - 1) * halfSpread;
+      const path = offsetSearchPath(center, offset);
+      return offset ? path : path.slice(1);
+    });
+    return {
+      center, halfWidth, radius, tracks,
+      left: offsetSearchPath(center, -halfWidth), right: offsetSearchPath(center, halfWidth)
+    };
+  }
+
+  function searchPreview(s, g, o) {
+    if (!g.count || !validOrder(s, g, o)) return null;
+    return searchPlan(s, g, o, g.elements.filter(e => canIssue(s, g, e, o)));
+  }
+
+  // BEGIN SERVER SIMULATION
+  function scouting(s, g, o, air, { alreadyDispersed = false } = {}) {
+    const plan = searchPlan(s, g, o, air);
+    if (!plan) return false;
+    g.searchPattern = plan;
+    if (air.length === 1 && plan.tracks.length > 1) {
+      const current = air[0];
+      g.elements = g.elements.filter(e => e !== current);
+      let remaining = current.count;
+      plan.tracks.forEach((route, index) => {
+        const count = Math.min(remaining, 2);
+        const remainingRoute = route.slice();
+        // The opening patrol has already had time to spread onto its search tracks.
+        const start = alreadyDispersed && remainingRoute.length > 1 ? remainingRoute.shift() : current.pos;
+        g.elements.push({ ...current, id: current.id + "-" + index, pos: copy(start),
+          count, route: remainingRoute, kind: "search", target: null, returning: false, landing: null,
+          orbitSince: null });
+        remaining -= count;
+      });
+    } else {
+      air.forEach((e, index) => {
+        e.route = plan.tracks[index].slice();
+        e.orbitSince = null;
+        e.kind = "search";
+        e.target = null;
+        e.returning = false;
+        e.landing = null;
+      });
+    }
+    return true;
+  }
+  // END SERVER SIMULATION
+
+  function searchCanSee({ e, g }, pos) {
+    const pattern = e.kind === "search" && !e.returning && e.orbitSince == null ? g.searchPattern : null;
+    if (distance(e.pos, pos) > (pattern?.radius ?? TYPES[g.type].sea)) return false;
+    if (!pattern) return true;
+    const { center, halfWidth } = pattern;
+    return center.slice(1).some((end, index) => {
+      const start = center[index];
+      const dx = end.x - start.x, dy = end.y - start.y;
+      const along = clamp(((pos.x - start.x) * dx + (pos.y - start.y) * dy) / (dx * dx + dy * dy), 0, 1);
+      return distance(pos, point(start.x + dx * along, start.y + dy * along)) <= halfWidth;
+    });
+  }
+
+  const inCombat = g => g?.elements.some(e => e.status === "air" && e.engagement) ?? false;
+
+  function canIssue(s, g, e, o) {
+    if (e.status !== "air" || e.engagement || e.fuel <= 0) return false;
+    if (o.kind === "transfer") {
+      return rendezvous(s.bases[o.target], e.pos, TYPES[g.type].speed).eta <= e.fuel;
+    }
+    if (!e.returning || o.kind === "return") return true;
+    const recovery = reachable(s, g, e);
+    return recovery ? e.fuel > recovery.eta + RESERVE : orphanedScout(s, g, e);
+  }
+
+  function followCandidates(s, g, o) {
+    if (inCombat(g) || !validOrder(s, g, o)) return [];
+    const c = contactFor(s, g.side, o.target);
+    return g.elements.filter(e => canIssue(s, g, e, o) && distance(e.pos, c.pos) <= TYPES[g.type].sea + .25);
+  }
+
+  const canFollow = (s, g, id) => followCandidates(s, g, { kind: "follow", target: id }).length > 0;
+
+  // BEGIN SERVER SIMULATION
+  function apply(s, g, o) {
+    if (g.side !== s.computerSide && inCombat(g)) return false;
+    const units = g.elements.filter(e => canIssue(s, g, e, o));
+    if (!units.length) return false;
+    if (o.kind === "follow") {
+      const c = contactFor(s, g.side, o.target);
+      const inSight = followCandidates(s, g, o);
+      if (!inSight.length) return false;
+      inSight.sort((a, b) => distance(a.pos, c.pos) - distance(b.pos, c.pos));
+      const e = inSight[0];
+      e.kind = "follow"; e.target = o.target; e.last = copy(c.pos); e.route = []; e.returning = false; e.landing = null;
+      e.orbitSince = null;
+      return true;
+    }
+    if (o.kind === "search") return scouting(s, g, o, units);
+    for (const e of units) {
+      if (o.kind !== "transfer") assignRecoveryBase(s, g, e);
+      if (g.side !== s.computerSide && e.kind === "intercept" && e.automaticIntercept && e.target) {
+        (e.cancelledPatrolContacts ??= new Set()).add(e.target);
+      }
+      const wasAutomatic = e.automaticIntercept;
+      e.automaticIntercept = false;
+      const contact = o.kind === "intercept" && contactFor(s, g.side, o.target);
+      if (TYPES[contact?.unitType]?.scout) {
+        const { kind, route, posOrder, target, escortPackage, last, searchSince, returning, patrolReturn, orbitSince, orbitBearing, routeEnd } = e;
+        e.beforeScout ??= { order: g.order, package: g.package, automaticIntercept: wasAutomatic,
+          mission: { kind, route, posOrder, target, escortPackage, last, searchSince, returning, patrolReturn, orbitSince, orbitBearing, routeEnd } };
+      } else delete e.beforeScout;
+      e.orbitSince = e.scoutPursuitSince = null;
+      const resumePatrol = o.kind === "intercept" && (e.kind === "patrol" || e.patrolReturn);
+      e.kind = o.kind;
+      e.route = o.route?.map(copy) || [];
+      e.routeEnd = o.kind === "route" ? copy(e.route.at(-1)) : null;
+      if (!resumePatrol) e.posOrder = o.pos && copy(o.pos);
+      e.target = o.target || null;
+      e.escortPackage = o.escortPackage ?? null;
+      e.last = o.target && contactFor(s, g.side, o.target) ? copy(contactFor(s, g.side, o.target).pos) : null;
+      e.searchSince = null;
+      e.returning = o.kind === "return";
+      e.landing = null;
+      e.patrolReturn = resumePatrol;
+      if (o.kind === "intercept") e.fought?.delete(o.target);
+    }
+    return true;
+  }
+
+  function order(s, side, ids, o) {
+    if (s.phase === "setup" && side === s.human && o.kind === "search") {
+      const scouts = [...new Set(ids)].map(id => s.flights[id]).filter(g =>
+        g?.side === side && openingScoutIds.has(g.id) && validOrder(s, g, o));
+      for (const scout of scouts) scout.order = o;
+      return scouts.map(scout => scout.id);
+    }
+    if (s.phase !== "play") return [];
+    const target = o.kind === "escort" ? s.flights[o.target] : null;
+    if (target?.side === side && target.package != null && target.order?.kind === "attack") {
+      o = { kind: "escort", escortPackage: target.package };
+    }
+    const selected = [...new Set(ids)].map(id => s.flights[id]).filter(g =>
+      g?.side === side && g.count > 0 && validOrder(s, g, o) &&
+      (o.kind === "follow" ? canFollow(s, g, o.target) :
+        g.state !== "air" || g.elements.some(e => canIssue(s, g, e, o))));
+    const assigned = [];
+    const interceptContact = o.kind === "intercept" && contactFor(s, side, o.target);
+    for (const g of selected) {
+      if (g.state === "air" && !apply(s, g, o)) continue;
+      const visualScramble = side !== s.computerSide && g.state !== "air" &&
+        s.bases[g.base].kind === "carrier" && interceptContact?.live && interceptContact.source === "visual";
+      g.transferDestination = o.kind === "transfer" ? o.target : null;
+      if (o.kind === "transfer") {
+        for (const e of g.elements) {
+          e.deniedLanding = null;
+          e.noBaseReported = false;
+        }
+      }
+      g.order = visualScramble ? { ...o, visualScramble: true } : o;
+      g.package = null;
+      if (o.kind === "follow") {
+        log(s, side, "evFollowOrdered", g.name, navalReference(contactFor(s, side, o.target)));
+      }
+      assigned.push(g.id);
+    }
+    if (o.kind === "attack" && assigned.length) {
+      const fighters = [...new Set(ids)].map(id => s.flights[id]).filter(g =>
+        g?.side === side && g.count > 0 && TYPES[g.type].fighter &&
+        (g.state !== "air" || g.elements.some(e => canIssue(s, g, e, { kind: "escort" }))));
+      if (assigned.length > 1 || fighters.length) {
+        const wave = s.nextWave[side]++;
+        for (const id of assigned) s.flights[id].package = wave;
+        const escort = { kind: "escort", escortPackage: wave };
+        for (const g of fighters) {
+          if (g.state === "air" && !apply(s, g, escort)) continue;
+          g.order = escort;
+          g.package = null;
+          assigned.push(g.id);
+        }
+      }
+    }
+    if (INTERNAL_REPLAY && assigned.length) {
+      s.audit.push({ time: s.time, kind: "order", side, units: assigned.map(id => ({ id, order: s.flights[id].order })) });
+    }
+    return assigned;
+  }
+
+  function retargetWave(s, side, id, target) {
+    const member = s.flights[id];
+    if (s.phase !== "play" || member?.side !== side || !isWaveMember(member)) return [];
+    const groups = waveGroups(s, side, member.package);
+    const order = { kind: "attack", target };
+    if (groups.some(g => (side === s.human && inCombat(g)) || !validOrder(s, g, order))) return [];
+    const sighting = contactFor(s, side, target);
+    for (const g of groups) {
+      g.order = order;
+      for (const e of g.elements.filter(pendingStrike)) {
+        e.kind = "attack";
+        e.orbitSince = null;
+        e.posOrder = null;
+        e.target = target;
+        e.last = sighting ? copy(sighting.pos) : null;
+        e.searchSince = null;
+      }
+    }
+    if (INTERNAL_REPLAY) s.audit.push({ time: s.time, kind: "retarget", side, target, units: groups.map(g => g.id) });
+    return groups.map(g => g.id);
+  }
+  // END SERVER SIMULATION
+
+  function waveReturnGroups(s, side, wave) {
+    if (wave == null) return [];
+    return Object.values(s.flights).filter(g => g.side === side &&
+      (g.package === wave || g.order?.escortPackage === wave) &&
+      (g.state === "air" ? g.elements.some(e => e.status === "air" && !e.returning) :
+        waitingToLaunch(g)));
+  }
+
+  // BEGIN SERVER SIMULATION
+  function returnWave(s, side, wave) {
+    if (s.phase !== "play") return [];
+    const groups = waveReturnGroups(s, side, wave);
+    if (groups.some(inCombat)) return [];
+    return groups.filter(g => {
+      if (g.state !== "air") return cancelOrder(g);
+      if (!apply(s, g, { kind: "return" })) return false;
+      // Keep the original wave number visible until the group lands.
+      g.order = { kind: "return" };
+      g.package = wave;
+      return true;
+    }).map(g => g.id);
+  }
+
+  function element(g, b) {
+    return { id: g.id + "-" + (++g.sorties), group: g.id, pos: copy(b.pos), count: g.count, fuel: TYPES[g.type].fuel,
+      kind: "route", route: [], target: null, status: "air", engagement: null, returning: false, last: null };
+  }
+
+  function scheduleMidwayLaunches(s, groups) {
+    const base = s.bases.midway;
+    const open = runwayCount(base);
+    const pending = groups.filter(g => g.base === base.id && g.state === "launching");
+    for (const g of pending) g.until = g.launchReadyAt;
+    if (!open || open === base.runways.length) {
+      base.launchBatchSize = 0;
+      base.nextLaunchBatch = 0;
+      return;
+    }
+    const due = pending.filter(g => g.launchReadyAt <= s.time)
+      .sort((a, b) => a.launchReadyAt - b.launchReadyAt);
+    const preparing = pending.filter(g => g.launchReadyAt > s.time);
+    const cohorts = new Map();
+    for (const g of preparing) {
+      const cohort = cohorts.get(g.launchReadyAt) ?? [];
+      cohort.push(g);
+      cohorts.set(g.launchReadyAt, cohort);
+    }
+    for (const [readyAt, cohort] of cohorts) {
+      const capacity = Math.ceil(cohort.length * open / base.runways.length);
+      cohort.forEach((g, index) => {
+        g.until = readyAt + Math.floor(index / capacity) * runwayLaunchInterval;
+      });
+    }
+    if (!due.length) {
+      if (s.time >= base.nextLaunchBatch) base.launchBatchSize = 0;
+      return;
+    }
+    base.launchBatchSize ||= due.length;
+    const perBatch = Math.ceil(base.launchBatchSize * open / base.runways.length);
+    const next = Math.max(s.time, base.nextLaunchBatch);
+    due.forEach((g, index) => {
+      g.until = next + Math.floor(index / perBatch) * runwayLaunchInterval;
+    });
+    if (next === s.time) base.nextLaunchBatch = next + runwayLaunchInterval;
+    const nextFree = next + Math.ceil(due.length / perBatch) * runwayLaunchInterval;
+    for (const g of preparing) g.until = Math.max(g.until, nextFree);
+  }
+
+  function launch(s, g) {
+    const b = s.bases[g.base];
+    if (g.state === "service" && b.island) {
+      if (b.installations <= 0) return;
+      g.serviceRemaining = Math.max(0, g.serviceRemaining - STEP / serviceFactor(b));
+      g.until = s.time + g.serviceRemaining * serviceFactor(b);
+    }
+    if (g.state === "service" && g.until <= s.time) {
+      g.state = "ready";
+      g.spent = false;
+    }
+    if (g.state === "ready" && g.order && facility(s, b)) {
+      const o = g.order;
+      if (!validOrder(s, g, o)) {
+        cancelOrder(g);
+        if (o.kind === "transfer") log(s, g.side, "evCancelTransfer", g.name, s.bases[o.target].name);
+        else log(s, g.side, "evCancelContact", g.name);
+        return;
+      }
+      // A manual carrier scramble can pursue a contact sighted visually when ordered.
+      if (o.kind === "intercept" && !o.visualScramble && !launchCanReach(s, g, o.target, LAUNCH)) {
+        g.order = null;
+        log(s, g.side, "evCancelIntercept", g.name);
+        return;
+      }
+      g.state = "launching";
+      g.launchReadyAt = g.until = flightOperations.launchReadyAt(g, s.time, LAUNCH);
+    }
+    if (g.state !== "launching" || g.until > s.time) return;
+    if (!facility(s, b)) {
+      if (b.island) return;
+      g.state = "ready";
+      return;
+    }
+    if (!g.order || !validOrder(s, g, g.order)) {
+      if (g.order?.kind === "intercept") log(s, g.side, "evCancelContact", g.name);
+      if (g.order?.kind === "transfer") log(s, g.side, "evCancelTransfer", g.name, s.bases[g.order.target].name);
+      cancelOrder(g);
+      g.state = "ready";
+      return;
+    }
+    if (g.order.kind === "intercept" && b.island && s.time > g.launchReadyAt &&
+        !launchCanReach(s, g, g.order.target, 0)) {
+      g.state = "ready";
+      g.order = null;
+      log(s, g.side, "evCancelIntercept", g.name);
+      return;
+    }
+    g.state = "air";
+    g.armed = Boolean(TYPES[g.type].strike && (!TYPES[g.type].scout || g.order.kind === "attack"));
+    g.elements = [element(g, b)];
+    if (!apply(s, g, g.order)) {
+      g.state = "ready";
+      g.elements = [];
+      g.order = null;
+      return;
+    }
+    log(s, g.side, "evLaunch", g.name, b.name);
+    observeMidwayOperations(s, b);
+  }
+
+  function combatEnd(s) {
+    for (const fight of s.engagements) {
+      if (fight.until > s.time || fight.finished) continue;
+      fight.finished = true;
+      const attacker = fight.a, defender = fight.d;
+      const ag = s.flights[attacker.group], dg = s.flights[defender.group];
+      const a = TYPES[ag.type], d = TYPES[dg.type];
+      const aCount = attacker.count;
+      const dCount = defender.count;
+      const escort = fight.escort;
+      const eg = escort && s.flights[escort.group];
+      const ef = escort ? TYPES[eg.type].fighter : 0;
+      const dStrength = d.fighter || d.defense;
+      const cover = escort ? Math.min(.82, .20 + escort.count * ef / Math.max(1, aCount * a.fighter) * .5) : 0;
+      const expectedLoss = aCount * a.fighter * (d.fighter ? .26 : .48) *
+        (d.fighter ? 1 / dStrength : 1 - d.defense) * (1 - cover);
+      const scoutFactor = airCombat.scoutMatchups[ag.type]?.[dg.type] ?? airCombat.scoutInterceptionFactor;
+      const scoutLoss = Math.min(expectedLoss * scoutFactor, dCount * .5);
+      if (INTERNAL_REPLAY) s.audit.push({ time: s.time, kind: "airCombat", attacker: ag.id, defender: dg.id, escort: eg?.id });
+      const killedD = Math.min(dCount, roll(s, d.scout ? scoutLoss : expectedLoss));
+      const killedA = Math.min(aCount, roll(s, dCount * dStrength * (d.fighter ? .25 : .28) + (escort ? escort.count * ef * .23 : 0)));
+      const killedEscort = escort ? Math.min(escort.count, roll(s, Math.max(0, aCount * a.fighter * cover * .26))) : 0;
+      observeAirLoss(s, ag.side, defender, killedD);
+      observeAirLoss(s, dg.side, attacker, killedA);
+      if (escort) observeAirLoss(s, ag.side, escort, killedEscort);
+      applyLoss(ag, attacker, killedA);
+      applyLoss(dg, defender, killedD);
+      if (escort) applyLoss(eg, escort, killedEscort);
+      attacker.engagement = null;
+      defender.engagement = null;
+      if (escort) escort.engagement = null;
+      if (attacker.kind === "intercept" && !attacker.returning && !resumeScoutOrder(s, ag, attacker)) {
+        attacker.kind = attacker.patrolReturn ? "patrol" : "route";
+        attacker.target = null;
+        attacker.last = null;
+        attacker.patrolReturn = false;
+        attacker.route = [];
+      }
+      const opposingAttacker = airReference(s.intel[dg.side][attacker.id]);
+      const opposingDefender = airReference(s.intel[ag.side][defender.id]);
+      log(s, ag.side, "evIntercept", ag.name, killedA, killedD + killedEscort, opposingDefender);
+      if (escort) log(s, dg.side, "evInterceptedEscort", dg.name, killedD, killedEscort, killedA, opposingAttacker);
+      else log(s, dg.side, "evIntercepted", dg.name, killedD, killedA, opposingAttacker);
+      for (const [group, element, audience] of [[ag, attacker, dg.side], [dg, defender, ag.side], [eg, escort, ag.side]]) {
+        if (group && !group.count) reportFlightLoss(s, group, audience, element);
+      }
+    }
+    s.engagements = s.engagements.filter(f => !f.finished);
+  }
+
+  function roll(s, expected) {
+    const spread = s.rng(), rounding = s.rng();
+    const value = Math.max(0, expected * (.80 + spread * .4));
+    const result = Math.floor(value) + (rounding < value % 1 ? 1 : 0);
+    if (INTERNAL_REPLAY) s.audit.push({ time: s.time, kind: "roll", expected, spread, rounding, result });
+    return result;
+  }
+
+  function applyLoss(g, e, count) {
+    const loss = Math.min(e.count, count);
+    e.count -= loss;
+    g.count -= loss;
+    if (!e.count) e.status = "lost";
+  }
+
+  function dogfight(s, e, target) {
+    if (e.engagement || target.engagement || e.status !== "air" || target.status !== "air") return false;
+    e.fought ??= new Set();
+    if (e.fought.has(target.id)) return false;
+    e.fought.add(target.id);
+    const ag = s.flights[e.group], dg = s.flights[target.group];
+    let escort = null;
+    for (const g of Object.values(s.flights)) {
+      if (g.side !== dg.side || !TYPES[g.type].fighter || g.id === dg.id) continue;
+      escort = g.elements.find(unit => unit.kind === "escort" && unit.status === "air" &&
+        escortsFlight(s, g.side, unit, dg, target) &&
+        !unit.engagement && !unit.returning && distance(unit.pos, target.pos) <= ESCORT_RADIUS);
+      if (escort) break;
+    }
+    const fight = { a: e, d: target, escort, until: s.time + INTERCEPT, velocity: target.motion || { x: 0, y: 0 } };
+    e.engagement = fight;
+    target.engagement = fight;
+    if (TYPES[dg.type].scout && target.kind === "follow" && !target.returning) {
+      beginOrbit(target);
+      if (dg.order?.kind === "follow" && !dg.elements.some(unit =>
+        unit.status === "air" && unit.kind === "follow" && !unit.returning)) dg.order = null;
+    }
+    if (escort) escort.engagement = fight;
+    s.engagements.push(fight);
+    const defenderReport = identifyCombatContact(s, ag.side, dg, target);
+    const attackerReport = identifyCombatContact(s, dg.side, ag, e);
+    if (escort) identifyCombatContact(s, ag.side, s.flights[escort.group], escort);
+    log(s, ag.side, "evEngage", ag.name, airReference(defenderReport));
+    Object.assign(log(s, dg.side, "evUnderIntercept", dg.name, airReference(attackerReport)), { unit: dg.id, element: target.id });
+    return true;
+  }
+
+  function loseParkedAircraft(s, b) {
+    for (const parked of Object.values(s.flights)) {
+      if (parked.base === b.id && parked.state !== "air" && parked.state !== "lost") {
+        parked.count = 0; parked.state = "lost"; parked.order = null;
+        reportFlightLoss(s, parked);
+      } else if (parked.state === "air" && parked.count) {
+        for (const unit of parked.elements) {
+          if (unit.status === "landed" && unit.landing === b.id) applyLoss(parked, unit, unit.count);
+        }
+        if (!parked.count) reportFlightLoss(s, parked, undefined, parked.elements.find(unit => unit.landing === b.id));
+      }
+    }
+  }
+
+  function normalizeLoadedMidway(s) {
+    const b = s.bases.midway;
+    if (b.installations > 0) return;
+    updateRunways(s, b);
+    if (b.hp <= 0) return;
+    b.hp = 0;
+    b.lostAt = s.time;
+    loseParkedAircraft(s, b);
+    const report = log(s, b.side, "evBaseDestroyed", b.name);
+    report.unit = b.id;
+    s.replayLosses.push({ ...report, side: b.side });
+    if (s.midwayIntel.installations === 0 && s.midwayIntel.assessedAt != null) {
+      Object.assign(s.midwayIntel, { destroyed: true, runway: false, runwayObservedAt: s.time });
+    }
+  }
+
+  function airstrike(s, g, e, b) {
+    const type = TYPES[g.type];
+    const sighting = s.intel[g.side][b.id];
+    const target = b.island ? b.name : navalReference(sighting);
+    const impact = b.island ? type.land : type.strike;
+    if (!impact || g.spent || b.hp <= 0) return;
+    const escortAA = Object.values(s.bases).filter(ship => ship.kind === "cruiser" && ship.side === b.side &&
+      ship.id !== b.id && ship.hp > 0 && distance(ship.pos, b.pos) <= cruiserAA.escortRange).length;
+    if (INTERNAL_REPLAY) s.audit.push({ time: s.time, kind: "strike", side: g.side, unit: g.id, target: b.id });
+    const aa = Math.min(e.count, roll(s, e.count * (b.island ? .09 : .12) + .2 + escortAA * cruiserAA.escortFire));
+    applyLoss(g, e, aa);
+    const hits = roll(s, e.count * impact);
+    if (hits > 0) {
+      if (b.island) {
+        b.installations = Math.max(0, b.installations - hits * damagePerHit);
+        b.runwayRepairAt = s.time + runwayRepairDelay;
+        for (let hit = 0; hit < hits; hit++) {
+          const open = b.runways.filter(condition => condition >= runwayThreshold);
+          const condition = open.length ? Math.min(...open) : Math.max(...b.runways);
+          const runway = b.runways.indexOf(condition);
+          b.runways[runway] = Math.max(0, condition - runwayDamage[runway]);
+        }
+        updateRunways(s, b);
+        if (b.installations === 0) b.hp = 0;
+      } else {
+        b.hp = Math.max(0, b.hp - hits * (type.role === "Torpedero" ? 21 : 15));
+        b.deck = Math.max(0, b.deck - hits * 18);
+        b.disabledUntil = Math.max(b.disabledUntil, s.time + 16 + 8 * hits);
+        if (b.deck <= 0) {
+          b.deck = 1;
+          b.disabledUntil += 24;
+        }
+      }
+      if (sighting?.unitType && b.hp > 0) updateDamage(s, sighting, b);
+      if (b.hp <= 0) {
+        b.lostAt = s.time;
+        if (!b.island) s.intel[g.side][b.id] = { ...sighting, id: b.id, kind: "naval", label: b.name, unitType: b.kind,
+          pos: copy(b.pos), live: false, seen: s.time, assessedAt: s.time, sunkAt: s.time, sunk: true };
+        b.route = [];
+        loseParkedAircraft(s, b);
+      }
+    }
+    log(s, g.side, b.hp <= 0 ? (b.island ? "evStrikeDestroyedBase" : "evStrikeSunk") : "evStrike", g.name, target, hits, aa);
+    const impactReport = hits === 0 ? "evHit" : !facility(s, b) ? "evHitClosed" : b.island ? "evHitRunway" : "evHitDeck";
+    const report = b.hp <= 0 ? log(s, b.side, b.island ? "evBaseDestroyed" : "evShipSunk", b.name) : log(s, b.side, impactReport, b.name, hits);
+    report.unit = b.id;
+    if (b.hp <= 0) s.replayLosses.push({ ...report, side: b.side });
+    if (b.island && g.side === "jp") {
+      const intel = s.midwayIntel;
+      intel.destroyed = b.hp === 0;
+      intel.installations = b.installations ? Math.max(1, Math.round(installationsPercent(b))) : 0;
+      intel.assessedAt = s.time;
+      intel.runway = facility(s, b);
+      intel.runwayObservedAt = s.time;
+    }
+    if (!g.count) reportFlightLoss(s, g, b.side, e);
+    g.spent = true;
+    e.returning = true;
+    if (b.hp <= 0) {
+      for (const pending of Object.values(s.flights)) {
+        if (pending.side !== g.side || pending.order?.kind !== "attack" ||
+            pending.order.target !== b.id) continue;
+        if (waitingToLaunch(pending)) {
+          cancelOrder(pending);
+          continue;
+        }
+        holdStrike(s, pending, b.id);
+      }
+    }
+  }
+
+  function detect(s) {
+    const groups = Object.values(s.flights);
+    const flying = groups.flatMap(g => g.elements.filter(e => e.status === "air").map(e => ({ e, g })));
+    for (const side of ["us", "jp"]) {
+      const ownBases = Object.values(s.bases).filter(b => b.side === side && b.hp > 0);
+      const hostileBases = Object.values(s.bases).filter(b => b.side !== side && !b.island && b.hp > 0);
+      const ownAir = flying.filter(f => f.g.side === side);
+      const hostiles = flying.filter(f => f.g.side !== side);
+      for (const c of Object.values(s.intel[side])) c.live = false;
+      for (const b of hostileBases) {
+        const visual = ownAir.some(f => searchCanSee(f, b.pos)) ||
+          ownBases.some(observer => distance(observer.pos, b.pos) <= shipVisualRange(observer));
+        if (visual) observeShip(s, side, b);
+        else if (side === "us" && s.bases.midway.hp > 0 && distance(s.bases.midway.pos, b.pos) <= RADAR) {
+          const sighting = record(s, side, b.id, "naval", b.pos, null, "radar");
+          sighting.visualSince = null;
+        }
+      }
+      for (const { e, g } of hostiles) {
+        const visual = ownAir.some(f => distance(f.e.pos, e.pos) <= TYPES[f.g.type].air) ||
+          ownBases.some(b => distance(b.pos, e.pos) <= visualAir);
+        const radar = side === "us" && ownBases.some(b => distance(b.pos, e.pos) <= RADAR);
+        if (visual || radar) {
+          const sighting = record(s, side, e.id, "air", e.pos, visual ? TYPES[g.type].label : null,
+            visual ? "visual" : "radar", visual ? g.type : null, g.id);
+          if (visual) {
+            sighting.observedLosses = Math.max(sighting.observedLosses ?? 0, (sighting.initialCount ?? e.count) - e.count);
+            sighting.initialCount ??= e.count;
+            sighting.assessedAt = s.time;
+          }
+        }
+      }
+      if (side === "jp") assessMidway(s, ownAir);
+    }
+  }
+
+  function observeShip(s, side, ship) {
+    const previous = s.intel[side][ship.id];
+    const continuous = previous && s.time - previous.seen <= STEP;
+    const visualSince = continuous && previous.source === "visual" ? previous.visualSince ?? s.time : s.time;
+    const identified = Boolean(previous?.unitType) || s.time - visualSince >= NAVAL_IDENTIFICATION;
+    const sighting = record(s, side, ship.id, "naval", ship.pos,
+      identified ? ship.name : null, "visual", identified ? ship.kind : null);
+    sighting.visualSince = visualSince;
+    if (!identified) return;
+    sighting.maxSpeed = ship.speed;
+    updateDamage(s, sighting, ship);
+    if (!previous?.unitType) log(s, side, "evShipIdentified", navalReference(sighting));
+  }
+
+  function assessMidway(s, observers) {
+    const intel = s.midwayIntel;
+    const base = s.bases.midway;
+    const canAssess = observers.some(({ e, g }) =>
+      TYPES[g.type].scout && searchCanSee({ e, g }, base.pos));
+    if (!canAssess) return;
+    intel.destroyed = base.hp === 0;
+    intel.installations = base.installations ? Math.max(1, Math.round(installationsPercent(base) / 5) * 5) : 0;
+    intel.assessedAt = s.time;
+    intel.runway = facility(s, base);
+    intel.runwayObservedAt = s.time;
+  }
+
+  function observeMidwayOperations(s, base) {
+    if (!base.island) return;
+    const seen = Object.values(s.flights).some(g => g.side === "jp" && g.elements.some(e =>
+      e.status === "air" && distance(e.pos, base.pos) <= TYPES[g.type].air));
+    if (seen) {
+      s.midwayIntel.runway = true;
+      s.midwayIntel.runwayObservedAt = s.time;
+    }
+  }
+
+  function record(s, side, id, kind, pos, label, source, unitType, airGroup) {
+    const last = s.intel[side][id];
+    const delta = last ? s.time - last.seen : 0;
+    const velocity = delta > 0 && delta <= STEP * 1.01 ?
+      { x: (pos.x - last.pos.x) / delta, y: (pos.y - last.pos.y) / delta } : { x: 0, y: 0 };
+    const first = !last || delta >= MEMORY;
+    const heading = Math.hypot(velocity.x, velocity.y) > .01 ? Math.atan2(velocity.y, velocity.x) : last?.heading ?? 0;
+    const sighting = s.intel[side][id] = { ...last, id, kind, pos: copy(pos), label: label || last?.label, source, seen: s.time, live: true, velocity,
+      unitType: unitType || last?.unitType, heading };
+    if (airGroup) {
+      const numbers = s.airContactNumbers[side];
+      if (!numbers.has(airGroup)) numbers.set(airGroup, numbers.size + 1);
+      sighting.airGroup = airGroup;
+      sighting.number = numbers.get(airGroup);
+    }
+    if (first || (kind === "air" && label && !last?.label)) {
+      const key = kind === "naval" ? (source === "radar" ? "evShipRadar" : "evShipSighted") : source === "radar" ? "evRadar" : "evAircraftSighted";
+      log(s, side, key, kind === "air" ? airReference(sighting) : navalReference(sighting));
+    }
+    return sighting;
+  }
+
+  function navalReference(sighting) {
+    return { kind: "naval", label: sighting?.label };
+  }
+
+  function airReference(sighting) {
+    return { airContact: true, label: sighting?.label, number: sighting?.number };
+  }
+
+  function identifyCombatContact(s, side, group, element) {
+    const contact = s.intel[side][element.id];
+    if (contact?.live && contact.label) return contact;
+    return record(s, side, element.id, "air", element.pos, TYPES[group.type].label, "visual", group.type, group.id);
+  }
+
+  function reportFlightLoss(s, g, audience, element) {
+    if (g.lossReported) return;
+    g.lossReported = true;
+    g.lostAt = s.time;
+    g.lostPosition = copy(element?.pos ?? g.elements.find(e => e.status === "lost")?.pos ?? s.bases[g.base].pos);
+    const report = log(s, g.side, "evFlightDestroyed", g.name);
+    s.replayLosses.push({ ...report, side: g.side });
+    if (!element || !audience) return;
+    const confirmed = identifyCombatContact(s, audience, g, element);
+    for (const c of Object.values(s.intel[audience])) {
+      if (c.airGroup === g.id) Object.assign(c, { eliminated: true, live: false,
+        label: confirmed.label, unitType: confirmed.unitType, assessedAt: s.time,
+        lostAt: s.time, lostPosition: copy(g.lostPosition) });
+    }
+    confirmed.seen = s.time;
+    log(s, audience, "evFlightDestroyed", airReference(confirmed));
+  }
+
+  function updateDamage(s, sighting, ship) {
+    const damage = 100 - Math.min(ship.hp, ship.deck);
+    sighting.damage = damage >= 60 ? "damageHeavy" : damage >= 30 ? "damageModerate" : damage > 1 ? "damageLight" : "damageNone";
+    sighting.closed = ship.kind === "carrier" && !facility(s, ship);
+    sighting.assessedAt = s.time;
+  }
+
+  function observeAirLoss(s, side, enemy, losses) {
+    const sighting = s.intel[side][enemy.id];
+    if (!sighting) return;
+    sighting.initialCount ??= enemy.count;
+    sighting.observedLosses = Math.max(sighting.observedLosses ?? 0, sighting.initialCount - enemy.count) + losses;
+    sighting.assessedAt = s.time;
+  }
+
+  function targetElement(s, id) {
+    for (const g of Object.values(s.flights)) {
+      const e = g.elements.find(e => e.id === id && e.status === "air");
+      if (e) return e;
+    }
+    return null;
+  }
+
+  function lead(observer, contact, speed) {
+    // All velocities here are nautical miles per simulated minute.
+    const x = contact.pos.x - observer.x, y = contact.pos.y - observer.y;
+    const { x: vx, y: vy } = contact.velocity;
+    const rate = speed / 60;
+    const a = vx * vx + vy * vy - rate * rate;
+    const b = 2 * (x * vx + y * vy);
+    const c = x * x + y * y;
+    const discriminant = b * b - 4 * a * c;
+    let eta = Infinity;
+    if (Math.abs(a) < 1e-7) {
+      if (b < 0) eta = -c / b;
+    } else if (discriminant >= 0) {
+      const root = Math.sqrt(discriminant);
+      for (const time of [(-b - root) / (2 * a), (-b + root) / (2 * a)]) {
+        if (time >= 0) eta = Math.min(eta, time);
+      }
+    }
+    // If no crossing is possible, pursue the observed position.
+    const horizon = Number.isFinite(eta) ? Math.min(eta, 14) : 0;
+    return withinMap(point(contact.pos.x + vx * horizon, contact.pos.y + vy * horizon));
+  }
+
+  function launchCanReach(s, g, id, delay) {
+    const c = contactFor(s, g.side, id);
+    if (!c?.live) return false;
+    const b = s.bases[g.base];
+    const speed = TYPES[g.type].speed / 60;
+    const projected = { x: c.pos.x + c.velocity.x * delay, y: c.pos.y + c.velocity.y * delay };
+    const from = predict(b, delay);
+    const intercept = lead(from, { ...c, pos: projected }, speed * 60);
+    const approach = distance(from, intercept) / speed;
+    const vx = c.velocity.x, vy = c.velocity.y;
+    const end = { x: projected.x + vx * approach, y: projected.y + vy * approach };
+    const toward = (from.x - projected.x) * vx + (from.y - projected.y) * vy;
+    const after = (from.x - end.x) * vx + (from.y - end.y) * vy;
+    return approach <= 36 && !(toward > 0 && after < 0 && distance(end, from) > 3);
+  }
+  // END SERVER SIMULATION
+
+  function getPosition(g) {
+    const air = g.elements.filter(e => e.status === "air");
+    const sum = air.reduce((p, e) => ({ x: p.x + e.pos.x, y: p.y + e.pos.y }), { x: 0, y: 0 });
+    return air.length ? { x: sum.x / air.length, y: sum.y / air.length } : null;
+  }
+
+  const onStrike = e => e.status === "air" && e.kind === "attack" && !e.returning;
+  const waitingToLaunch = g => ["ready", "launching", "service"].includes(g.state);
+
+  const holdingStrike = e => e.status === "air" && e.kind === "orbit" && !e.returning;
+  const pendingStrike = e => onStrike(e) || holdingStrike(e);
+
+  // BEGIN SERVER SIMULATION
+  function beginOrbit(e) {
+    Object.assign(e, { kind: "orbit", route: [], routeEnd: null, target: null, last: null,
+      searchSince: null, posOrder: copy(e.pos), orbitSince: null });
+  }
+
+  function holdStrike(s, g, target) {
+    const pending = g.elements.filter(e => onStrike(e) && e.target === target);
+    if (!pending.length || g.spent) return;
+    for (const e of pending) beginOrbit(e);
+    g.order = { kind: "orbit" };
+    const contact = target === "midway" ? s.bases.midway.name : navalReference(s.intel[g.side][target]);
+    Object.assign(log(s, g.side, "evStrikeHolding", g.name, contact), { unit: g.id });
+  }
+  // END SERVER SIMULATION
+
+  function isWaveMember(g) {
+    return g.package != null && g.count > 0 &&
+      ((g.order?.kind === "attack" && (waitingToLaunch(g) || (!g.spent && g.elements.some(onStrike)))) ||
+       (g.order?.kind === "orbit" && !g.spent && g.elements.some(holdingStrike)));
+  }
+
+  function waveGroups(s, side, packageId) {
+    return Object.values(s.flights).filter(g => g.side === side && g.package === packageId && isWaveMember(g));
+  }
+
+  const returningFromStrike = e => e.status === "air" && e.kind === "attack" && e.returning;
+
+  function escortWaveGroups(s, side, packageId) {
+    const groups = waveGroups(s, side, packageId);
+    if (groups.length) return { groups, eligible: pendingStrike };
+    return { groups: Object.values(s.flights).filter(g => g.side === side && g.package === packageId &&
+      g.elements.some(returningFromStrike)), eligible: returningFromStrike };
+  }
+
+  // BEGIN SERVER SIMULATION
+  function escortsFlight(s, side, escort, group, element) {
+    if (escort.escortPackage == null) return escort.target === group.id;
+    if (escort.escortPackage !== group.package) return false;
+    const { groups, eligible } = escortWaveGroups(s, side, escort.escortPackage);
+    return groups.includes(group) && eligible(element);
+  }
+
+  function escortFormation(s, g, e) {
+    const { groups, eligible } = e.escortPackage != null ? escortWaveGroups(s, g.side, e.escortPackage) :
+      { groups: [s.flights[e.target]].filter(Boolean), eligible: unit => unit.status === "air" };
+    const flights = groups.flatMap(group => group.elements.filter(eligible).map(unit => ({ group, unit })));
+    if (!flights.length) return { waiting: groups.some(group => group.order && waitingToLaunch(group)) };
+    const nearest = flights.reduce((a, b) => distance(e.pos, a.unit.pos) <= distance(e.pos, b.unit.pos) ? a : b);
+    // Follow the local formation when the wave has separated.
+    const formation = flights.filter(f => distance(f.unit.pos, nearest.unit.pos) <= ESCORT_RADIUS);
+    const sum = formation.reduce((p, f) => point(p.x + f.unit.pos.x, p.y + f.unit.pos.y), point(0, 0));
+    return { pos: point(sum.x / formation.length, sum.y / formation.length), anchor: nearest };
+  }
+
+  function airSpeed(s, g, e) {
+    const baseSpeed = TYPES[g.type].speed;
+    if (e.kind === "escort" && !e.returning) {
+      const { pos, anchor } = escortFormation(s, g, e);
+      if (pos && distance(e.pos, pos) < 3) return Math.min(baseSpeed, airSpeed(s, anchor.group, anchor.unit));
+    }
+    if (g.package === null || !onStrike(e)) return baseSpeed;
+    const speeds = waveGroups(s, g.side, g.package).map(f => TYPES[f.type].speed);
+    return Math.min(baseSpeed, ...speeds);
+  }
+
+  function land(s, e, base) {
+    if (!compatibleLandingBase(s, s.flights[e.group], base) ||
+        !facility(s, base) || !hasLandingSpace(s, base, e)) return false;
+    e.status = "landed";
+    e.landing = base.id;
+    e.landedAt = s.time;
+    e.serviceRemaining = TYPES[s.flights[e.group].type].service;
+    observeMidwayOperations(s, base);
+    return true;
+  }
+
+  function returnLeg(s, g, e) {
+    const home = s.bases[assignedHome(g, e)];
+    const transfer = e.kind === "transfer" && !e.returning;
+    const full = facility(s, home) && !hasLandingSpace(s, home, e);
+    if (compatibleLandingBase(s, g, home) && full && e.deniedLanding !== home.id) {
+      const approach = rendezvous(home, e.pos, TYPES[g.type].speed);
+      if (approach.eta <= e.fuel + .03) {
+        if (distance(e.pos, home.pos) > .65) {
+          if (transfer) e.landing = home.id;
+          return approach.target;
+        }
+        e.deniedLanding = home.id;
+      }
+    }
+    let leg;
+    if (transfer) {
+      const { origin, alternatives } = landingOptions(s, g, e);
+      leg = [origin, ...alternatives].find(option =>
+        option && facility(s, option.b) && option.eta <= e.fuel + .03);
+      if (leg && leg.b.id !== home.id) {
+        log(s, g.side, full ? "evTransferDivertFull" : "evTransferDivert", g.name, home.name, leg.b.name);
+        e.target = leg.b.id;
+        e.deniedLanding = null;
+      }
+    } else {
+      leg = reachable(s, g, e);
+    }
+    const destination = leg?.b.id ?? null;
+    if (!destination && !e.noBaseReported) {
+      Object.assign(log(s, g.side, "evNoBase", g.name), { unit: g.id, element: e.id });
+    }
+    if (!transfer && destination && e.landing !== destination && (destination !== g.home || e.landing)) {
+      log(s, g.side, "evDivert", g.name, leg.b.name);
+    }
+    e.noBaseReported = !destination;
+    e.landing = destination;
+    if (leg) {
+      e.holdCenter = null;
+      if (!facility(s, leg.b) && distance(e.pos, leg.b.pos) <= 4) {
+        const angle = s.time * .28;
+        return point(leg.b.pos.x + 3 * Math.cos(angle), leg.b.pos.y + 3 * Math.sin(angle));
+      }
+      if (distance(e.pos, leg.b.pos) <= .65 && land(s, e, leg.b)) return null;
+      return leg.target;
+    }
+    e.holdCenter ??= copy(e.pos);
+    const angle = s.time * .28;
+    return withinMap(fromBearing(e.holdCenter, angle, 2.5));
+  }
+  // END SERVER SIMULATION
+
+  function visualScouts(s, g) {
+    if (!TYPES[g.type].fighter || g.state !== "air" || inCombat(g)) return [];
+    return known(s, g.side).filter(c => c.live && c.kind === "air" && TYPES[c.unitType]?.scout &&
+      g.elements.some(e => e.status === "air" && !e.returning && distance(e.pos, c.pos) <= TYPES[g.type].air));
+  }
+
+  // BEGIN SERVER SIMULATION
+  function resumeScoutOrder(s, g, e) {
+    const saved = e.beforeScout;
+    if (!saved) return false;
+    delete e.beforeScout;
+    g.order = saved.order && validOrder(s, g, saved.order) ? saved.order : null;
+    g.package = g.order ? saved.package : null;
+    e.automaticIntercept = saved.automaticIntercept;
+    Object.assign(e, saved.mission);
+    if ((!g.order && saved.order) ||
+        (e.kind === "intercept" && !contactFor(s, g.side, e.target))) {
+      if (e.patrolReturn && g.order?.kind === "patrol") {
+        e.kind = "patrol";
+        e.target = null;
+        e.last = null;
+        e.patrolReturn = false;
+      } else e.returning = true;
+    }
+    return true;
+  }
+
+  function engagePatrol(s, g, e) {
+    const home = s.bases[assignedHome(g, e)];
+    const anchor = e.posOrder || home.pos;
+    const contacts = known(s, g.side).filter(c => !TYPES[c.unitType]?.scout && c.kind === "air" && c.live && distance(c.pos, anchor) <= (g.side === "us" ? 43 : 20));
+    const inboundDistance = c => {
+      const vx = c.velocity.x, vy = c.velocity.y;
+      const speedSquared = vx * vx + vy * vy;
+      if (speedSquared < .01) return Infinity;
+      const closest = ((anchor.x - c.pos.x) * vx + (anchor.y - c.pos.y) * vy) / speedSquared;
+      return closest <= 0 ? Infinity : distance(point(c.pos.x + vx * closest, c.pos.y + vy * closest), anchor);
+    };
+    const claimed = new Set(Object.values(s.flights).filter(group => group.side === g.side && group.state === "air")
+      .flatMap(group => group.elements.filter(patrol => patrol !== e && patrol.status === "air" && patrol.kind === "intercept" && !patrol.returning)
+        .map(patrol => patrol.target)));
+    const priority = c => distance(e.pos, c.pos) + Math.min(32, 2 * inboundDistance(c)) + (TYPES[c.unitType]?.fighter ? 8 : 0);
+    if (home.island) contacts.sort((a, b) => priority(a) - priority(b));
+    else contacts.sort((a, b) => distance(e.pos, a.pos) - distance(e.pos, b.pos));
+    const reserve = reachable(s, g, e);
+    const choice = contacts.find(c => {
+      const target = targetElement(s, c.id);
+      return target && !target.engagement && !e.fought?.has(target.id) &&
+        !e.cancelledPatrolContacts?.has(c.id) && !claimed.has(c.id) && reserve &&
+        (!home.island || inboundDistance(c) <= 12 || distance(c.pos, anchor) <= 12) &&
+        e.fuel - reserve.eta > RESERVE + INTERCEPT + distance(e.pos, c.pos) * 60 / TYPES[g.type].speed;
+    });
+    if (choice) {
+      e.kind = "intercept"; e.target = choice.id; e.last = copy(choice.pos); e.patrolReturn = true;
+      e.automaticIntercept = true;
+      return lead(e.pos, choice, TYPES[g.type].speed);
+    }
+    const angle = s.time * .21 + (g.id.endsWith("2") ? Math.PI : 0);
+    return { x: anchor.x + 2.5 * Math.cos(angle), y: anchor.y + 2.5 * Math.sin(angle) };
+  }
+  // END SERVER SIMULATION
+
+  function orphanedScout(s, g, e) {
+    const home = s.bases[assignedHome(g, e)];
+    return isFloatplane(g.type) ? !facility(s, home) : TYPES[g.type].scout && home.hp <= 0;
+  }
+
+  // BEGIN SERVER SIMULATION
+  function assignRecoveryBase(s, g, e) {
+    if (!TYPES[g.type].fighter || s.bases[assignedHome(g, e)].hp > 0) return false;
+    const recovery = reachable(s, g, e);
+    if (!recovery || !facility(s, recovery.b)) return false;
+    if (g.transferDestination) g.transferDestination = null;
+    e.recoveryBase = recovery.b.id;
+    return true;
+  }
+
+  function destination(s, g, e) {
+    if (e.kind !== "transfer" && assignRecoveryBase(s, g, e)) {
+      if (e.kind === "escort" && !e.returning) log(s, g.side, "evEscortDivert", g.name, s.bases[e.recoveryBase].name);
+      e.returning = true;
+    }
+    const home = s.bases[assignedHome(g, e)];
+    if (e.returning) return returnLeg(s, g, e);
+    const spec = TYPES[g.type];
+    let origin = !g.transferDestination && compatibleLandingBase(s, g, home) && facility(s, home)
+      ? rendezvous(home, e.pos, spec.speed) : reachable(s, g, e);
+    // A strike can continue if a nearer compatible recovery field still provides a reserve.
+    if (onStrike(e) && (!origin || e.fuel <= origin.eta + RESERVE)) {
+      const alternate = landingOptions(s, g, e).alternatives.find(leg => e.fuel > leg.eta + RESERVE);
+      if (alternate) origin = alternate;
+    }
+    const lostHome = home.hp <= 0;
+    const canContinueWithoutBase = orphanedScout(s, g, e) || (lostHome && spec.strike && !spec.scout);
+    const shouldReturn = !(lostHome && onStrike(e)) &&
+      (origin ? e.fuel <= origin.eta + RESERVE : !canContinueWithoutBase);
+    if (e.kind !== "transfer" && shouldReturn) {
+      if (e.kind === "escort") log(s, g.side, origin ? "evEscortFuel" : "evEscortNoRecovery", g.name);
+      e.returning = true;
+      return returnLeg(s, g, e);
+    }
+    if (e.kind === "transfer") return returnLeg(s, g, e);
+    if (e.kind === "orbit") {
+      if (e.orbitSince == null) {
+        e.orbitSince = s.time;
+        e.orbitBearing = e.heading ?? 0;
+      }
+      const angle = e.orbitBearing + (s.time - e.orbitSince) * .35;
+      return withinMap(fromBearing(e.posOrder, angle, 3));
+    }
+    if (e.kind === "patrol") return engagePatrol(s, g, e);
+    if (e.kind === "escort") {
+      const { pos, waiting } = escortFormation(s, g, e);
+      if (pos) return pos;
+      if (waiting) {
+        const hold = s.bases[assignedHome(g, e)].pos;
+        return { x: hold.x + 2 * Math.cos(s.time * .3), y: hold.y + 2 * Math.sin(s.time * .3) };
+      }
+      log(s, g.side, "evEscortComplete", g.name);
+      e.returning = true;
+      return returnLeg(s, g, e);
+    }
+    if (e.kind === "search" || e.kind === "route") {
+      if (e.route.length && distance(e.pos, e.route[0]) <= .3) e.route.shift();
+      if (e.route.length) return e.route[0];
+      const anchor = e.kind === "search" ? g.searchPattern?.center.at(-1) : (e.routeEnd || g.order?.route?.at(-1));
+      if ((spec.scout || spec.fighter) && anchor) {
+        if (e.orbitSince == null) {
+          e.orbitSince = s.time;
+          e.orbitBearing = Math.atan2(e.pos.y - anchor.y, e.pos.x - anchor.x);
+        }
+        const angle = e.orbitBearing + (s.time - e.orbitSince) * .35;
+        return withinMap(fromBearing(anchor, angle, 3));
+      }
+      e.returning = true;
+      return returnLeg(s, g, e);
+    }
+    const c = contactFor(s, g.side, e.target);
+    if (c?.live) {
+      e.last = copy(c.pos); e.searchSince = null;
+    }
+    if (e.kind === "attack" && e.target === "midway") {
+      const b = s.bases.midway;
+      if (b.hp <= 0) {
+        holdStrike(s, g, b.id);
+        return null;
+      }
+      if (distance(e.pos, b.pos) <= 1.6) airstrike(s, g, e, b);
+      return b.pos;
+    }
+    if (e.kind === "attack" && c?.live) {
+      const b = s.bases[e.target];
+      if (b.hp > 0) {
+        if (distance(e.pos, c.pos) <= 1.6) airstrike(s, g, e, b);
+        return c.pos;
+      }
+    }
+    if (e.kind === "attack" && s.intel[g.side][e.target]?.sunk) {
+      holdStrike(s, g, e.target);
+      return null;
+    }
+    if (e.kind === "intercept" && e.beforeScout && (!c?.live || e.fought?.has(c.id))) {
+      resumeScoutOrder(s, g, e);
+      return destination(s, g, e);
+    }
+    if (e.kind === "intercept" && c?.live) {
+      const target = distance(e.pos, c.pos) <= 2.8 ? targetElement(s, c.id) : null;
+      if (TYPES[c.unitType]?.scout && e.automaticIntercept) {
+        // Radar can assign an interception before the contact is identified as a scout.
+        e.kind = "patrol";
+        e.target = e.last = null;
+        e.patrolReturn = e.automaticIntercept = false;
+        return engagePatrol(s, g, e);
+      }
+      if (target && dogfight(s, e, target)) return null;
+      if (g.side === s.computerSide && TYPES[c.unitType]?.scout) {
+        e.scoutPursuitSince ??= s.time;
+        if (s.time - e.scoutPursuitSince >= 6) {
+          e.fought ??= new Set();
+          e.fought.add(c.id);
+          if (resumeScoutOrder(s, g, e)) return destination(s, g, e);
+        }
+      }
+      if (e.fought?.has(c.id)) {
+        e.kind = e.patrolReturn ? "patrol" : "return";
+        e.target = null; e.last = null; e.patrolReturn = false;
+        if (e.kind === "patrol") return engagePatrol(s, g, e);
+        e.returning = true;
+        return returnLeg(s, g, e);
+      }
+      // Close directly once the scout is within visual range.
+      if (g.side === s.computerSide && TYPES[c.unitType]?.scout && distance(e.pos, c.pos) <= spec.air) return c.pos;
+      return lead(e.pos, c, spec.speed);
+    }
+    if (e.kind === "follow" && c?.live) {
+      const offset = bearingTo(c.pos, e.pos);
+      const next = point(c.pos.x + c.velocity.x * STEP, c.pos.y + c.velocity.y * STEP);
+      return withinMap(fromBearing(next, offset, spec.sea * .9));
+    }
+    if (e.last) {
+      if (distance(e.pos, e.last) > 2 && e.searchSince === null) return e.last;
+      e.searchSince ??= s.time;
+      if (s.time - e.searchSince < 14) {
+        const dt = s.time - e.searchSince;
+        return { x: e.last.x + (2 + dt * .30) * Math.cos(dt * .58), y: e.last.y + (2 + dt * .30) * Math.sin(dt * .58) };
+      }
+    }
+    if (e.kind === "intercept" && e.patrolReturn) {
+      e.kind = "patrol"; e.target = null; e.patrolReturn = false;
+      return engagePatrol(s, g, e);
+    }
+    e.returning = true;
+    return returnLeg(s, g, e);
+  }
+
+  function cruiserDefense(s, g, e) {
+    if (g.side !== "us" || !g.armed || g.spent || e.returning) return;
+    for (const ship of Object.values(s.bases)) {
+      if (ship.side !== "jp" || ship.kind !== "cruiser") continue;
+      const { id } = ship;
+      if (ship.hp <= 0 || distance(e.pos, ship.pos) > cruiserAA.range || e.cruiserFire?.has(id)) continue;
+      (e.cruiserFire ??= new Set()).add(id);
+      const losses = Math.min(e.count, roll(s, (e.count * cruiserAA.firePerAircraft + cruiserAA.fixedFire) * ship.hp / 100));
+      if (!losses) continue;
+      // Flak reduces strength without cancelling the current attack order.
+      applyLoss(g, e, losses);
+      log(s, "us", "evCruiserAA", navalReference(s.intel.us[id]), g.name, losses);
+      const contact = s.intel.jp[e.id];
+      if (contact?.live) log(s, "jp", "evCruiserAA", ship.name, airReference(contact), losses);
+      if (!g.count) reportFlightLoss(s, g, "jp", e);
+      if (e.status !== "air") break;
+    }
+  }
+
+  function advanceAir(s, g) {
+    if (g.state !== "air") return;
+    for (const e of g.elements) {
+      if (e.status === "landed" && s.bases[e.landing].island && s.bases[e.landing].installations > 0) {
+        e.serviceRemaining = Math.max(0, e.serviceRemaining - STEP / serviceFactor(s.bases[e.landing]));
+      }
+      if (e.status !== "air") continue;
+      cruiserDefense(s, g, e);
+      if (e.status !== "air") continue;
+      const previous = e.pos;
+      if (e.engagement) {
+        e.pos = { x: e.pos.x + e.engagement.velocity.x * STEP, y: e.pos.y + e.engagement.velocity.y * STEP };
+      } else {
+        const next = destination(s, g, e);
+        if (next && !e.engagement) e.pos = outward(e.pos, next, airSpeed(s, g, e) * STEP / 60);
+      }
+      if (e.status !== "air") continue;
+      e.motion = { x: (e.pos.x - previous.x) / STEP, y: (e.pos.y - previous.y) / STEP };
+      if (Math.hypot(e.motion.x, e.motion.y) > .01) e.heading = Math.atan2(e.motion.y, e.motion.x);
+      e.fuel = Math.max(0, e.fuel - STEP);
+      if (e.fuel <= 0) {
+        if (e.engagement) continue;
+        const loss = e.count;
+        applyLoss(g, e, loss);
+        log(s, g.side, "evFuelLoss", g.name, loss);
+        if (!g.count) reportFlightLoss(s, g, undefined, e);
+      }
+    }
+    const anyAir = g.elements.some(e => e.status === "air");
+    if (anyAir) return;
+    const survivors = g.elements.filter(e => e.status === "landed");
+    g.transferDestination = null;
+    if (!survivors.length) {
+      g.state = "lost"; g.order = null; return;
+    }
+    const byBase = new Map();
+    for (const e of survivors) {
+      const bucket = byBase.get(e.landing) || [];
+      bucket.push(e);
+      byBase.set(e.landing, bucket);
+    }
+    const locations = [...byBase].map(([landing, elements]) => ({
+      landing, count: elements.reduce((n, e) => n + e.count, 0),
+      serviceRemaining: Math.max(...elements.map(e => e.serviceRemaining)),
+      until: Math.max(...elements.map(e => s.bases[landing].island
+        ? s.time + e.serviceRemaining * serviceFactor(s.bases[landing])
+        : e.landedAt + TYPES[g.type].service))
+    })).sort((a, b) => b.count - a.count);
+    const primary = locations[0];
+    for (const location of locations.slice(1)) {
+      const id = g.id + "d" + s.serial++;
+      s.flights[id] = { ...g, id, name: { ...g.name, number: nextAircraftNumber(s.aircraftNumbers, g.side, g.name.title), diverted: true }, count: location.count, initial: location.count,
+        base: location.landing, home: location.landing, elements: [], order: null, state: "service", package: null, until: location.until, serviceRemaining: location.serviceRemaining };
+      g.count -= location.count;
+      g.initial -= location.count;
+    }
+    g.base = primary.landing; g.home = primary.landing; g.state = "service";
+    g.until = primary.until;
+    g.serviceRemaining = primary.serviceRemaining;
+    g.order = null; g.package = null; g.elements = [];
+    log(s, g.side, "evLand", g.name, s.bases[primary.landing].name);
+  }
+
+  function cancelOrder(g) {
+    if (g.state === "air" || !g.order) return false;
+    if (g.order.kind === "transfer") g.transferDestination = null;
+    g.order = null;
+    g.package = null;
+    if (g.state === "launching") {
+      g.state = "ready"; g.until = 0;
+    }
+    return true;
+  }
+
+  function score(s) {
+    const carrier = b => b.hp === 0 ? 100 : (100 - b.hp) * .65 + Math.max(0, 100 - b.deck) * .18 + (!facility(s, b) ? 10 : 0);
+    const fleet = side => {
+      const carriers = Object.values(s.bases).filter(b => b.side === side && b.kind === "carrier");
+      return carriers.reduce((total, b) => total + carrier(b), 0) / carriers.length;
+    };
+    const baseDamage = Math.min(28, s.bases.midway.closedTime * .36);
+    const jp = Math.round(fleet("us") + baseDamage);
+    const us = Math.round(fleet("jp") + Math.max(0, 20 - baseDamage));
+    return { jp, us, winner: Math.abs(jp - us) < 5 ? "draw" : jp > us ? "jp" : "us" };
+  }
+
+  function tick(s) {
+    if (s.phase !== "play") return;
+    const limit = timeLimit(s);
+    s.time = Math.min(limit, s.time + STEP);
+    for (const b of Object.values(s.bases)) if (b.hp > 0) updateShadow(s, b);
+    for (const b of Object.values(s.bases)) {
+      if (b.island) {
+        if (!facility(s, b)) b.closedTime += STEP;
+        if (b.hp > 0 && b.installations > 0) {
+          const repairTime = clamp(s.time - b.runwayRepairAt, 0, STEP);
+          if (repairTime > 0) {
+            b.runways = b.runways.map(condition => Math.min(100, condition + repairTime * runwayRepairRate));
+          }
+          updateRunways(s, b);
+        }
+      } else if (b.hp > 0) {
+        advanceBase(b, STEP);
+        if (facility(s, b)) b.deck = Math.min(100, b.deck + STEP * .06);
+      }
+    }
+    combatEnd(s);
+    detect(s);
+    if (computer && s.computerSide && s.time >= s.nextAI) {
+      computer(s, s.computerSide);
+      s.nextAI = s.time + 4;
+    }
+    const groups = Object.values(s.flights);
+    scheduleMidwayLaunches(s, groups);
+    for (const g of groups) launch(s, g);
+    for (const g of groups) advanceAir(s, g);
+    const carriers = Object.values(s.bases).filter(b => b.kind === "carrier");
+    const allSunk = side => carriers.filter(b => b.side === side).every(b => b.hp <= 0);
+    const usVictory = allSunk("jp");
+    const jpVictory = allSunk("us") && s.bases.midway.hp <= 0;
+    if (s.time >= limit || usVictory || jpVictory) {
+      s.phase = "end";
+      s.results = score(s);
+      if (usVictory || jpVictory) {
+        s.results.winner = usVictory && jpVictory ? "draw" : usVictory ? "us" : "jp";
+        s.results.decidedByObjectives = true;
+      }
+    }
+  }
+
+  const computer = computerFactory?.({
+    timeLimit, RESERVE, TYPES, INTERCEPT, LAUNCH, advanceBase, assignedHome, canFollow, clamp, compatibleLandingBase,
+    distance, facility, hasLandingSpace, holdingStrike, inCombat, known, landingPlan, launchCanReach, lead, log,
+    navalReference, order, other, pendingStrike, reachable, retargetWave, returnWave, routeRisk, sectorPoint,
+    setCourse, targetElement, validOrder, visualScouts, waveGroups, waveReturnGroups
+  });
+  // END SERVER SIMULATION
+
+  const api = { aboard, carrierCapacity, inZone, inMap, distance, other, TYPES, RADAR, MEMORY, LIMIT, DEMO_LIMIT, SCALE,
+    MAP, ZONES, PATROL_RADIUS, runwayCount, visualScouts, installationsPercent, shipVisualRange, canShadow,
+    waveReturnGroups, patrolStart, setOpeningPatrol, facility, reachable, rendezvous, getPosition, coursePlan,
+    validCourses, routeRisk, strikeNeedsContact, navalStrikeUnlocked, canAttackMidway, validOrder, canFollow, inCombat,
+    known, searchPreview, isWaveMember, waveGroups, returningFromStrike, isFloatplane,
+    scoutSeesContact: (g, e, c) => Boolean(c?.live && !e.engagement && searchCanSee({ e, g }, c.pos)) };
+
+  // BEGIN SERVER SIMULATION
+  Object.assign(api, { create, attachRandom, normalizeLoadedMidway, start, deploy, tick, point, shadow,
+    returnWave, sectorPoint, setCourse, setCourses, order, retargetWave, cancelOrder, score, launchCanReach });
+  // END SERVER SIMULATION
+  return api;
+}
+
+if (typeof module !== "undefined") module.exports = createMidwayEngine;
