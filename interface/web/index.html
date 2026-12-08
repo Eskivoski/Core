@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title data-text="pageTitle">Midway · Midway · IC 004</title>
+<style>
+:root{--bg:#10191e;--panel:#162329;--ocean:#c9e0ed;--map-ink:#37525c;--border:#30434a;--text:#ecf2ed;--muted:#a4b9b9;--teal:#8edfc8;--gold:#f3c381;--red:#ffb1a4;--us:#10417b;--jp:#216340;--land:#87622f;--us-panel:#87c2ff;--jp-panel:#9bd5a8;--selection:#111820;--panel-selection:#f4f8f5;font-family:"Segoe UI",system-ui,sans-serif;color:var(--text);background:var(--bg)}
+*{box-sizing:border-box}body{margin:0}button,select{font:inherit}button{border:1px solid var(--border);border-radius:5px;background:#203238;color:var(--text);padding:.48rem .66rem;cursor:pointer}button:hover:not(:disabled),select:hover{border-color:var(--teal)}button:focus-visible,select:focus-visible,canvas:focus-visible,summary:focus-visible{outline:2px solid var(--gold);outline-offset:2px}button:disabled{opacity:.42;cursor:default}button.active,button[aria-pressed=true]{border-color:var(--teal);color:var(--teal);background:#223e41}.primary{color:#102420;background:var(--teal);border-color:var(--teal);font-weight:730}.primary:hover:not(:disabled){background:#b0f1df}select{background:#203238;color:var(--text);border:1px solid var(--border);border-radius:5px;padding:.4rem}
+header{display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap;padding:.8rem clamp(.8rem,3vw,2rem);border-bottom:1px solid var(--border)}h1,h2,h3,p{margin:0}h1{font-family:Georgia,serif;font-size:1.85rem;font-weight:600;letter-spacing:.035em}.kicker{color:var(--muted);font-size:.83rem}.clock{font-variant-numeric:tabular-nums;font-weight:700;font-size:1.2rem}.toolbar,.controls,.line{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem}.toolbar{gap:.55rem}.toolbar label,.small{font-size:.83rem;color:var(--muted)}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(285px,332px);gap:.8rem;max-width:1540px;margin:auto;padding:.8rem clamp(.6rem,2vw,1.4rem)}.map-area,.side{min-width:0;display:flex;flex-direction:column;gap:.65rem}.box{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:.72rem}.box h2{font-size:.95rem;margin-bottom:.48rem}.box h3{font-size:.86rem;color:var(--muted);margin:.52rem 0 .32rem}.setup{display:flex;justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap}.setup p{line-height:1.45}.map-shell{background:var(--ocean);border:1px solid var(--border);border-radius:8px;overflow:hidden}.map-head,.legend{display:flex;justify-content:space-between;gap:.55rem;align-items:center;flex-wrap:wrap;padding:.55rem .7rem}.map-head{border-bottom:1px solid var(--border);font-size:.86rem}.legend{justify-content:start;border-top:1px solid var(--border);font-size:.79rem;color:var(--muted)}[data-faction=us]{--unit-color:var(--us-panel)}[data-faction=jp]{--unit-color:var(--jp-panel)}.faction-key{color:var(--unit-color)}.legend b{font-size:.95em}.legend .dash{border-bottom:1px dashed currentColor;padding-bottom:.08rem}canvas{display:block;width:100%;height:auto;aspect-ratio:1.81;touch-action:manipulation;cursor:crosshair}.actions{display:flex;flex-direction:column;gap:.55rem;min-height:90px}.actions .small{line-height:1.4}.alert{color:var(--gold);line-height:1.45;overflow-wrap:anywhere;font-size:.86rem}.empty{color:var(--muted);font-size:.87rem}
+.fleet,.contacts{display:flex;flex-direction:column;gap:.35rem}.fleet button,.contacts button{display:flex;justify-content:space-between;align-items:center;text-align:left;width:100%;min-height:35px;gap:.45rem;padding:.36rem .45rem;font-size:.85rem}.group-name{min-width:0}.state{font-size:.74rem;color:var(--muted);white-space:nowrap}.state.danger,.contact-detail .danger{color:var(--red)}.fleet .base-button{color:var(--unit-color)}.contacts button{border-left:2px solid var(--unit-color)}.contacts button.stale{border-left-style:dashed;color:var(--muted)}.contacts{max-height:155px;overflow:auto}.log{list-style:none;padding:0;margin:0;max-height:148px;overflow:auto}.log li{padding:.32rem .08rem;border-top:1px solid #283940;color:var(--muted);line-height:1.4;font-size:.82rem}.log time{color:var(--teal);font-variant-numeric:tabular-nums;margin-right:.28rem}summary{cursor:pointer;color:var(--teal);font-size:.88rem}.instructions{line-height:1.5;font-size:.86rem;color:var(--muted)}.instructions p{margin:.5rem 0}.instructions ul{margin:.45rem 0;padding-left:1.3rem}.result{color:var(--gold);font-weight:700}[hidden]{display:none!important}
+.base-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.25rem;margin-top:.25rem}.fleet .base-toggle{width:auto;color:var(--muted);min-width:3rem;justify-content:center}.fleet .flight-button{margin-left:.5rem;width:calc(100% - .5rem);border-left:2px solid #476b70}.fleet{max-height:47vh;overflow:auto;scrollbar-color:#527279 #162329}.map-area .actions{margin-top:0}.map-shell canvas{aspect-ratio:1.81}.map-shell canvas:focus{outline-offset:-2px}
+.legend-unit,.unit-label{display:inline-flex;align-items:center;gap:.25rem;min-width:0}.legend-unit{white-space:nowrap}.aircraft-reference{justify-content:flex-start;gap:.35rem .8rem}.aircraft-reference .legend-unit{color:var(--text)}.unit-icon{width:23px;height:19px;flex:none;vertical-align:middle}.legend .unit-icon{width:24px;height:18px;color:#c5d8d4}.icon-detail{stroke:#17282e;stroke-width:1.6;fill:none}.unit-label .unit-icon{color:var(--unit-color)}.fleet button[aria-pressed=true],.contacts button[aria-pressed=true]{outline:1px solid var(--panel-selection);outline-offset:-2px;color:var(--text)}.fleet button[aria-pressed=true]:focus-visible,.contacts button[aria-pressed=true]:focus-visible{outline-width:2px}.reset-panel{max-width:700px;margin:.8rem auto 0;padding:.8rem 1rem}.reset-panel p{margin:0 0 .55rem}
+header{padding:.3rem .7rem;gap:.35rem}
+header h1{font-size:1.5rem}
+.toolbar button,.toolbar select{padding:.32rem .52rem}
+main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-columns:minmax(0,1fr)}
+.orders-pane,.map-area,.side{display:flex;flex-direction:column;gap:.45rem;min-width:0;min-height:0}
+.orders-pane{display:contents}
+.setup,#end{order:0}
+.map-area{order:1}
+.actions{order:2}
+.report{order:3;min-height:0}
+.report .log{max-height:12rem;overflow:auto;scrollbar-color:#527279 #162329}
+:is(.log li,.report-filters button)[data-tone=faction]{color:var(--unit-color)}
+:is(.log li,.report-filters button)[data-tone=notice]{color:var(--gold)}
+:is(.log li,.report-filters button)[data-tone=result]{color:#d8b8ff}
+:is(.log li,.report-filters button)[data-tone=loss]{color:#ff8d8d}
+.log time{color:var(--muted)}
+.report-heading{display:flex;align-items:center;justify-content:space-between;gap:.3rem;margin-bottom:.3rem}
+.report-heading h2{margin:0}
+.report-heading button{padding:.18rem .35rem;font-size:.73rem}
+.report-filters{display:flex;align-items:center;gap:.12rem;overflow-x:auto;margin-bottom:.35rem;padding:2px;flex:none}
+.report-filters button{flex:1 0 auto;padding:.15rem .19rem;font-size:.65rem}
+.report-filters button[aria-pressed=true]{border-color:currentColor;background:#2c4148}
+.aircraft-count{color:#fff;font-weight:700}
+.contacts button.stale,.contacts button.stale .state{color:#c1d0d0}
+.selection-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:.4rem}
+.selection-heading #close-selection{padding:.08rem .36rem;line-height:1}
+.urgent-report #urgent-locate{flex:1;min-width:0;padding:0;text-align:left;overflow-wrap:anywhere}
+.urgent-report #urgent-locate:not(:disabled):hover #urgent-text{text-decoration:underline}
+.urgent-report #urgent-locate:disabled{opacity:1}
+.urgent-note{display:block;font-size:.7rem;color:#f2cfa7}
+.contacts .state{text-align:right;white-space:normal}
+.contacts .expired{opacity:.92}
+.contact-detail{margin-bottom:.5rem;line-height:1.45}
+.contacts button.can-follow{box-shadow:inset 3px 0 #e1af67}.contacts button.can-follow .state{color:#f4d3a0}.wave-label{color:var(--teal);white-space:nowrap}.land-marker{--unit-color:#e2c288}
+.map-key{order:3}
+.side{order:4}
+.map-shell{display:flex;flex-direction:column;min-height:0}
+.map-head,.legend{flex:none;background:var(--panel);padding:.35rem .6rem}
+.map-head{flex-wrap:nowrap}
+.urgent-report{display:flex;align-items:flex-start;gap:.45rem;margin:0 0 .45rem;padding:.42rem .5rem;border:1px solid #ad7342;border-left:3px solid #ffb966;border-radius:4px;background:#382719;color:#ffd9a6;font-size:.79rem;line-height:1.35}
+.urgent-report p{flex:1;min-width:0;overflow-wrap:anywhere}.urgent-report button{padding:0 .25rem;line-height:1.1;color:inherit;background:transparent;border-color:transparent}
+.search-coverage{padding:.3rem .6rem;background:#e2edee;color:#294956;font-size:.75rem;border-top:1px solid #aabfc3}
+.flight-button .group-name .wave-label{display:block;font-size:.69rem}
+.flight-button .flight-name{min-width:0;overflow-wrap:anywhere}
+.flight-button .state{overflow-wrap:anywhere}
+.map-head .small{flex:none}
+.chart-body{display:grid;grid-template-columns:minmax(0,1fr) min(44%,clamp(10rem,15vw,13rem));grid-template-rows:minmax(0,1fr);aspect-ratio:1.36;min-height:0}
+.map-viewport,.aircraft-guide-slot{position:relative;min-width:0;min-height:0}
+.aircraft-guide{position:absolute;inset-block:0;inset-inline-end:0;z-index:1;display:flex;flex-direction:column;gap:.3rem;min-width:min(100%,calc(26px + 1.04rem));max-width:100%;padding:.3rem;background:var(--panel);border-left:1px solid var(--border)}
+.map-tool-buttons{display:grid;gap:.3rem;justify-items:end}
+.map-tool-buttons > button{display:grid;place-items:center;align-self:flex-end;padding:.22rem;min-width:28px}
+.aircraft-guide button[aria-expanded=true]{color:var(--teal);border-color:var(--teal)}
+.aircraft-guide{inset-inline:0;overflow:auto;scrollbar-color:#527279 #162329}
+.aircraft-guide #unit-actions{order:0;flex:none;min-width:0;padding:.4rem;overflow-wrap:anywhere}
+.aircraft-guide #unit-actions .controls{gap:.22rem}
+.aircraft-guide #unit-actions .controls button{padding:.25rem .35rem;font-size:.78rem}
+.aircraft-guide .aircraft-guide-list{flex:0 0 auto;overflow:visible}
+.aircraft-guide .map-tool-buttons{display:flex;justify-content:flex-end;flex:none}
+.aircraft-guide-list{width:100%;min-height:0;margin:0;padding:.12rem;overflow-y:auto;overflow-x:hidden;list-style:none}
+.aircraft-guide-list .guide-faction{margin:.35rem 0 .15rem;padding:.2rem .25rem;border-bottom:1px solid var(--border);color:var(--unit-color);font-size:.76rem;font-weight:700}
+.aircraft-guide-list .guide-entry{display:flex;align-items:center;gap:.3rem;width:100%;padding:.22rem .1rem;border:1px solid transparent;background:transparent;text-align:start;font-size:.74rem;line-height:1.2;overflow-wrap:anywhere}
+.aircraft-guide-list .guide-entry:hover,.aircraft-guide-list .guide-entry:focus-visible{border-color:var(--teal)}
+.aircraft-guide-list .guide-detail{display:grid;justify-items:start;gap:.4rem;padding:.25rem .15rem;font-size:.78rem;overflow-wrap:anywhere}
+.aircraft-guide-list .guide-detail .guide-entry{display:grid;justify-items:start;gap:.3rem;font-size:.88rem;font-weight:700}
+.aircraft-guide-list .guide-detail .unit-icon{width:43px;height:33px}
+.aircraft-guide-list .guide-ship{display:flex;align-items:center;gap:.3rem;padding:.22rem .1rem;font-size:.74rem}
+.unit-icon.silhouette-us{color:var(--us-panel)}.unit-icon.silhouette-jp{color:var(--jp-panel)}
+#selection-title{display:flex;align-items:center;gap:.3rem}#selection-title .unit-icon.land-marker{color:var(--unit-color)}
+.note-panel{display:grid;gap:.3rem;font-size:.74rem}
+.note-panel button{font-size:inherit;padding:.3rem .4rem;text-align:start}
+.note-row{display:block;width:100%;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#note-list{display:grid;gap:.2rem}
+.note-card{position:absolute;z-index:1;width:17rem;overflow:auto;overscroll-behavior:contain;
+  padding:.55rem .65rem;background:var(--panel);border:1px solid var(--teal);border-radius:6px;
+  box-shadow:0 3px 10px #0015;font-size:.82rem;line-height:1.4}
+.note-card:focus-visible{outline:2px solid var(--gold);outline-offset:-3px}
+.note-card-title{color:var(--teal);font-variant-numeric:tabular-nums}
+.note-card-location{color:var(--muted);font-size:.74rem}
+.note-text{margin-top:.28rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.note-card button{margin-top:.45rem;font-size:.75rem;padding:.25rem .45rem}
+.note-editor{position:absolute;z-index:1;display:grid;gap:.4rem;width:min(16rem,100%);max-height:100%;overflow:auto;padding:.45rem;background:var(--panel);border:1px solid var(--border);border-radius:5px}
+.note-editor textarea{font:inherit;font-size:.82rem;width:100%;resize:vertical;min-height:3rem;color:var(--text);background:#203238;border:1px solid var(--border);padding:.35rem}
+.note-editor button{font-size:.75rem;padding:.3rem .45rem}
+canvas.placing-note{cursor:crosshair}
+.map-viewport canvas{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto}
+.map-shell{isolation:isolate}
+.map-chat{position:relative;z-index:2;flex:none;border-top:1px solid var(--border);background:var(--panel)}
+.chat-bar,.chat-panel{width:min(100%,26rem);margin-inline-start:auto}
+.chat-bar{display:flex;align-items:center;gap:.4rem;min-height:30px;padding:.15rem .35rem}
+.chat-bar button,.chat-panel button{padding:.12rem .4rem;font-size:.75rem}
+.chat-bar button{display:flex;align-items:center;gap:.32rem;white-space:nowrap}
+.chat-preview{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:.75rem}
+.chat-unread{padding:0 .28rem;border-radius:.4rem;background:var(--teal);color:#102420;font-weight:700}
+.chat-panel{position:absolute;inset-inline-end:0;inset-block-end:100%;background:var(--panel);border:1px solid var(--border);border-radius:6px 0 0 0;box-shadow:0 -4px 18px #0014}
+.chat-panel-head,.chat-form{display:flex;align-items:center;gap:.35rem;padding:.3rem .4rem;font-size:.75rem}
+.chat-panel-head{justify-content:space-between;color:var(--muted);border-bottom:1px solid var(--border)}
+.chat-messages{height:clamp(4rem,19dvh,7.2rem);margin:0;padding:.2rem .45rem;list-style:none;overflow:auto;overscroll-behavior:contain;scrollbar-color:#527279 #162329;font-size:.78rem}
+.chat-messages li{padding:.15rem 0;line-height:1.3;overflow-wrap:anywhere}
+.chat-messages b{margin-inline-end:.3rem;color:var(--teal)}
+.chat-form{border-top:1px solid var(--border)}
+.chat-form input{flex:1;min-width:0;padding:.22rem .34rem;background:#10191e;color:var(--text);border:1px solid var(--border);border-radius:4px;font:inherit}
+.chat-form input:focus-visible,.chat-messages:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+@media(max-width:849px){.chat-form input{font-size:1rem}}
+.map-key{margin:0;padding:.45rem .65rem}
+.map-key .legend{border:0;padding:0;gap:.3rem .65rem}
+.side.box{padding:.45rem}
+.side-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.25rem;flex:none}
+.side-tabs button{padding:.4rem .14rem;font-size:.8rem}
+.side-pane{min-height:0;overflow:auto;padding:.12rem .2rem .3rem;scrollbar-color:#527279 #162329}
+.flight-button .state{white-space:normal;text-align:right;flex-shrink:0;max-width:44%}
+.multi-label{display:block;padding:.25rem 0 .35rem}
+.fleet,.contacts,.log{max-height:none;overflow:visible}
+.actions{min-height:0;gap:.32rem;padding:.45rem .65rem}
+.actions h2,.setup h2{margin-bottom:0}.actions button{padding:.34rem .52rem}
+.alert{max-height:4em;overflow:auto}
+.reset-panel{position:fixed;top:4.1rem;left:50%;transform:translateX(-50%);z-index:2;width:min(28rem,calc(100% - 1rem));box-shadow:0 8px 32px #0013}
+@media(min-width:850px) and (min-height:510px){
+  body{height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+  .side-pane{flex:1}
+}
+@media(min-width:850px) and (max-width:1119px){
+  main{grid-template-columns:minmax(0,1fr) 17rem;grid-template-rows:auto minmax(0,1fr) auto auto}
+  .setup,#end,.map-area,.map-key{grid-column:1}
+  .setup,#end{grid-row:1}
+  .map-area{grid-row:2}
+  .report{grid-column:1;grid-row:4}
+  .report .log{max-height:7rem}
+  .map-key{grid-column:2;grid-row:4}
+  .side{grid-column:2;grid-row:1/4}
+}
+@media(min-width:850px) and (max-height:509px){
+  .side-pane{max-height:48vh}
+}
+@media(min-width:850px) and (min-height:510px){
+  .map-shell{flex:1}
+  .chart-body{flex:1;aspect-ratio:auto}
+}
+@media(min-width:1120px){
+  main{grid-template-columns:clamp(12rem,15vw,16rem) minmax(0,1fr) clamp(16rem,20vw,21rem)}
+  .orders-pane{display:flex;grid-column:1;grid-row:1;overflow:auto;scrollbar-color:#527279 #162329}
+  .orders-pane > *{flex:none}
+  .orders-pane > .report{order:0}
+  .setup{align-items:flex-start}
+  .map-area{grid-column:2;grid-row:1}
+  .side{grid-column:3;grid-row:1}
+  .map-key{margin-top:auto}
+  .orders-pane > .report{display:flex;flex:1 0 7rem;flex-direction:column}
+  .report .log{max-height:none;min-height:0}
+}
+@media(max-width:849px){
+  .side-pane{max-height:48vh}
+  .toolbar{gap:.35rem}
+}
+@media(max-width:430px){
+  .map-head{flex-wrap:wrap;gap:.15rem}
+}
+#replay-controls{display:flex;align-items:center;gap:.6rem;padding:.5rem .7rem;background:var(--panel)}
+#map.panning{cursor:grabbing}
+.sunk-contact .state{color:var(--red)}
+#replay-position{flex:1;min-width:0;accent-color:var(--teal)}
+#replay-time{font-variant-numeric:tabular-nums;min-width:3.1rem;text-align:right}
+.reference-dialog{width:min(44rem,calc(100% - 2rem));max-height:85vh;overflow:auto;
+  padding:1rem 1.25rem;border:1px solid var(--border);border-radius:.5rem;background:#152329}
+.reference-dialog::backdrop{background:#081317ab}
+.reference-header{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:.75rem}
+.reference-dialog h2,.reference-dialog strong{color:#edf8fa}
+  .base-row[draggable="true"] { cursor: grab; }
+  .base-row.drop-before { box-shadow: 0 -2px #91eddf; }
+  .base-row.drop-after { box-shadow: 0 2px #91eddf; }
+.online-lobby{width:min(38rem,calc(100% - 1rem));margin:1rem auto;padding:1rem}
+.online-lobby p,.online-lobby form{margin-top:.65rem}
+#home-link,.new-game-link{color:var(--teal)}
+#invite-url{width:min(14rem,60vw);min-width:0;background:var(--panel);color:var(--text);border:1px solid var(--border);padding:.3rem}
+#room-status{max-width:16rem}
+</style>
+</head>
+<body>
+<header id="game-header" hidden>
+  <div><h1 data-text="headingTitle">Midway</h1><p class="kicker" id="room-edition" data-text="edition">Midway · IC 004</p></div>
+  <div class="toolbar">
+    <span id="clock" class="clock" aria-label="Simulation time" data-i18n-label="gameTime">04:30</span>
+    <button id="pause" type="button" disabled data-text="pause">Pause</button>
+    <span data-text="speed">Speed</span>
+    <span id="room-speed"></span>
+    <select id="live-speed" data-i18n-label="speed" hidden aria-label="Speed">
+      <option value=".5">½× · 280 min</option><option value="1" selected>1× · 140 min</option><option value="2">2× · 70 min</option><option value="4">4× · 35 min</option>
+    </select>
+    <button id="open-controls" type="button" aria-haspopup="dialog" data-text="controls">Controls</button>
+    <button id="open-help" type="button" aria-haspopup="dialog" data-text="help">Help</button>
+    <select id="language" aria-label="Language" data-i18n-label="language">
+      <option value="es">Español</option><option value="en" selected>English</option><option value="de">Deutsch</option><option value="zh-CN" lang="zh-CN">简体中文</option><option value="pt-BR" lang="pt-BR">Português do Brasil</option>
+    </select>
+    <a class="new-game-link" href="{{MIDWAY_BASE_PATH}}/" data-text="newGame">New game</a>
+    <button id="copy-invite" type="button" data-text="onlineCopy" hidden>Copy invitation</button>
+    <input id="invite-url" type="url" readonly data-i18n-label="onlineInvite" hidden aria-label="Invitation link">
+    <span id="room-status" class="small" role="status"></span>
+  </div>
+</header>
+<section id="online-lobby" class="box online-lobby">
+  <h1>Midway</h1>
+  <p data-text="edition">Midway · IC 004</p>
+  <p id="lobby-status" class="small" role="status"></p>
+  <form id="pilot-login" class="controls" hidden>
+    <label for="pilot-reference">Test access reference</label>
+    <input id="pilot-reference" type="password" autocomplete="off" required>
+    <button type="submit">Sign in</button>
+  </form>
+  <form id="new-room" class="controls" hidden>
+    <label for="game-mode" data-text="chooseMode">Mode</label>
+    <select id="game-mode">
+      <option value="ai" data-text="modeAi">Against the AI</option>
+      <option value="pvp" data-text="modePvp">Two players</option>
+      <option value="demo" data-text="modeDemo">Demo</option>
+    </select>
+    <label for="side" data-text="side">Side</label> <select id="side" aria-label="Side" data-i18n-label="side"><option value="us" data-text="us">United States</option><option value="jp" data-text="jp">Japan</option></select>
+    <label for="speed" data-text="speed">Speed</label> <select id="speed">
+      <option value=".5">½× · 280 min</option><option value="1" selected>1× · 140 min</option><option value="2">2× · 70 min</option><option value="4">4× · 35 min</option>
+    </select>
+    <button type="submit" class="primary" data-text="onlineCreate">Create game</button>
+  </form>
+  <p id="mode-hint" class="small" data-text="modeDemoHelp" hidden></p>
+  <a id="home-link" href="{{MIDWAY_BASE_PATH}}/" data-text="onlineHome" hidden>Back to home</a>
+</section>
+<main id="game-area" hidden>
+<aside class="orders-pane" aria-label="Selected unit and orders" data-i18n-label="ordersPane">
+  <div id="setup" class="box setup">
+    <div><h2 data-text="deployment">Deployment</h2><p class="small" data-text="setupHelp">Drag ships directly within the shaded sector. The two airborne Catalinas can be repositioned on the patrol circle.</p></div>
+    <div class="controls">
+      <strong id="player-side"></strong>
+      <button id="start" type="button" class="primary" data-text="start">Start game</button>
+    </div>
+  </div>
+  <div id="end" class="box" hidden>
+    <div id="result"></div>
+    <button id="export-replay" type="button" data-text="exportReplay" hidden>Save replay</button>
+    <button id="replay-toggle" class="primary" type="button" data-text="replayOpen">Review battle</button>
+  </div>
+  <section id="pane-log" class="box report" aria-labelledby="report-title">
+    <div class="report-heading">
+      <h2 id="report-title" data-text="reports">Reports</h2>
+      <button id="toggle-report-filters" type="button" aria-controls="report-filters" aria-expanded="false" data-text="reportFilters">Filters</button>
+    </div>
+    <div id="report-filters" class="report-filters" role="group" data-i18n-label="reportFilters" aria-label="Filters" hidden>
+      <button type="button" data-tone="faction" aria-pressed="false" data-text="reportOwn" data-i18n-title="reportOwnFull" title="Own units">Own</button>
+      <button type="button" data-tone="notice" aria-pressed="false" data-text="reportEnemy" data-i18n-title="reportEnemyFull" title="Enemy interactions">Enemy</button>
+      <button type="button" data-tone="result" aria-pressed="false" data-text="reportResults" data-i18n-title="reportResultsFull" title="Combat results">Result</button>
+      <button type="button" data-tone="loss" aria-pressed="false" data-text="reportLosses" data-i18n-title="reportLossesFull" title="Eliminated units">Losses</button>
+    </div>
+    <div id="urgent-report" class="urgent-report" hidden>
+      <button id="urgent-locate" type="button" aria-describedby="urgent-note">
+        <span id="urgent-text" role="status" aria-atomic="true"></span>
+        <span id="urgent-note" class="urgent-note"></span>
+      </button>
+      <button id="dismiss-urgent" type="button" aria-label="Dismiss alert" data-i18n-label="dismissUrgent">×</button>
+    </div>
+    <ol id="log" class="log"></ol>
+  </section>
+  <div class="box map-key" aria-label="Map legend" data-i18n-label="mapKey">
+    <div class="legend"><b class="faction-key" data-faction="us" data-text="us">United States</b><b class="faction-key" data-faction="jp" data-text="jp">Japan</b><span data-text="selectionRing">Black ring: selection</span><span class="dash" data-text="lastPosition">Last known position</span><span data-text="midwayVisible">Midway is visible to both sides</span></div>
+  </div>
+</aside>
+<section class="map-area" aria-label="Operations map" data-i18n-label="operationsMap">
+  <div class="map-shell">
+    <div class="map-head"><span id="map-mode" data-text="mapInitial">Choose your starting position</span><span class="small" data-text="distanceUnits">Distances in nautical miles</span><button id="zoom-out" type="button" aria-label="Zoom out" data-i18n-label="zoomOut">−</button><button id="zoom-in" type="button" aria-label="Zoom in" data-i18n-label="zoomIn">+</button><button id="zoom-reset" type="button" data-text="resetZoom">Reset zoom</button></div>
+    <div class="chart-body">
+      <div class="map-viewport"><canvas id="map" width="900" height="497" role="img" aria-label="Operations map. Select units in the Units panel. Sightings appear in the Contacts panel." data-i18n-label="mapAria"></canvas>
+        <form id="note-editor" class="note-editor" hidden>
+          <label for="note-input" data-text="mapNoteText">Note text</label>
+          <textarea id="note-input" rows="3" required></textarea>
+          <div>
+            <button type="submit" class="primary" data-text="mapNoteSave">Save</button>
+            <button id="note-cancel" type="button" data-text="mapNoteCancel">Cancel</button>
+          </div>
+        </form>
+        <article id="note-card" class="note-card" aria-labelledby="note-card-title" tabindex="0" hidden>
+          <strong id="note-card-title" class="note-card-title"></strong>
+          <p id="note-card-location" class="note-card-location" data-text="mapNoteOffscreen" hidden>Marker outside the current view</p>
+          <p id="note-text" class="note-text" dir="auto"></p>
+          <button id="delete-map-note" type="button" data-text="mapNoteDelete">Delete note</button>
+        </article>
+      </div>
+      <div class="aircraft-guide-slot">
+        <aside class="aircraft-guide" aria-label="Map tools" data-i18n-label="mapTools">
+          <div class="map-tool-buttons">
+          <button id="toggle-aircraft-guide" type="button" aria-controls="aircraft-guide-list" aria-expanded="false"
+            aria-label="Aircraft silhouettes" data-i18n-label="aircraftGuide" data-i18n-title="aircraftGuide" title="Aircraft silhouettes"></button>
+          <button id="toggle-map-notes" type="button" aria-controls="map-notes" aria-expanded="false"
+            aria-label="Notes" data-i18n-label="mapNotes" data-i18n-title="mapNotes" title="Notes"><span aria-hidden="true">▤</span></button>
+          </div>
+          <section id="unit-actions" class="box actions" aria-label="Orders" data-i18n-label="orders">
+            <div class="selection-heading">
+              <h2 id="selection-title" data-text="ordersPane">Selected unit and orders</h2>
+              <button id="close-selection" type="button" aria-label="Close unit panel" data-i18n-label="closeSelection">×</button>
+            </div>
+            <p id="selection-detail" class="small" data-text="selectUnit">Select a unit on the map or in Units.</p>
+            <div id="actions" class="controls"></div>
+            <p id="feedback" class="alert" aria-live="polite" hidden></p>
+          </section>
+          <ul id="aircraft-guide-list" class="aircraft-guide-list" hidden></ul>
+          <section id="map-notes" class="aircraft-guide-list note-panel" data-i18n-label="mapNotes" hidden aria-label="Notes">
+            <button id="place-map-note" type="button" data-text="mapNotePlace" aria-pressed="false">Mark note</button>
+            <div id="note-list"></div>
+          </section>
+        </aside>
+      </div>
+    </div>
+    <section class="map-chat" id="map-chat" aria-label="Chat" data-i18n-label="chatTitle">
+      <div class="chat-bar">
+        <button id="chat-toggle" type="button" aria-controls="chat-panel" aria-expanded="false">
+          <span data-text="chatTitle">Chat</span><span class="chat-unread" id="chat-unread" aria-hidden="true" hidden></span>
+        </button>
+        <span id="chat-preview" class="chat-preview" aria-live="polite"></span>
+      </div>
+      <div id="chat-panel" class="chat-panel" hidden>
+        <div class="chat-panel-head">
+          <span data-text="chatTitle">Chat</span>
+        </div>
+        <ul id="chat-messages" class="chat-messages" role="log" tabindex="0" aria-label="Chat history" data-i18n-label="chatHistory"></ul>
+        <form id="chat-form" class="chat-form">
+          <input id="chat-input" type="text" maxlength="240" autocomplete="off" aria-label="Type a message" data-i18n-label="chatInput">
+          <button type="submit" data-text="chatSend">Send</button>
+        </form>
+      </div>
+    </section>
+    <div id="replay-controls" hidden>
+      <select id="replay-view" data-i18n-label="replayView" aria-label="Perspective">
+        <option value="jp" data-text="jp">Japan</option>
+        <option value="us" data-text="us">United States</option>
+        <option value="all" data-text="fullReplay">Omniscient view</option>
+      </select>
+      <select id="replay-speed" data-i18n-label="replaySpeed" aria-label="Replay duration">
+        <option value="4" selected>4 min</option><option value="8">8 min</option><option value="16">16 min</option><option value="32">32 min</option>
+      </select>
+      <button id="replay-play" type="button" data-text="replayPlay">Play replay</button>
+      <input id="replay-position" type="range" min="0" step="1" value="0" data-i18n-label="replayTimeline" aria-label="Replay timeline">
+      <output id="replay-time" for="replay-position"></output>
+    </div>
+    <p id="search-coverage" class="search-coverage" data-text="searchCoverage" hidden>Up to 20 nmi on each side. Dashed lines show the search limits.</p>
+  </div>
+</section>
+<aside class="side box">
+  <div class="side-tabs" aria-label="Information panel" data-i18n-label="info">
+    <button id="tab-units" type="button" aria-controls="pane-units" aria-pressed="true" data-text="units">Units</button>
+    <button id="tab-contacts" type="button" aria-controls="pane-contacts" aria-pressed="false" data-text="contacts">Contacts</button>
+  </div>
+  <section id="pane-units" class="side-pane" aria-label="Units" data-i18n-label="units"><label class="small multi-label"><input type="checkbox" id="multi"> <span data-text="multiSelect">Multi-select</span></label><div id="fleet" class="fleet"></div></section>
+  <section id="pane-contacts" class="side-pane" aria-label="Contacts" data-i18n-label="contacts" hidden><div id="contact-detail" class="contact-detail" hidden></div><div id="contacts" class="contacts"></div></section>
+
+</aside>
+</main>
+<dialog id="pane-controls" class="reference-dialog instructions" aria-labelledby="title-controls">
+  <div class="reference-header">
+    <h2 id="title-controls" data-text="controls">Controls</h2>
+    <form method="dialog"><button type="submit" autofocus data-text="closeReference">Close</button></form>
+  </div>
+  <p><strong><span data-text="deployment">Deployment</span>
+    </strong><br><span data-text="controlsSetup">Choose a side and drag units directly on the map. Place ships in the shaded sector and Catalinas on the patrol circle. Click Start game when ready.</span></p>
+  <p><strong><span data-text="resetZoom">Reset zoom</span>
+    </strong><br><span data-text="controlsMap">Click to select. Scroll to zoom around the pointer and drag the zoomed map. Reset zoom restores the full view.</span></p>
+  <p><strong><span data-text="multiSelect">Multi-select</span>
+    </strong><br><span data-text="controlsSelect">Use the checkbox or Shift-click to select several units. In Units, the number expands or collapses a base roster. Contacts shows enemy reports. Close the unit card with × or click an urgent report to locate its unit.</span> <span data-text="controlsReorderBases">In Units, drag a base row above or below another to reorder the list.</span></p>
+  <p><strong><span data-text="route">Plot route</span> · <span data-text="stop">Stop ship</span> · <span data-text="confirm">Confirm route</span> · <span data-text="undo">Remove last waypoint</span> · <span data-text="back">Close order</span>
+    </strong><br><span data-text="controlsRoute">Click waypoints in order and confirm. You can remove the last waypoint or close the order. With scouts you plot a search. Stop course clears ship routes. At the end of its route, a scout or fighter orbits the last waypoint until a new order or the return fuel threshold.</span></p>
+  <p><strong><span data-text="attack">Attack</span> · <span data-text="retargetWave">Change wave target</span>
+    </strong><br><span data-text="controlsAttack">Select an enemy ship or Midway when playing Japan. Select strike aircraft and fighters together to form an escorted wave. To retarget the whole wave, select one of its strike groups and use Retarget wave.</span></p>
+  <p><strong><span data-text="patrol">Defend base</span> · <span data-text="intercept">Intercept</span> · <span data-text="escort">Escort</span>
+    </strong><br><span data-text="controlsFighters">Patrol over the base, select an air contact to intercept, or pick a friendly group to escort. If that group belongs to a wave, the escort covers the whole wave.</span></p>
+  <p><strong><span data-text="follow">Track contact</span> · <span data-text="shadow">Maintain contact</span>
+    </strong><br><span data-text="controlsFollow">With a scout airborne, pick a highlighted ship on the map or in Contacts.</span> <span data-text="controlsShadow">Select Tone or Chikuma and a naval contact within the cruiser’s sight.</span></p>
+  <p><strong><span data-text="return">Return to base</span> · <span data-text="returnWave">Recall entire wave</span> · <span data-text="transfer">Transfer</span> · <span data-text="cancel">Cancel pending mission</span>
+    </strong><br><span data-text="controlsRecovery">Order a return or select a friendly destination on the map or in Units. US carrier aircraft can select Midway. Cancel a pending mission before takeoff.</span> <span data-text="controlsWaveReturn">Select a wave member to recall all its groups and cancel pending launches.</span> <span data-text="controlsFloatplaneRecovery">If their base is disabled, airborne floatplanes can continue scouting or use Transfer to choose an operational friendly cruiser or carrier within reach.</span></p>
+  <p><strong><span data-text="pause">Pause</span> · <span data-text="speed">Speed</span> · <span data-text="language">Language</span>
+    </strong><br><span data-text="controlsClock">Against the AI you can pause and change speed. With two players, speed is set when creating the game and pausing requires agreement.</span></p>
+  <p><strong><span data-text="replayOpen">Review battle</span> · <span data-text="replayPlay">Play replay</span> · <span data-text="replayTimeline">Replay timeline</span> · <span data-text="replaySpeed">Replay duration</span> · <span data-text="replayClose">Back to results</span>
+    </strong><br><span data-text="controlsReplay">Open the replay from the results. Play or pause, drag the timeline and choose its duration. Back to results closes the replay.</span></p>
+  <p><strong data-text="controlsMeasureHeading">Measure distances</strong><br>
+    <span data-text="controlsMeasure">Right-drag to measure on the map. Press Esc to clear the measurement.</span></p>
+</dialog>
+<dialog id="pane-help" class="reference-dialog instructions" aria-labelledby="title-help">
+  <div class="reference-header">
+    <h2 id="title-help" data-text="help">Help</h2>
+    <form method="dialog"><button type="submit" autofocus data-text="closeReference">Close</button></form>
+  </div>
+    <div id="unit-legend" class="legend aircraft-reference" aria-label="Aircraft silhouettes" data-i18n-label="aircraftGuide"></div>
+    <p><strong data-text="aircraftGuide">Aircraft silhouettes</strong>. <span data-text="helpAircraftPopup">Click the aircraft silhouette to the right of the map. Pick a model to see its speed and endurance. Click the model row to return to the list, or click the silhouette button again to close.</span></p>
+    <p><strong data-text="mapNotes">Notes</strong>. <span data-text="helpNotesPopup">Click Notes to the right of the map to open or close the panel. Open a note from the list or its numbered marker. Press Esc or click an empty spot on the map to close the note card.</span></p>
+    <p><strong><span data-text="deployment">Deployment</span>.</strong> <span data-text="helpDeploy">Ships may start 65 to 115 nautical miles from Midway. Japan deploys from northwest to southwest and the United States from northeast to southeast. The opposing fleet’s starting position varies each game.</span></p>
+    <p><strong><span data-text="helpReconTitle">Opening reconnaissance</span>.</strong> <span data-text="helpRecon">Two flights of 11 Catalinas have already been airborne for 15 min. Drag each flight along the patrol circle to reposition it. Select a flight and click Initial heading to change its direction. The other eight Catalinas stay at Midway. Tone’s No. 4 floatplane has a sweep planned for 05:00 that you can change or cancel as Japan.</span></p>
+    <p><strong><span data-text="helpSortieTitle">First sortie</span>.</strong> <span data-text="helpSortie">Select a scout and click “Plot route”. Set one or more waypoints and click “Confirm route”. Select a fighter group and click “Defend base” to launch a patrol. You can pause and queue orders.</span></p>
+    <p><strong><span data-text="orders">Orders</span>.</strong> <span data-text="helpOrders">With Multiple selection, select strike aircraft and fighters, then click Attack. Fighters escort the wave on its return while fuel permits. Use Retarget wave to keep its escort. You can also select several ships and plot a course toward the same area. Each ship has its own waypoints so they arrive spaced apart.</span></p>
+    <p><strong data-text="helpStrikeOrdersTitle">Air routes and attacks</strong>. <span data-text="helpStrikeOrdersUs">Midway aircraft can plot routes from the start. Carrier bombers and torpedo bombers on both sides unlock routes upon detecting the first enemy air or naval contact. Routes stay unlocked if contact is lost.</span> <span data-text="helpStrikeOrdersJp">Japan can attack Midway while it still exists. Naval attack orders require a current contact report for the target. Japan must also have identified at least one US carrier.</span></p>
+    <p data-text="helpScoutRing">The dashed circle shows the selected scout’s naval detection range. When scout pairs spread out, the circle is approximate and the side lines mark the search limits. The map and contact list highlight contacts that at least one pair can track.</p>
+    <p><strong><span data-text="helpForcesTitle">Forces</span>.</strong> <span data-text="helpForces">Japan deploys four carriers and two reconnaissance cruisers. The United States has three carriers and the aircraft based on Midway. Click the number of groups to expand or collapse a base’s roster.</span></p>
+    <p><strong><span data-text="helpCapacityTitle">Carrier capacity</span>.</strong> <span data-text="helpCapacity">Each US carrier can hold 8 air units. Kaga can hold 9, Akagi and Sōryū 8 each, and Hiryū 7. Midway has no limit. Every unit physically aboard counts, including units ready, being serviced, or preparing to launch. Airborne units do not reserve a slot. Capacity is checked on landing. If the carrier is full, the unit attempts to divert to an operational friendly base with room and within reach. If none is available, it stays airborne and is lost when it runs out of fuel.</span></p>
+    <p><strong><span data-text="helpOpsTitle">Operations</span>.</strong> <span data-text="helpOps">US radar detects aircraft at 45 nautical miles. Midway radar also detects ships at that range. Lost contacts expire after 30 simulated min. Flights automatically head home with an estimated 5 min of fuel to spare. If their flight deck is out of action or out of reach, carrier aircraft can land on another friendly carrier. US aircraft can also divert to Midway. Damage to Midway’s facilities slows rearming. If the runways close, airborne groups can change course and wait for reopening if fuel permits. Ships are identified after two simulated minutes of continuous visual observation. You can attack a naval contact before identifying it.</span></p>
+    <p><strong><span data-text="helpScoreTitle">Provisional scoring</span>.</strong> <span data-text="helpScore">The scenario ends at 11:30 simulation time. Each side can earn up to 100 points for damage to enemy carriers, divided among those ships. A flight deck out of action at the end also scores, even if the ship is still afloat. The time Midway spends closed earns Japan points and reduces the 20 US defence points. A margin of less than five points is a draw.</span></p>
+    <p data-text="helpStrikeRecovery">If its base is destroyed during an attack, the group keeps its mission and can receive new orders. After attacking, it looks for a compatible base within fuel range. B-26 Marauders and B-17 Flying Fortresses can only land at Midway.</p>
+    <p data-text="helpStrikeHolding">If the target is destroyed, groups that can still attack orbit in place until given new orders or reaching the return fuel reserve.</p>
+    <p data-text="helpScoutInterception">Interception cancels a scout’s follow order. It still reports ships in sight. After combat, you can order it to follow a visible ship again.</p>
+    <p data-text="helpRunwayQueue">Midway has three runways. A closed runway reduces takeoff capacity. Queued departures are spaced three minutes apart.</p>
+    <p data-text="helpMidwayService">At Midway, rearming and refueling take 50% longer at 50% facilities and twice as long at 20%. At 0% the base is destroyed and all runways close permanently.</p>
+    <p data-text="helpMidwayDamage">Midway’s facilities and runways take damage separately. If the facilities are destroyed, the base is destroyed even if a runway is still operational.</p>
+    <p data-text="helpVictory">The US wins immediately by sinking all four Japanese carriers. Japan wins immediately by sinking all three US carriers and destroying Midway. If both do so at the same instant, the result is a draw.</p>
+</dialog>
+
+
+
+<script src="{{MIDWAY_BASE_PATH}}/text.js"></script>
+<script src="{{MIDWAY_BASE_PATH}}/interface.js"></script>
+<script src="{{MIDWAY_BASE_PATH}}/midway-configuration.js"></script>
+<script src="{{MIDWAY_BASE_PATH}}/unit-art.js"></script>
+<script src="{{MIDWAY_BASE_PATH}}/flight-operations.js"></script>
+<script src="{{MIDWAY_BASE_PATH}}/aeronaval-engine.js"></script>
+<script src="{{MIDWAY_BASE_PATH}}/engine.js"></script>
+<script src="{{MIDWAY_BASE_PATH}}/game.js"></script>
+</body>
+</html>

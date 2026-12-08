@@ -1,0 +1,577 @@
+"use strict";
+const http = require("node:http");
+const { randomBytes, createHmac, createHash } = require("node:crypto");
+const fs = require("node:fs");
+const { isIP, SocketAddress } = require("node:net");
+const path = require("node:path");
+const v8 = require("node:v8");
+const { performance } = require("node:perf_hooks");
+const { loadScenario } = require("./scenario-content.cjs");
+const { cookieName, createPolicy } = require("./authorization/policy.cjs");
+const { createSimulation } = require("./adapters/midway-1942/simulation.cjs");
+
+const scenario = loadScenario(process.env.LIBRARY_DIR || path.join(__dirname, "../../Library"),
+  process.env.SCENARIO_ID || "midway-1942");
+const { id: scenarioId, version: scenarioVersion, ruleset, rulesVersion } = scenario.manifest;
+if (ruleset !== "aeronaval.midway" || rulesVersion !== 1) throw new Error("Unsupported ruleset or version: " + ruleset);
+const scenarioRevision = { id: scenarioId, version: scenarioVersion, ruleset, rulesVersion };
+const { engine: M, clientScript } = createSimulation(scenario);
+if (!process.env.MIDWAY_ACCESS_FILE) throw new Error("Set MIDWAY_ACCESS_FILE to a private authorization store");
+const access = createPolicy(process.env.MIDWAY_ACCESS_FILE);
+const modulePath = name => path.join(__dirname, "../engine/modules/aeronaval", name);
+const source = fs.readFileSync(modulePath("midway-engine.js"), "utf8").replace(/\r\n/g, "\n");
+const preview = source.replace(/^  \/\/ BEGIN SERVER SIMULATION\n[\s\S]*?^  \/\/ END SERVER SIMULATION\n/gm, "");
+if (preview === source || preview.includes("SERVER SIMULATION")) throw new Error("Invalid preview boundaries");
+const generatedAssets = new Map([
+  ["/aeronaval-engine.js", preview],
+  ["/flight-operations.js", fs.readFileSync(modulePath("flight-operations.js"), "utf8")],
+  ["/unit-art.js", "const MidwayUnitArt = " + JSON.stringify(scenario.artwork) + ";\n"]
+]);
+
+const dataDir = path.resolve(process.env.DATA_DIR || "./data-014");
+const origin = process.env.PUBLIC_ORIGIN ? new URL(process.env.PUBLIC_ORIGIN).origin : null;
+const secure = origin?.startsWith("https://") ?? false;
+const basePathPattern = /^(?:\/[a-zA-Z0-9_-]+)+$/;
+const basePath = process.env.PUBLIC_BASE_PATH || "";
+if (basePath && !basePathPattern.test(basePath)) throw new Error("Invalid PUBLIC_BASE_PATH");
+const previousBases = process.env.PREVIOUS_BASE_PATHS ? process.env.PREVIOUS_BASE_PATHS.split(",") : [];
+const previousBasePaths = [...new Set(previousBases.map(entry => {
+  const previous = entry.trim();
+  if (previous === "/") return "";
+  if (!basePathPattern.test(previous)) throw new Error("Invalid PREVIOUS_BASE_PATHS");
+  return previous;
+}))].filter(value => value !== basePath);
+const proxyIp = canonicalIp(process.env.TRUSTED_PROXY_IP || "");
+if (process.env.TRUSTED_PROXY_IP && !proxyIp) throw new Error("Invalid TRUSTED_PROXY_IP");
+const port = Number(process.env.PORT || 8080);
+const host = process.env.HOST || "127.0.0.1";
+const pilotLogin = process.env.MIDWAY_PILOT_LOGIN === "1";
+if (pilotLogin && (host !== "127.0.0.1" || proxyIp || (origin && new URL(origin).hostname !== "127.0.0.1"))) {
+  throw new Error("Pilot reference entry is only available on a local, unproxied server");
+}
+const lifetime = 7 * 24 * 3600_000;
+const disconnectGrace = 12_000;
+const chatLimit = 80;
+const chatLength = 240;
+const chatInterval = 750;
+const rooms = new Map();
+const creation = new Map();
+const token = () => randomBytes(24).toString("hex");
+const epoch = randomBytes(12).toString("hex");
+const hash = value => createHash("sha256").update(value).digest("hex");
+const speeds = [.5, 1, 2, 4];
+const sides = ["us", "jp"];
+const modes = scenario.manifest.modes;
+if (!Array.isArray(modes) || !modes.includes("demo") || new Set(modes).size !== modes.length ||
+    modes.some(mode => !["demo", "ai", "pvp"].includes(mode))) throw new Error("Invalid scenario modes");
+const assets = new Map([
+  ["/", ["index.html", "text/html; charset=utf-8"]],
+  ["/demo", ["index.html", "text/html; charset=utf-8"]],
+  ...["text", "interface", "engine", "game"]
+    .map(name => ["/" + name + ".js", [name + ".js", "text/javascript; charset=utf-8"]])
+]);
+
+const isRecord = value => Boolean(value && Object.getPrototypeOf(value) === Object.prototype);
+
+function canonicalIp(address) {
+  if (typeof address !== "string") return undefined;
+  const version = isIP(address);
+  if (!version) return undefined;
+  const { address: normalized } = new SocketAddress({ address, family: version === 4 ? "ipv4" : "ipv6" });
+  return normalized.startsWith("::ffff:") ? normalized.slice(7) : normalized;
+}
+
+function clientIp(req) {
+  const peer = canonicalIp(req.socket.remoteAddress);
+  // Only the configured reverse proxy may supply the client IP header.
+  return proxyIp && peer === proxyIp ? canonicalIp(req.headers["x-midway-client-ip"]) ?? peer : peer;
+}
+
+function hasSavedGameState(state) {
+  return isRecord(state) && ["setup", "play", "end"].includes(state.phase) && Number.isFinite(state.time) &&
+    isRecord(state.bases) && isRecord(state.bases.midway) &&
+    Object.values(state.bases).every(base => isRecord(base) && isRecord(base.pos) && Array.isArray(base.route)) &&
+    isRecord(state.flights) && Object.keys(state.flights).length > 0 &&
+    Object.values(state.flights).every(group =>
+      isRecord(group) && Array.isArray(group.elements) && Object.hasOwn(state.bases, group.base)) &&
+    isRecord(state.midwayIntel) && isRecord(state.intel) && isRecord(state.events) &&
+    isRecord(state.airContactNumbers) && sides.every(side =>
+      isRecord(state.intel[side]) && Array.isArray(state.events[side]) && state.airContactNumbers[side] instanceof Map) &&
+    Array.isArray(state.engagements) && Array.isArray(state.reports) && Array.isArray(state.audit);
+}
+
+fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+for (const name of fs.readdirSync(dataDir).filter(name => /^[a-f0-9]{24}\.bin$/.test(name))) {
+  const file = path.join(dataDir, name);
+  try {
+    const room = v8.deserialize(fs.readFileSync(file));
+    if (room?.id !== name.slice(0, -4) || !Number.isFinite(room.activeAt) ||
+        !hasSavedGameState(room.state)) {
+      throw new Error("Invalid room format");
+    }
+    if (Date.now() - room.activeAt > lifetime) {
+      fs.unlinkSync(file);
+      continue;
+    }
+    room.mode ??= "pvp";
+    if (room.scenario && Object.entries(scenarioRevision).some(([field, value]) => room.scenario[field] !== value)) {
+      throw new Error("Saved room requires a different scenario or rules version");
+    }
+    M.attachRandom(room.state);
+    room.clock = 0;
+    room.seen = {};
+    if (room.state.phase === "play" && !room.paused) pauseForDisconnect(room);
+    rooms.set(room.id, room);
+  } catch (error) {
+    console.error("Midway could not recover room %s: %s", name, error.message);
+  }
+}
+
+function persist(room) {
+  const file = path.join(dataDir, room.id + ".bin");
+  const { rng, ...state } = room.state;
+  const { seen, ...saved } = room;
+  fs.writeFileSync(file + ".tmp", v8.serialize({ ...saved, state }), { mode: 0o600 });
+  fs.renameSync(file + ".tmp", file);
+}
+
+function isPresent(room, side, now = Date.now()) {
+  return side === room.state.computerSide || now - (room.seen[side] ?? 0) < disconnectGrace;
+}
+
+function pauseForDisconnect(room) {
+  room.paused = true;
+  room.pauseReason = "disconnect";
+  room.pauseVote = null;
+  room.clock = 0;
+  room.version++;
+}
+
+const fields = (object, keys) => Object.fromEntries(keys.filter(key => object[key] !== undefined)
+  .map(key => [key, object[key]]));
+const contactId = (room, side, id) => "c-" + createHmac("sha256", room.secret)
+  .update(side + ":" + id).digest("hex").slice(0, 32);
+function deckOccupancy(s, b) {
+  const capacity = M.carrierCapacity(b);
+  return Number.isFinite(capacity) ? { capacity, aboard: M.aboard(s, b) } : {};
+}
+
+function visibleState(room, side) {
+  const s = room.state;
+  const intel = s.intel[side];
+  const target = id => id == null || id === "midway" ||
+    s.flights[id]?.side === side || s.bases[id]?.side === side ? id :
+    Object.hasOwn(intel, id) ? contactId(room, side, id) : null;
+  const bases = Object.fromEntries(Object.values(s.bases).filter(b => b.side === side).map(b =>
+    [b.id, { ...b, ...deckOccupancy(s, b), followTarget: target(b.followTarget) }]));
+  if (side === "jp") {
+    const b = s.bases.midway;
+    // Midway is printed on the public map. Its damage is enemy intelligence.
+    bases.midway = { id: b.id, name: b.name, side: b.side, kind: b.kind, island: true,
+      pos: b.pos, route: [], hp: s.midwayIntel.destroyed ? 0 : 100 };
+  }
+  const flights = Object.fromEntries(Object.values(s.flights).filter(g => g.side === side).map(g => [
+    g.id, {
+      ...fields(g, ["id", "type", "name", "side", "base", "origin", "home", "count", "initial",
+        "state", "until", "launchReadyAt", "spent", "armed", "sorties", "package", "opening", "firstLaunchAt", "searchPattern", "transferDestination", "lostPosition", "lostAt", "searchSorties"]),
+      order: g.order && { ...fields(g.order, ["kind", "route", "pos", "escortPackage"]),
+        target: target(g.order.target) },
+      elements: g.elements.map(e => ({
+        ...fields(e, ["id", "group", "status", "pos", "heading", "count", "fuel", "kind", "route", "returning",
+          "last", "landing", "recoveryBase", "orbitSince", "escortPackage", "deniedLanding", "posOrder", "routeEnd", "noBaseReported"]),
+        engagement: Boolean(e.engagement),
+        opponents: e.engagement ? (e.engagement.a === e ? [e.engagement.d, e.engagement.escort] : [e.engagement.a])
+          .map(opponent => opponent && target(opponent.id)).filter(Boolean) : undefined,
+        target: target(e.target)
+      }))
+    }
+  ]));
+  const contacts = Object.values(intel).map(c => {
+    const id = contactId(room, side, c.id);
+    return [id, { ...fields(c, ["kind", "pos", "label", "source", "seen", "live", "velocity", "unitType",
+      "heading", "number", "maxSpeed", "damage", "closed", "assessedAt", "sunk", "sunkAt",
+      "eliminated", "observedLosses", "initialCount"]),
+      airGroup: c.airGroup ? contactId(room, side, "group:" + c.airGroup) : undefined, id }];
+  });
+  return {
+    time: s.time, phase: s.phase, human: side, bases, flights,
+    intel: { [side]: Object.fromEntries(contacts) }, midwayIntel: side === "jp" ? s.midwayIntel : null,
+    events: { [side]: s.events[side] },
+    results: s.phase === "end" ? s.results : null,
+    replayLosses: s.phase === "end" ? s.replayLosses : []
+  };
+}
+
+function capture(room) {
+  const game = room.state;
+  const ships = Object.values(game.bases).map(b => ({
+    id: b.id, side: b.side, name: b.name, kind: b.kind, island: b.island,
+    pos: { ...b.pos }, heading: b.heading ?? 0, route: b.route.map(p => ({ ...p })), hp: b.hp, installations: b.installations, deck: b.deck, runways: b.runways?.slice(), disabledUntil: b.disabledUntil, lostAt: b.lostAt
+  }));
+  const flights = Object.values(game.flights).map(g => ({
+    id: g.id, side: g.side, name: g.name, type: g.type, base: g.base,
+    count: g.count, initial: g.initial, state: g.state,
+    pos: g.state === "air" ? M.getPosition(g) : null,
+    lostAt: g.lostAt, lostPosition: g.lostPosition,
+    serviceBlocked: g.state === "service" && game.bases[g.base].island && !game.bases[g.base].installations,
+    until: g.until,
+    airborne: g.elements.filter(e => e.status === "air").map(e => ({
+      pos: { ...e.pos }, heading: e.heading, fuel: e.fuel, count: e.count, kind: e.kind, engaged: Boolean(e.engagement)
+    })),
+    heading: g.elements.find(e => e.status === "air")?.heading ?? 0
+  }));
+  const contacts = Object.fromEntries(["jp", "us"].map(side => [side, Object.values(game.intel[side])
+    .filter(c => c.kind === "naval" || c.sunk || c.eliminated || game.time - c.seen < M.MEMORY)
+    .map(c => ({ ...c, pos: { ...c.pos } }))]));
+  room.history.push({ time: game.time, ships, flights, contacts, midwayIntel: { ...game.midwayIntel } });
+}
+
+function seat(secret) {
+  return { hash: hash(secret), revision: 0, recent: [] };
+}
+function create(side, speed, mode, accountId) {
+  const hostKey = token();
+  const computerSide = mode !== "pvp" ? M.other(side) : null;
+  const invitation = computerSide ? null : token();
+  const room = {
+    id: randomBytes(12).toString("hex"), hostSide: side, secret: token(), invitation, mode,
+    players: { [side]: accountId }, scenario: scenarioRevision,
+    seats: { [side]: seat(hostKey) }, ready: { us: false, jp: false },
+    pauseVote: null, paused: false, pauseReason: null, speed, version: 0, clock: 0, activeAt: Date.now(),
+    seen: { [side]: Date.now() }, history: [], state: M.create({ human: side, computerSide, demo: mode === "demo" })
+  };
+  persist(room);
+  rooms.set(room.id, room);
+  return { room, hostKey };
+}
+
+function snapshot(room, side) {
+  return {
+    game: visibleState(room, side), mode: room.mode, scenario: scenarioRevision,
+    epoch, version: room.version,
+    revision: room.seats[side].revision, ready: room.ready,
+    joined: room.mode !== "pvp" || Boolean(room.seats[M.other(side)]), rivalConnected: isPresent(room, M.other(side)),
+    paused: room.paused, pauseReason: room.pauseReason, pauseVote: room.pauseVote,
+    chat: room.chat ?? [],
+    speed: room.speed, invite: side === room.hostSide ? room.invitation : null
+  };
+}
+
+function action(room, side, cmd) {
+  const s = room.state;
+  if (!cmd || typeof cmd.kind !== "string") return false;
+  if (cmd.kind === "ready" && s.phase === "setup") {
+    room.ready[side] = !room.ready[side];
+    if (room.mode !== "pvp" || sides.every(team => room.seats[team] && room.ready[team])) {
+      M.start(s);
+      room.clock = 0;
+      capture(room);
+    }
+    return true;
+  }
+  if (cmd.kind === "speed" && room.mode !== "pvp" && s.phase !== "end" && speeds.includes(cmd.speed)) {
+    room.speed = cmd.speed;
+    return true;
+  }
+  if (cmd.kind === "pause" && s.phase === "play") {
+    if (cmd.paused !== room.paused || !isPresent(room, M.other(side))) return false;
+    if (room.mode !== "pvp") {
+      room.paused = !room.paused;
+      room.pauseReason = room.paused ? "manual" : null;
+      room.clock = 0;
+      return true;
+    }
+    if (room.pauseVote === side) room.pauseVote = null;
+    else if (room.pauseVote) {
+      room.paused = !room.paused;
+      room.pauseReason = room.paused ? "agreed" : null;
+      room.pauseVote = null;
+      room.clock = 0;
+    } else room.pauseVote = side;
+    return true;
+  }
+
+  // The rules engine uses human for permissions and manual interceptions.
+  // Set it only while processing this authenticated player's command.
+  const ids = list => Array.isArray(list) && list.length <= 100 && list.every(validId) ? [...new Set(list)] : [];
+  const mapPoint = p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && M.inMap(p);
+  const route = list => Array.isArray(list) && list.length <= 32 && list.every(mapPoint);
+  const ship = id => validId(id) && Object.hasOwn(s.bases, id) && s.bases[id].side === side;
+  const flight = id => validId(id) && Object.hasOwn(s.flights, id) && s.flights[id].side === side;
+  const contact = id => typeof id === "string" && id.startsWith("c-") ?
+    Object.keys(s.intel[side]).find(key => contactId(room, side, key) === id) : undefined;
+  if (s.phase === "end" || (s.phase === "setup" && room.ready[side])) return false;
+  const prior = s.human;
+  s.human = side;
+  try {
+    if (cmd.kind === "deploy") return ship(cmd.id) && mapPoint(cmd.pos) && M.deploy(s, s.bases[cmd.id], cmd.pos);
+    if (cmd.kind === "patrolSetup") return flight(cmd.id) && mapPoint(cmd.pos) &&
+      M.setOpeningPatrol(s, s.flights[cmd.id], cmd.field, cmd.pos);
+    if (cmd.kind === "cancel") return ids(cmd.ids).filter(flight).filter(id => M.cancelOrder(s.flights[id]));
+    if (cmd.kind === "course") return route(cmd.route) && M.setCourses(s, side, ids(cmd.ids), cmd.route);
+    if (cmd.kind === "returnWave") return Number.isSafeInteger(cmd.wave) && M.returnWave(s, side, cmd.wave);
+    if (cmd.kind === "shadow") return ship(cmd.id) && M.shadow(s, side, cmd.id, contact(cmd.target));
+    if (cmd.kind !== "order" || !cmd.order) return false;
+
+    const { kind, target, route: points } = cmd.order;
+    if (typeof kind !== "string") return false;
+    const selected = ids(cmd.ids).filter(flight);
+    if (kind === "retarget") {
+      const resolved = target === "midway" ? target : contact(target);
+      return resolved && flight(cmd.id) ? M.retargetWave(s, side, cmd.id, resolved) : false;
+    }
+    const order = { kind };
+    if (kind === "route" || kind === "search") {
+      if (!route(points) || !points.length) return false;
+      order.route = points;
+    } else if (kind === "escort" || kind === "transfer") {
+      if (!(kind === "escort" ? flight(target) : ship(target))) return false;
+      order.target = target;
+    } else if (["attack", "intercept", "follow"].includes(kind)) {
+      order.target = kind === "attack" && target === "midway" ? target : contact(target);
+      if (!order.target) return false;
+    } else if (kind !== "patrol" && kind !== "return") return false;
+    return M.order(s, side, selected, order);
+  } finally {
+    s.human = prior;
+  }
+}
+
+function validId(id) {
+  return typeof id === "string" && /^[a-z0-9-]{1,80}$/.test(id) && !["constructor", "prototype"].includes(id);
+}
+function cookie(room, key) {
+  return "midway_seat=" + key + "; Path=" + basePath + "/api/partida/" + room.id +
+    "; HttpOnly; SameSite=Strict; Max-Age=604800" + (secure ? "; Secure" : "");
+}
+function playerSeat(req, room) {
+  const key = req.headers.cookie?.match(/(?:^|;\s*)midway_seat=([a-f0-9]{48})(?:;|$)/)?.[1];
+  if (!key) return undefined;
+  const hashed = hash(key);
+  const side = sides.find(side => room.seats[side]?.hash === hashed);
+  return side ? { side, key } : undefined;
+}
+
+function json(res, status, payload, extra = {}) {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", ...extra });
+  res.end(JSON.stringify(payload));
+}
+
+async function body(req) {
+  if (req.headers["content-type"] !== "application/json" || req.headers["x-midway"] !== "1" ||
+      ![undefined, "same-origin", "none"].includes(req.headers["sec-fetch-site"]) ||
+      (origin && req.headers.origin && req.headers.origin !== origin)) {
+    throw Object.assign(new Error(), { status: 403 });
+  }
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of req) {
+    bytes += chunk.length;
+    if (bytes > 16384) throw Object.assign(new Error(), { status: 413 });
+    chunks.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString()); }
+  catch { throw Object.assign(new Error(), { status: 400 }); }
+}
+
+async function dispatch(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  const url = new URL(req.url, "http://localhost");
+  for (const previous of previousBasePaths) {
+    if (!url.pathname.startsWith(previous + "/")) continue;
+    const oldPath = url.pathname.slice(previous.length);
+    if (req.method === "GET" && /^\/partida\/[a-f0-9]{24}$/.test(oldPath)) {
+      res.writeHead(307, { Location: basePath + oldPath + url.search });
+      return res.end();
+    }
+    const migration = /^\/api\/partida\/([a-f0-9]{24})\/migrar$/.exec(oldPath);
+    if (req.method === "POST" && migration) {
+      await body(req);
+      const room = rooms.get(migration[1]);
+      if (!room) return json(res, 404, { error: "missing" });
+      const seat = playerSeat(req, room);
+      if (!seat) return json(res, 401, { error: "seat" });
+      if (!access.room(req, scenarioId, room, seat.side)) return json(res, 403, { error: "access" });
+      return json(res, 200, { migrated: true }, { "Set-Cookie": cookie(room, seat.key) });
+    }
+  }
+  if (basePath && url.pathname === basePath && req.method === "GET") {
+    res.writeHead(308, { Location: basePath + "/" + url.search });
+    return res.end();
+  }
+  if (!url.pathname.startsWith(basePath + "/")) return json(res, 404, { error: "missing" });
+  const pathname = url.pathname.slice(basePath.length);
+  if (req.method === "GET" && pathname === "/api/access") {
+    return json(res, 200, { ...access.options(req, scenarioId, modes), pilotLogin });
+  }
+  if (req.method === "POST" && pathname === "/api/access/session" && pilotLogin) {
+    const { reference } = (await body(req)) ?? {};
+    if (!access.accept(reference)) return json(res, 403, { error: "access" });
+    const cookie = cookieName + "=" + reference + "; Path=/; HttpOnly; SameSite=Strict" + (secure ? "; Secure" : "");
+    return json(res, 200, {}, { "Set-Cookie": cookie });
+  }
+  if (req.method === "GET" && generatedAssets.has(pathname)) {
+    res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
+    return res.end(generatedAssets.get(pathname));
+  }
+  if (req.method === "GET" && pathname === "/midway-configuration.js") {
+    res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
+    return res.end("const MidwayBasePath = " + JSON.stringify(basePath) + ";\n" +
+      "const MidwayPreviousBasePaths = " + JSON.stringify(previousBasePaths) + ";\n" + clientScript);
+  }
+  const asset = assets.get(/^\/partida\/[a-f0-9]{24}$/.test(pathname) ? "/" : pathname);
+  if (req.method === "GET" && asset) {
+    res.writeHead(200, { "Content-Type": asset[1] });
+    const file = path.join(__dirname, "../interface/web", asset[0]);
+    return res.end(asset[0] === "index.html"
+      ? fs.readFileSync(file, "utf8").replaceAll("{{MIDWAY_BASE_PATH}}", basePath)
+      : fs.readFileSync(file));
+  }
+  if (req.method === "POST" && pathname === "/api/partidas") {
+    const input = await body(req);
+    const mode = input?.mode ?? "pvp";
+    if (!modes.includes(mode) || !sides.includes(input?.side) || !speeds.includes(input?.speed)) return json(res, 400, { error: "invalid" });
+    const accountId = access.create(req, scenarioId, mode);
+    if (!accountId) return json(res, 403, { error: "access" });
+    const ip = clientIp(req);
+    const now = Date.now();
+    const throttle = creation.get(ip);
+    if (rooms.size >= 50 || (throttle && now - throttle.since < 60_000 && throttle.count >= 6))
+      return json(res, 429, { error: "limit" });
+    creation.set(ip, throttle && now - throttle.since < 60_000 ?
+      { since: throttle.since, count: throttle.count + 1 } : { since: now, count: 1 });
+    const { room, hostKey } = create(input.side, input.speed, mode, accountId);
+    return json(res, 201, { id: room.id }, { "Set-Cookie": cookie(room, hostKey) });
+  }
+
+  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|orden|repeticion|chat)$/.exec(pathname);
+  const room = match && rooms.get(match[1]);
+  if (!room) return json(res, 404, { error: "missing" });
+  const endpoint = match[2];
+  const side = playerSeat(req, room)?.side;
+  if (endpoint === "entrar" && req.method === "POST") {
+    const input = await body(req);
+    const accountId = access.room(req, scenarioId, room, side);
+    if (!accountId) return json(res, 403, { error: "access" });
+    if (side) {
+      room.seen[side] = Date.now();
+      return json(res, 200, snapshot(room, side));
+    }
+    if (!room.invitation || input?.invite !== room.invitation) return json(res, 403, { error: "invite" });
+    const guest = M.other(room.hostSide);
+    const key = token();
+    room.seats[guest] = seat(key);
+    room.players[guest] = accountId;
+    room.seen[guest] = Date.now();
+    room.invitation = null;
+    room.version++;
+    room.activeAt = Date.now();
+    persist(room);
+    return json(res, 200, snapshot(room, guest), { "Set-Cookie": cookie(room, key) });
+  }
+  if (!side) return json(res, 401, { error: "seat" });
+  if (!access.room(req, scenarioId, room, side)) return json(res, 403, { error: "access" });
+  room.seen[side] = Date.now();
+  if (endpoint === "estado" && req.method === "GET") return json(res, 200, snapshot(room, side));
+  if (endpoint === "repeticion" && req.method === "GET") {
+    if (room.state.phase !== "end") return json(res, 403, { error: "unfinished" });
+    return json(res, 200, { frames: room.history, reports: room.state.reports, audit: room.state.audit });
+  }
+  if (endpoint === "chat" && req.method === "POST") {
+    const input = await body(req);
+    const message = typeof input?.message === "string" ? input.message.trim() : "";
+    if (!message || message.length > chatLength || /[\x00-\x1f\x7f]/.test(message) ||
+        typeof input?.id !== "string" || !/^[a-f0-9-]{36}$/.test(input.id))
+      return json(res, 400, { error: "invalid" });
+    if (!room.seats[M.other(side)]) return json(res, 409, { error: "waiting" });
+    const messages = room.chat ?? [];
+    if (messages.some(entry => entry.side === side && entry.id === input.id))
+      return json(res, 200, snapshot(room, side));
+    const now = Date.now();
+    if (now - (messages.findLast(entry => entry.side === side)?.at ?? 0) < chatInterval)
+      return json(res, 429, { error: "limit" });
+    const seq = (messages.at(-1)?.seq ?? 0) + 1;
+    room.chat = [...messages.slice(1 - chatLimit), { id: input.id, seq, side, text: message, at: now }];
+    room.version++;
+    room.activeAt = now;
+    persist(room);
+    return json(res, 200, snapshot(room, side));
+  }
+  if (endpoint === "orden" && req.method === "POST") {
+    const input = await body(req);
+    if (!input?.cmd || !/^[a-f0-9-]{36}$/.test(input.id) || !Number.isSafeInteger(input.revision))
+      return json(res, 400, { error: "invalid" });
+    const entry = room.seats[side];
+    const previous = entry.recent.find(item => item.id === input.id);
+    if (previous) return json(res, previous.ok ? 200 : 422, { ...snapshot(room, side), accepted: previous.accepted });
+    if (input.epoch !== epoch || entry.revision !== input.revision) return json(res, 409, snapshot(room, side));
+    room.seen[side] = Date.now();
+    const result = action(room, side, input.cmd);
+    const accepted = Array.isArray(result) ? result : undefined;
+    const ok = accepted ? accepted.length > 0 : Boolean(result);
+    entry.recent = [...entry.recent.slice(-31), { id: input.id, ok, accepted }];
+    entry.revision++;
+    room.version++;
+    room.activeAt = Date.now();
+    persist(room);
+    return json(res, ok ? 200 : 422, { ...snapshot(room, side), accepted });
+  }
+  return json(res, 405, { error: "method" });
+}
+
+const server = http.createServer((req, res) => dispatch(req, res).catch(error => {
+  if (!error.status) console.error(error);
+  if (!res.headersSent) json(res, error.status || 500, { error: "request" });
+  else res.end();
+}));
+server.requestTimeout = 15_000;
+server.listen(port, host, () => console.log("Midway listening at http://" + host + ":" + server.address().port));
+
+let last = performance.now();
+let lastSave = last;
+setInterval(() => {
+  const now = performance.now();
+  const elapsed = Math.min((now - last) / 1000, 1);
+  last = now;
+  const wallTime = Date.now();
+  for (const room of rooms.values()) {
+    if (room.state.phase !== "play" || room.paused) continue;
+    if (!sides.every(side => isPresent(room, side, wallTime))) {
+      pauseForDisconnect(room);
+      persist(room);
+      continue;
+    }
+    room.clock += elapsed * M.SCALE / 60 * room.speed;
+    while (room.clock >= .25 && room.state.phase === "play") {
+      room.clock -= .25;
+      M.tick(room.state);
+      room.version++;
+      const ended = room.state.phase === "end";
+      if (ended || room.state.time % 1 === 0) capture(room);
+      if (ended) {
+        room.activeAt = Date.now();
+        persist(room);
+      }
+    }
+  }
+  if (now - lastSave >= 5000) {
+    lastSave = now;
+    for (const room of rooms.values()) {
+      if (Date.now() - room.activeAt > lifetime) {
+        fs.rmSync(path.join(dataDir, room.id + ".bin"), { force: true });
+        rooms.delete(room.id);
+      } else if (room.state.phase === "play" && !room.paused) persist(room);
+    }
+    for (const [ip, info] of creation) if (Date.now() - info.since > 60_000) creation.delete(ip);
+  }
+}, 100).unref();
+
+for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => {
+  server.close(() => {
+    for (const room of rooms.values()) persist(room);
+    process.exit(0);
+  });
+});

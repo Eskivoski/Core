@@ -8,8 +8,8 @@ function createMidwayEngine({ computerFactory, flightOperations, configuration, 
 
   const INTERNAL_REPLAY = true;
   const STEP = 0.25;
-  const LIMIT = 420;
-  const DEMO_LIMIT = 360;
+  const LIMIT = configuration.objectives?.fullMinutes ?? 420;
+  const DEMO_LIMIT = configuration.objectives?.demoMinutes ?? 360;
   const timeLimit = s => s.demo ? DEMO_LIMIT : LIMIT;
   const SCALE = 3;
   const RADAR = 45;
@@ -39,13 +39,13 @@ function createMidwayEngine({ computerFactory, flightOperations, configuration, 
   const LAUNCH = 6;
   const INTERCEPT = 6;
   const ESCORT_RADIUS = 8;
-  const MAP = { width: 275, height: 200 };
+  const MAP = configuration.map?.dimensions ?? { width: 275, height: 200 };
   const SEARCH_HALF_WIDTH = 20;
   const searchWaypoints = o => o.route ?? [o.pos];
-  const MIDWAY = { x: MAP.width / 2, y: MAP.height / 2 };
+  const MIDWAY = configuration.map?.anchor ?? { x: MAP.width / 2, y: MAP.height / 2 };
   const DEPLOY_MIN = 65;
   const DEPLOY_MAX = 115;
-  const ZONES = {
+  const ZONES = configuration.map?.zones ?? {
     jp: { axis: Math.PI, half: Math.PI / 4, inner: DEPLOY_MIN, outer: DEPLOY_MAX },
     us: { axis: 0, half: Math.PI / 4, inner: DEPLOY_MIN, outer: DEPLOY_MAX }
   };
@@ -1761,7 +1761,7 @@ function createMidwayEngine({ computerFactory, flightOperations, configuration, 
     const carriers = Object.values(s.bases).filter(b => b.kind === "carrier");
     const allSunk = side => carriers.filter(b => b.side === side).every(b => b.hp <= 0);
     const usVictory = allSunk("jp");
-    const jpVictory = allSunk("us") && s.bases.midway.hp <= 0;
+    const jpVictory = allSunk("us") && s.bases[configuration.objectives?.airfieldVictoryTarget ?? "midway"].hp <= 0;
     if (s.time >= limit || usVictory || jpVictory) {
       s.phase = "end";
       s.results = score(s);
