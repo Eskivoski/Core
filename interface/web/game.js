@@ -1,0 +1,2424 @@
+"use strict";
+
+(() => {
+  const M = Midway;
+  const { tr, groupName, contactName, unitName, setLanguage, getLanguage } = MidwayText;
+  const $ = id => document.getElementById(id);
+  const canvas = $("map");
+  const ctx = canvas.getContext("2d");
+  const baseOf = side => side === "us" ? "yorktown" : "akagi";
+  const isBase = id => Object.hasOwn(game.bases, id);
+  const roster = () => Object.values(game.flights).filter(g => g.side === game.human);
+  let fleetOrder = [], draggedBase = null;
+  const bases = () => Object.values(game.bases).filter(b => b.side === game.human);
+  const palette = getComputedStyle(canvas);
+  const factionColor = { us: palette.getPropertyValue("--us").trim(), jp: palette.getPropertyValue("--jp").trim() };
+  const selectionColor = palette.getPropertyValue("--selection").trim();
+  const oceanColor = palette.getPropertyValue("--ocean").trim();
+  const mapInk = palette.getPropertyValue("--map-ink").trim();
+  const tabs = ["units", "contacts"];
+  const referencePanels = ["controls", "help"];
+  const landColor = palette.getPropertyValue("--land").trim();
+  const losses = new Set(["evStrikeSunk", "evShipSunk", "evFlightDestroyed", "evStrikeDestroyedBase", "evBaseDestroyed"]);
+  const combatResults = new Set(["evIntercept", "evIntercepted", "evInterceptedEscort",
+    "evStrike", "evHit", "evHitClosed", "evHitRunway", "evHitDeck", "evCruiserAA"]);
+  const routine = new Set(["evStart", "evFuelLoss", "evStrikeReturning", "evLaunch", "evCancelContact", "evCancelIntercept", "evLand", "evDivert", "evNoBase", "evTransferDivertFull", "evTransferDivert", "evCancelTransfer", "evFollowOrdered",
+    "evEscortFuel", "evEscortDivert", "evEscortNoRecovery", "evEscortComplete"]);
+  let reportFilter = null;
+  const followColor = "#95561a";
+  const urgentEvents = new Set(["evStrikeHolding", "evUnderIntercept", "evHitClosed", "evShipSunk", "evNoBase", "evCancelContact", "evCancelIntercept"]);
+  const urgentMinutes = 12;
+  let shownUrgent, dismissedUrgent;
+  const viewport = EskivoskiInterface.createMapViewport(canvas, M.MAP);
+  const { camera, projection, cursorPosition, mapPosition } = viewport;
+  let pan = null, dragged = false;
+  let deploymentDrag = null;
+  let measure = null, measurePointer = null;
+
+  function showTab(active) {
+    if (active === "units") marked = null;
+    for (const tab of tabs) {
+      $("pane-" + tab).hidden = tab !== active;
+      $("tab-" + tab).setAttribute("aria-pressed", String(tab === active));
+    }
+  }
+  let game, selection, mode, draft, marked, notice, paused, lastFrame, lastPanel, riskConfirmed, expanded;
+  let sprites = [], hoverPoint = null;
+  let searchAim = null;
+  let history = [], replayIndex = null, replayCursor = null, replayView = "all";
+  const ignoredScouts = new Set();
+  let finalFrame = null;
+  const replayFrame = () => finalFrame ?? (replayIndex === null ? null : history[replayIndex]);
+  const searchMode = () => (game.phase === "play" || game.phase === "setup") && mode === "search";
+
+  const profiles = {
+    ...MidwayUnitArt,
+    cruiser: "M17 0 Q12 3.5 8 3.8 L4 3.8 4 5.2 -5 5.2 -5 3.8 -12 3.2 -16 1.4 -16-1.4 -12-3.2 -5-3.8 -5-5.2 4-5.2 4-3.8 8-3.8 Q12-3.5 17 0Z"
+  };
+  const deckDetails = {
+    carrier: "M-11 0 H11",
+    cruiser: "M-12 0 H-7 M-4-1.4 H4 V1.4 H-4Z M7 0 H12",
+    island: "M-9 4 L-5 2 -2 5 M4 6 L9 6 7 2Z"
+  };
+  const paths = Object.fromEntries(Object.entries(profiles).map(([name, shape]) => [name, new Path2D(shape)]));
+  const detailPaths = Object.fromEntries(Object.entries(deckDetails).map(([name, shape]) => [name, new Path2D(shape)]));
+  const japaneseShipNames = { akagi: "Akagi", kaga: "Kaga", soryu: "Sōryū", hiryu: "Hiryū", tone: "Tone", chikuma: "Chikuma" };
+  const americanShipNames = { enterprise: "Enterprise", hornet: "Hornet", yorktown: "Yorktown" };
+  const shipIcon = (kind, id) => kind === "carrier" && Object.hasOwn(americanShipNames, id) ? id :
+    (kind === "carrier" || kind === "cruiser") && Object.hasOwn(japaneseShipNames, id) ? id : kind;
+  const reconMark = { x: 14.5, y: -14.5, radius: 2.5 };
+  const profileFor = type => type === "sbdScout" ? "sbd" : type === "kateScout" ? "kate" : type;
+
+  function iconMarkup(type, cssClass = "") {
+    const shape = profileFor(type);
+    const profile = profiles[shape];
+    const drawing = profile ? '<path fill="currentColor" d="' + profile + '"/>' +
+      (deckDetails[shape] ? '<path class="icon-detail" d="' + deckDetails[shape] + '"/>' : "") :
+      '<circle r="7" fill="none" stroke="currentColor" stroke-width="2"/><circle r="2" fill="currentColor"/>';
+    const marker = M.TYPES[type]?.scout
+      ? '<circle cx="' + reconMark.x + '" cy="' + reconMark.y + '" r="' + reconMark.radius + '" fill="none" stroke="currentColor" stroke-width="1.9"/>'
+      : "";
+    return '<svg class="unit-icon ' + cssClass + '" viewBox="-18 -18 36 36" aria-hidden="true" focusable="false">' + drawing + marker + '</svg>';
+  }
+
+  function aircraftReferenceLabel(type) {
+    const names = { kate: "Kate", kateScout: "Kate", sbd: "Dauntless", sbdScout: "Dauntless" };
+    const name = names[type] ?? unitTypeLabel(type);
+    return M.TYPES[type]?.scout && Object.hasOwn(names, type)
+      ? name + " " + (getLanguage() === "es" ? (type === "sbdScout" ? "Exp" : "Expl") : tr("scoutVariantShort"))
+      : name;
+  }
+
+  function aircraftReferenceMarkup(type, wrapper = "span") {
+    return '<' + wrapper + ' class="legend-unit">' + iconMarkup(type) + esc(aircraftReferenceLabel(type)) + '</' + wrapper + '>';
+  }
+
+  const aircraftBySide = {
+    us: ["wildcat", "sbd", "sbdScout", "tbd", "pby", "buffalo", "vindicator", "avenger", "marauder", "fortress"],
+    jp: ["zero", "val", "kate", "kateScout", "d4y", "e13a"]
+  };
+
+  function airIconScale(type) {
+    if (M.TYPES[type].fighter) return .80;
+    if (["fortress", "marauder", "pby"].includes(type)) return .96;
+    if (M.TYPES[type].role === "Torpedero" || type === "kateScout") return .88;
+    return .86;
+  }
+
+  function paintIcon(type, p, heading, color, scale = 1, outline = oceanColor) {
+    const shape = profileFor(type);
+    const path = paths[shape];
+    if (!path) return;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(heading);
+    ctx.scale(scale, scale);
+    ctx.strokeStyle = outline;
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 1.5 / scale;
+    ctx.fillStyle = color;
+    ctx.stroke(path);
+    ctx.fill(path);
+    if (detailPaths[shape]) {
+      ctx.lineWidth = 1.6 / scale;
+      ctx.stroke(detailPaths[shape]);
+    }
+    ctx.restore();
+    if (M.TYPES[type]?.scout) {
+      ctx.save();
+      ctx.beginPath();
+      // Keep the marker clear of the largest rotated silhouette and its outline.
+      const offset = Math.max(reconMark.x * scale, (17 * scale + reconMark.radius + 2) / Math.SQRT2);
+      ctx.arc(p.x + offset, p.y - offset, reconMark.radius, 0, Math.PI * 2);
+      ctx.fillStyle = oceanColor;
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  const fmt = value => String(Math.floor(value)).padStart(2, "0");
+  const startMinutes = 4 * 60 + 30;
+  const dayMinutes = 24 * 60;
+  const time = value => {
+    const minutes = (startMinutes + value) % dayMinutes;
+    return fmt(minutes / 60) + ":" + fmt(minutes % 60);
+  };
+  const timer = value => tr("minutes", Math.max(0, Math.ceil(value)));
+  function rearmTimer(value) {
+    if (value > 5) return timer(value);
+    const seconds = Math.max(0, Math.ceil(value * 60 - 1e-6));
+    return tr("minutesSeconds", Math.floor(seconds / 60), String(seconds % 60).padStart(2, "0"));
+  }
+  const compass = angle => String((Math.round(angle * 180 / Math.PI + 450) % 360)).padStart(3, "0") + "°";
+  const esc = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+  const first = () => [...selection][0];
+  const selectedGroups = () => [...selection].map(id => game.flights[id]).filter(Boolean);
+  const selectedShips = () => [...selection].map(id => game.bases[id]).filter(Boolean);
+  const movableShip = id => game.bases[id]?.hp > 0 && !game.bases[id].island;
+  const followScouts = () => game.phase === "play" && (!mode || mode === "follow") ?
+    selectedGroups().filter(g => M.TYPES[g.type].scout && g.state === "air") : [];
+  function selectedWaveMember() {
+    const strike = selectedGroups().filter(M.isWaveMember);
+    return strike.length && strike.every(g => g.package === strike[0].package) ? strike[0] : null;
+  }
+  const selectedCruiser = () => selection.size === 1 ? game.bases[first()] : null;
+  const canShadowContact = c => M.canShadow(game, selectedCruiser(), c.id);
+  const waveNumber = g => g?.package ?? g?.order?.escortPackage;
+  const selectedReturnWave = () => {
+    const groups = selectedGroups();
+    const wave = waveNumber(groups[0]);
+    return wave != null && groups.every(g => waveNumber(g) === wave) &&
+      M.waveReturnGroups(game, game.human, wave).length ? wave : null;
+  };
+  const age = c => game.time - c.seen;
+
+  const message = (key, ...args) => () => tr(key, ...args);
+
+  function init(view) {
+    game = view;
+    resetChat();
+    history = [];
+    fleetOrder = bases().map(b => b.id);
+    draggedBase = null;
+    ignoredScouts.clear();
+    finalFrame = null;
+    replayIndex = replayCursor = null;
+    $("tab-contacts").hidden = false;
+    $("pane-log").hidden = false;
+    reportFilter = null;
+    setReportFiltersOpen(false);
+    selection = new Set([baseOf(game.human)]);
+    searchAim = null;
+    shownUrgent = dismissedUrgent = null;
+    expanded = new Set([baseOf(game.human), game.human === "us" ? "midway" : "tone"]);
+    mode = null; draft = []; marked = null; notice = null; paused = room.paused;
+    lastFrame = performance.now(); lastPanel = 0; riskConfirmed = false;
+    $("multi").checked = false;
+    showTab("units");
+    renderPanels();
+    renderMap();
+  }
+
+  function transferStatus(g) {
+    const base = game.bases[g.order.target];
+    return tr(base.island ? "transferTarget" : "transferCarrier", base.name);
+  }
+
+  function status(g) {
+    if (game.phase === "setup" && g.opening) return tr("airAtStart");
+    if (g.firstLaunchAt > game.time && g.sorties === 0) return tr("availableAt", time(g.firstLaunchAt));
+    if (g.state === "lost") return tr("lostUnit");
+    if (g.state === "service") {
+      if (game.bases[g.base].island && game.bases[g.base].installations <= 0) return tr("serviceBlocked");
+      const service = tr(g.order ? "queued" : "rearming", rearmTimer(g.until - game.time));
+      return g.order?.kind === "transfer" ? transferStatus(g) + " · " + service : service;
+    }
+    if (g.state === "launching") {
+      const b = game.bases[g.base];
+      if (b.island && !M.facility(game, b)) return tr("runwayQueueClosed");
+      const departure = tr(g.until > g.launchReadyAt ? "runwayQueue" : "launching", timer(g.until - game.time));
+      return g.order?.kind === "transfer" ? transferStatus(g) + " · " + departure : departure;
+    }
+    if (g.state === "ready" && g.order?.kind === "transfer") return transferStatus(g) + " · " + tr("orderQueued");
+    if (g.state === "ready") return tr(g.order ? "orderQueued" : "ready");
+    const airborne = g.elements.filter(e => e.status === "air");
+    if (M.inCombat(g)) {
+      const opponents = new Set();
+      for (const e of airborne) {
+        for (const id of e.opponents ?? []) {
+          const contact = game.intel[g.side][id];
+          if (contact) opponents.add(contactName(contact));
+        }
+      }
+      return opponents.size ? tr("engagedWith", [...opponents].join(", ")) : tr("engaged");
+    }
+    if (airborne.every(e => e.returning)) {
+      const legs = airborne.map(e => M.reachable(game, g, e));
+      if (legs.some(leg => !leg)) return tr(M.isFloatplane(g.type) ? "noRecoveryBase" : "returnCritical");
+      if (legs.some((leg, i) => !M.facility(game, leg.b) && M.distance(airborne[i].pos, leg.b.pos) <= 4)) return tr("holding");
+      const eta = timer(Math.max(...legs.map(leg => leg.eta)));
+      const diverted = legs.find(leg => leg.b.id !== (g.transferDestination || g.home));
+      return diverted ? tr("diverting", diverted.b.name) + " · " + eta : tr("returning") + " · " + eta;
+    }
+    if (airborne.some(e => e.kind === "orbit" && !e.returning)) return tr("holdingOrders");
+    if (airborne.some(e => !e.returning) && airborne.every(e => e.returning || e.orbitSince != null)) return tr(M.TYPES[g.type].fighter ? "fighterOrbit" : "orbiting");
+    if (g.order?.kind === "attack") {
+      const contact = game.intel[g.side][g.order.target];
+      if (g.order.target === "midway") return tr("attackingTarget", game.bases.midway.name);
+      if (contact?.live && contact.label) return tr("attackingCarrier", contact.label);
+      return tr("attacking");
+    }
+    if (g.order?.kind === "transfer") return transferStatus(g);
+    if (g.order?.kind === "follow") {
+      const target = game.intel[g.side][g.order.target];
+      const assigned = airborne.filter(e => e.kind === "follow" && !e.returning && e.target === target?.id);
+      const observing = assigned.filter(e => M.scoutSeesContact(g, e, target));
+      if (target && assigned.length) {
+        if (airborne.length === 1) return tr(observing.length ? "trackingTarget" : "reacquiringTarget", contactName(target));
+        return tr(observing.length ? "trackingPairs" : "reacquiringPairs",
+          observing.length || assigned.length, airborne.length, contactName(target));
+      }
+      return tr(airborne.some(e => e.kind === "search" && !e.returning) ? "searching" : "airborne");
+    }
+    const state = { search: "searching", escort: "escorting", follow: "tracking",
+      patrol: "patrolling", intercept: "intercepting", transfer: "transferring" };
+    return tr(state[g.order?.kind] || "airborne");
+  }
+
+  function updateHTML(node, html) {
+    if (node._markup === html) return;
+    const active = document.activeElement;
+    const held = node.contains(active) && active?.dataset.key;
+    const scroll = node.scrollTop;
+    node._markup = html;
+    node.innerHTML = html;
+    node.scrollTop = scroll;
+    if (held) [...node.querySelectorAll("button")].find(button => button.dataset.key === held)?.focus({ preventScroll: true });
+  }
+
+  function replayTime(value) {
+    return time(value) + ":" + fmt((value % 1) * 60);
+  }
+
+  function renderPanels() {
+    const replay = replayFrame();
+    $("clock").textContent = replay ? replayTime(replay.time) : time(game.time);
+    $("replay-controls").hidden = !replay || Boolean(finalFrame && !INTERNAL_REPLAY);
+    for (const id of ["replay-speed", "replay-play", "replay-position", "replay-time"]) {
+      $(id).hidden = Boolean(finalFrame);
+    }
+    $("export-replay").hidden = !INTERNAL_REPLAY || game.phase !== "end" || !history.length;
+    $("replay-toggle").hidden = !INTERNAL_REPLAY || Boolean(finalFrame);
+    $("report-title").textContent = tr("reports");
+    if (replay) $("urgent-report").hidden = true;
+    $("close-selection").hidden = selection.size === 0;
+    $("search-coverage").hidden = !searchMode();
+    $("setup").hidden = game.phase !== "setup";
+    $("end").hidden = game.phase !== "end";
+    renderRoom();
+    if (game.phase === "end") {
+      const r = game.results;
+      updateHTML($("result"), '<p class="result">' + (r.winner === "draw" ? tr("draw") : tr("victory", tr(r.winner))) +
+        '</p><p class="small">' + tr("us") + ' ' + r.us + ' · ' + tr("jp") + ' ' + r.jp + '</p>' +
+        (r.decidedByObjectives ? '<p class="small">' + tr("objectiveResult") + '</p>' : ""));
+      $("replay-toggle").textContent = tr(replay ? "replayClose" : "replayOpen");
+      $("replay-toggle").disabled = replayLoading;
+    }
+    if (replay && !finalFrame) {
+      const position = $("replay-position");
+      position.max = history.length - 1;
+      position.value = replayIndex;
+      position.setAttribute("aria-valuetext", replayTime(replay.time));
+      $("replay-time").textContent = replayTime(replay.time);
+      $("replay-play").textContent = tr(replayCursor === null ? "replayPlay" : "pause");
+    }
+    const instructions = {
+      route: "mapRoute", search: "mapSearchRoute", bearing: "mapBearing", heading: "mapHeading", retarget: "mapAttack",
+      attack: "mapAttack", intercept: "mapIntercept", escort: "mapEscort", transfer: "mapTransfer", follow: "mapFollow", shadow: "mapShadow"
+    };
+    const selectedName = unitName(game.bases[first()]?.name) || groupName(game.flights[first()]?.name) || tr(game.human);
+    $("map-mode").textContent = game.phase === "setup" ? (mode ? tr(instructions[mode]) : tr("mapSetup", selectedName)) :
+      finalFrame ? tr("finalInspection", tr(replayView === "all" ? "fullReplay" : replayView)) :
+      replay ? tr("replayMap") : game.phase === "end" ? tr("mapEnd") : mode ? tr(instructions[mode]) :
+      paused ? tr("mapPaused") : tr("mapPlay", tr(game.human));
+    const visibleSide = unit => replayView === "all" || unit.side === replayView;
+    const active = replay ? replay.flights.filter(visibleSide) : roster();
+    const ships = finalFrame && replayView === game.human
+      ? fleetOrder.map(id => finalFrame.ships.find(b => b.id === id))
+      : replay ? replay.ships.filter(visibleSide) : fleetOrder.map(id => game.bases[id]);
+    let fleetMarkup = "";
+    for (const b of ships) {
+      const list = active.filter(g => g.base === b.id);
+      const stateTime = replay?.time ?? game.time;
+      const unavailable = !M.facility(replay || game, b);
+      const desc = b.hp <= 0 ? tr(b.island ? "baseDestroyed" : "sunk") :
+        unavailable ? tr("disabled") + " · " + timer(b.disabledUntil - stateTime) :
+          b.island ? tr("openRunways", M.runwayCount(b)) + (b.installations <= 0 ? " · " + tr("serviceBlocked") : "") : tr(b.kind);
+      const show = expanded.has(b.id);
+      fleetMarkup += '<div class="base-row"' + (replay ? "" : ' draggable="true" data-base="' + esc(b.id) + '"') + '><button type="button" class="base-button' + (b.island ? " land-marker" : "") + '" data-faction="' + b.side + '" data-key="' + esc(b.id) + '" aria-pressed="' + selection.has(b.id) +
+        '"><span class="unit-label">' + iconMarkup(shipIcon(b.kind, b.id)) + esc(unitName(b.name)) + '</span><span class="state' + (b.hp <= 0 ? ' danger' : '') + '">' + desc + '</span></button>';
+      fleetMarkup += '<button type="button" data-key="expand-' + esc(b.id) + '" class="base-toggle" aria-expanded="' + show +
+        '" aria-label="' + esc(tr(show ? "collapseGroups" : "expandGroups", b.name)) + '">' + list.length + (show ? " −" : " +") + '</button></div>';
+      if (!show) continue;
+      for (const g of list) {
+        const state = replay ? tr(g.state === "air" ? "airborne" : g.state === "lost" ? "lostUnit" : g.serviceBlocked ? "serviceBlocked" : g.state === "service" ? "rearming" : "replayOnBase", rearmTimer(g.until - replay.time)) : status(g);
+        const wave = !replay && (M.isWaveMember(g) || (g.package != null && g.elements.some(M.returningFromStrike))) ?
+          tr("waveLabel", g.package) : !replay && g.order?.kind === "escort" && g.order.escortPackage != null &&
+            (g.state !== "air" || g.elements.some(e => e.status === "air" && !e.returning)) ?
+            tr("escortWaveLabel", g.order.escortPackage) : "";
+        const waveLabel = wave ? ' <small class="wave-label">' + esc(wave) + '</small>' : "";
+        fleetMarkup += '<button type="button" class="flight-button" data-faction="' + g.side + '" data-key="' + esc(g.id) + '" aria-pressed="' + selection.has(g.id) +
+          '"><span class="group-name unit-label">' + iconMarkup(g.type) + '<span class="flight-name">' + esc(groupName(g.name)) + waveLabel + '</span></span><span class="state' +
+          (state === tr("returnCritical") || state === tr("noRecoveryBase") || g.state === "lost" ? " danger" : "") + '">' + g.count + "/" + g.initial + " · " + esc(state) + "</span></button>";
+      }
+    }
+    if (!draggedBase) updateHTML($("fleet"), fleetMarkup);
+    if (replay) {
+      const reports = finalFrame && !INTERNAL_REPLAY ? game.events[game.human] :
+        replayData.reports.filter(item => item.time <= replay.time &&
+          (replayView === "all" || item.side === replayView)).slice(-50).reverse();
+      renderReports(reports);
+      if (replayView !== "all") {
+        const contacts = [...distinctContacts(replay.contacts[replayView])];
+        const detail = $("contact-detail");
+        detail.hidden = replayView !== "jp";
+        updateHTML(detail, replayView === "jp" ? esc(tr("estimatedInstallations", replay.midwayIntel.installations) +
+          " · " + runwayStatus(replay.midwayIntel)) : "");
+        updateHTML($("contacts"), contacts.map(c => {
+          const state = c.sunk ? tr("sunkAt", time(c.sunkAt)) : c.eliminated ? tr("eliminatedContact") :
+            c.live ? tr(c.source === "radar" ? "radar" : "visual") : tr("lastKnownAt", time(c.seen));
+          const style = c.sunk || c.eliminated ? "sunk-contact" : c.live ? "" : "stale";
+          return '<button type="button" class="' + style + '" data-key="' + esc(c.id) + '" aria-pressed="' + (marked === c.id) +
+            '"><span>' + esc(contactName(c)) + '</span><span class="state">' + esc(state) + '</span></button>';
+        }).join(""));
+      }
+      const ship = ships.find(b => b.id === first());
+      const flight = active.find(g => g.id === first());
+      renderSelectionTitle(unitName(ship?.name) || (flight ? groupName(flight.name) : tr("ordersPane")), ship ?? flight);
+      showSelectionDetail(ship ?
+        (ship.hp <= 0 ? tr(ship.island ? "baseDestroyed" : "sunk") : tr(ship.island ? "facilities" : "hull", Math.ceil(ship.island ? M.installationsPercent(ship) : ship.hp))) :
+        flight ? tr(flight.state === "air" ? "airborne" :
+          flight.state === "lost" ? "lostUnit" : "replayOnBase") : tr("selectUnit"), flight);
+      $("feedback").hidden = true;
+      updateHTML($("actions"), "");
+      return;
+    }
+    const contacts = [...distinctContacts(Object.values(game.intel[game.human]))].sort((a, b) =>
+      Number(Boolean(a.sunk || a.eliminated)) - Number(Boolean(b.sunk || b.eliminated)) || Number(b.live) - Number(a.live) ||
+      Number(age(a) >= M.MEMORY) - Number(age(b) >= M.MEMORY) ||
+      (a.kind === b.kind ? b.seen - a.seen : a.kind === "naval" ? -1 : 1));
+    contacts.unshift({ id: "midway", label: game.bases.midway.name, unitType: "island", fixed: true });
+    const scouts = followScouts();
+    updateHTML($("contacts"), contacts.map(c => {
+      const name = contactName(c);
+      const expired = !c.fixed && !c.sunk && !c.eliminated && age(c) >= M.MEMORY;
+      const subtitle = c.fixed ? (game.human === "jp" ? runwayStatus(game.midwayIntel) : tr("island")) :
+        c.sunk ? tr("sunkAt", time(c.sunkAt ?? c.seen)) : c.eliminated ? tr("eliminatedContact") : expired ? tr("contactExpired") : c.live ? tr(c.source === "radar" ? "radar" : "visual") :
+        tr("lostContact", timer(Math.floor(age(c))));
+      const trackable = c.kind === "naval" && c.live &&
+        (mode === "shadow" ? canShadowContact(c) : scouts.some(g => M.canFollow(game, g, c.id)));
+      const style = c.fixed ? (game.human === "jp" && game.midwayIntel.destroyed ? "land-marker sunk-contact" : "land-marker") : (c.sunk || c.eliminated) ? "sunk-contact" : expired ? "stale expired" :
+        trackable ? "can-follow" : c.live ? "" : "stale";
+      return '<button type="button" data-key="' + esc(c.id) + '" class="' + style + '" data-faction="' + M.other(game.human) +
+        '" aria-pressed="' + (c.id === marked) + '"><span class="unit-label">' + iconMarkup(shipIcon(c.unitType, c.id)) + esc(name) +
+        '</span><span class="state">' + esc(trackable ? tr("canFollowContact") : subtitle) + "</span></button>";
+    }).join(""));
+    const inspected = contacts.find(c => c.id === marked);
+    const detail = $("contact-detail");
+    detail.hidden = !inspected;
+    if (inspected) {
+      let estimate = tr("noEstimate");
+      let assessedAt = inspected.assessedAt;
+      if (inspected.fixed) {
+        const intel = game.midwayIntel;
+        estimate = game.human === "jp" ? tr("estimatedInstallations", intel.installations) : tr("midwayVisible");
+        if (game.human === "jp") {
+          assessedAt = intel.assessedAt ?? undefined;
+          estimate += " · " + runwayStatus(intel);
+          if (intel.runwayObservedAt !== null) estimate += " (" + time(intel.runwayObservedAt) + ")";
+        }
+      } else if (inspected.sunk || inspected.eliminated) {
+        estimate = inspected.sunk ? tr("sunkAt", time(inspected.sunkAt ?? inspected.seen)) : tr("eliminatedContact");
+        if (inspected.sunk) assessedAt = undefined;
+      } else if (inspected.kind === "naval" && !inspected.unitType) {
+        estimate = tr("unidentifiedNaval");
+      } else if (inspected.damage) {
+        estimate = tr("damageEstimate", tr(inspected.damage));
+        if (inspected.closed) estimate += " · " + tr("deckClosedEstimate");
+      } else if (inspected.observedLosses !== undefined) {
+        const n = inspected.observedLosses;
+        estimate = tr("lossEstimate", tr(n === 0 ? "lossNone" : n <= 2 ? "lossFew" : n <= 5 ? "lossSeveral" : "lossMany"));
+      }
+      updateHTML(detail, '<strong>' + esc(contactName(inspected)) + '</strong><p class="small">' +
+        (inspected.fixed && game.human === "jp" && game.midwayIntel.destroyed
+          ? esc(tr("estimatedInstallations", game.midwayIntel.installations)) + ' · <span class="danger">' +
+            esc(runwayStatus(game.midwayIntel)) + '</span>' +
+            esc((game.midwayIntel.runwayObservedAt === null ? "" : " (" + time(game.midwayIntel.runwayObservedAt) + ")") +
+              (assessedAt === undefined ? "" : " · " + tr("assessmentTime", time(assessedAt))))
+          : esc(estimate + (assessedAt === undefined ? "" : " · " + tr("assessmentTime", time(assessedAt))))) + '</p>' +
+        (inspected.kind === "naval" && !inspected.live && !inspected.sunk
+          ? '<p class="small">' + esc(tr("lastKnownAt", time(inspected.seen))) + '</p><button type="button" data-note-contact>' +
+            esc(tr("mapNotePlace")) + '</button>' : ''));
+    }
+    const reports = game.events[game.human];
+    renderUrgent(reports);
+    renderReports(reports);
+    $("feedback").hidden = !notice;
+    $("feedback").textContent = notice ? notice() : "";
+    actions();
+  }
+
+  function runwayStatus(intel) {
+    if (intel.destroyed) return tr("baseDestroyed");
+    return tr(intel.runway === null ? "runwayUnknown" : intel.runway ? "runwayOpen" : "runwayClosed");
+  }
+
+  function reportTone(item) {
+    if (losses.has(item.key)) return "loss";
+    if (combatResults.has(item.key)) return "result";
+    return routine.has(item.key) ? "faction" : "notice";
+  }
+
+  function setReportFiltersOpen(open) {
+    $("report-filters").hidden = !open;
+    $("toggle-report-filters").setAttribute("aria-expanded", String(open));
+  }
+
+  $("toggle-report-filters").addEventListener("click", () => {
+    setReportFiltersOpen($("report-filters").hidden);
+  });
+
+  $("report-filters").addEventListener("click", event => {
+    const button = event.target.closest("button[data-tone]");
+    if (!button) return;
+    reportFilter = reportFilter === button.dataset.tone ? null : button.dataset.tone;
+    $("log").scrollTop = 0;
+    renderPanels();
+  });
+
+  function renderReports(reports) {
+    $("report-filters").dataset.faction = game.human;
+    for (const button of $("report-filters").children) {
+      button.setAttribute("aria-pressed", String(button.dataset.tone === reportFilter));
+    }
+    $("toggle-report-filters").classList.toggle("active", reportFilter !== null);
+    reports = reports.filter(item => tr.hasKey(item.key) && (!reportFilter || reportTone(item) === reportFilter));
+    updateHTML($("log"), reports.length ? reports.map(item => {
+      const tone = reportTone(item);
+      const side = item.side ? tr(item.side) + " · " : "";
+      return '<li data-tone="' + tone + '" data-faction="' + (item.side || game.human) + '"><time>' +
+        time(item.time) + '</time>' + esc(side + tr(item.key, ...item.args)) + '</li>';
+    }).join("") : '<li>' + esc(tr(reportFilter ? "noFilteredReports" : "noReports")) + '</li>');
+  }
+
+  function urgentPosition(report) {
+    if (!report?.unit) return null;
+    const b = game.bases[report.unit];
+    if (b?.side === game.human) return b.hp > 0 ? b.pos : null;
+    const g = game.flights[report.unit];
+    if (g?.side !== game.human || g.state !== "air") return null;
+    return g.elements.find(e => e.id === report.element && e.status === "air")?.pos ?? M.getPosition(g);
+  }
+
+  function renderUrgent(reports) {
+    const latest = reports.find(item => urgentEvents.has(item.key) && (!reportFilter || reportTone(item) === reportFilter));
+    shownUrgent = game.phase === "play" && latest && latest !== dismissedUrgent && game.time - latest.time <= urgentMinutes ? latest : null;
+    const banner = $("urgent-report");
+    const text = $("urgent-text");
+    banner.hidden = !shownUrgent;
+    const message = shownUrgent ? tr("urgentReport") + " · " + time(shownUrgent.time) + " — " +
+      tr(shownUrgent.key, ...shownUrgent.args) : "";
+    if (text.textContent !== message) text.textContent = message;
+    const canLocate = Boolean(urgentPosition(shownUrgent));
+    $("urgent-locate").disabled = !canLocate;
+    $("urgent-note").textContent = shownUrgent ? tr(canLocate ? "locateUnit" : "cannotLocateUnit") : "";
+  }
+
+  $("urgent-locate").addEventListener("click", () => {
+    const pos = urgentPosition(shownUrgent);
+    if (!pos) return;
+    const id = shownUrgent.unit;
+    mode = null;
+    camera.x = M.MAP.width / 2 - pos.x;
+    camera.y = M.MAP.height / 2 - pos.y;
+    select(id, false);
+    renderMap();
+  });
+
+  $("close-selection").addEventListener("click", () => {
+    selection.clear();
+    mode = null; draft = []; notice = null; searchAim = null; riskConfirmed = false;
+    renderPanels();
+    renderMap();
+    canvas.focus({ preventScroll: true });
+  });
+
+  $("dismiss-urgent").addEventListener("click", () => {
+    dismissedUrgent = shownUrgent;
+    renderUrgent(game.events[game.human]);
+    canvas.focus({ preventScroll: true });
+  });
+
+  function actions() {
+    const groups = selectedGroups();
+    const ships = selectedShips();
+    const selected = game.bases[first()];
+    const action = (key, text = key, active = mode === key, blocked = false) =>
+      '<button type="button" data-key="' + key + '" class="' + (active ? "active" : "") + '"' +
+      (blocked ? ' disabled title="' + esc(tr(key === "route" ? "needEnemyContact" : game.human === "jp" ? "needEnemyCarrier" : "needEnemyShip")) + '"' : "") + '>' +
+      tr(text) + "</button>";
+    const commands = [];
+    const addSearchControls = () => {
+      if (!searchMode()) return;
+      if (draft.length) commands.push(action("undo"), action("confirm"));
+    };
+    let title = tr("ordersPane"), detail = tr("selectUnit");
+    if (game.phase === "setup" && selection.size) {
+      const g = game.flights[first()];
+      const zone = M.ZONES[game.human];
+      if (g?.opening) {
+        title = groupName(g.name);
+        detail = tr("patrolDetail", g.count, compass(g.opening.heading), timer(M.patrolStart(g).fuel));
+        commands.push(action("bearing"), action("heading"));
+      } else if (g?.firstLaunchAt) {
+        title = unitName("Tone") + " · " + groupName(g.name);
+        detail = tr("firstLaunch", time(g.firstLaunchAt)) + " · " + tr(g.order ? "searchQueued" : "noLaunchOrder");
+        commands.push(action("route"));
+        if (g.order) commands.push(action("cancel"));
+      } else {
+        title = unitName(selected?.name) || tr("deployment");
+        detail = tr(game.human === "us" ? "sectorEast" : "sectorWest", zone.inner, zone.outer);
+      }
+      addSearchControls();
+      if (mode) commands.push(action("back"));
+      renderSelectionTitle(title, selection.size === 1 ? (groups[0] ?? selected) : null);
+      showSelectionDetail(detail);
+      updateHTML($("actions"), commands.join(""));
+      return;
+    }
+    if (ships.length > 1) {
+      title = tr("shipsSelected", ships.length);
+      detail = tr("fleetConvergence");
+      if (ships.every(b => movableShip(b.id))) {
+        commands.push(action("route"));
+        if (ships.some(b => b.route.length || b.followTarget)) commands.push(action("stop"));
+      }
+    } else if (selected) {
+      title = unitName(selected.name);
+      const can = M.facility(game, selected);
+      detail = selected.hp <= 0 ? tr(selected.island ? "baseDestroyed" : "sunk") : tr(selected.island ? "facilities" : "hull", Math.ceil(selected.island ? M.installationsPercent(selected) : selected.hp)) +
+        " · " + tr(selected.island ? "runway" : selected.kind === "cruiser" ? "airFacilities" : "flightDeck", Math.ceil(selected.deck)) +
+        " · " + (selected.island && can ? tr("openRunways", M.runwayCount(selected)) :
+          tr(can ? "operational" : "unavailable", timer(selected.disabledUntil - game.time)));
+      if (!selected.island && selected.hp > 0) {
+        if (selected.kind === "carrier") {
+          detail += " · " + tr("carrierOccupancy", M.aboard(game, selected), M.carrierCapacity(selected));
+        }
+        commands.push(action("route"));
+        if (selected.route.length || selected.followTarget) commands.push(action("stop"));
+        if (selected.kind === "cruiser" && selected.side === "jp") {
+          detail += " · " + tr("scoutRadius", M.shipVisualRange(selected));
+          if (selected.followTarget) detail += " · " + tr("trackingTarget", contactName(game.intel[selected.side][selected.followTarget]));
+          if (M.known(game, game.human).some(canShadowContact)) commands.push(action("shadow"));
+        }
+      }
+    } else if (groups.length) {
+      title = groups.length === 1 ? unitName(game.bases[groups[0].base].name) + " · " + groupName(groups[0].name) : tr("groupsSelected", groups.length);
+      detail = groups.length === 1 ? groupDetail(groups[0]) : tr("groupOrderHelp");
+      const activeGroups = groups.filter(g => g.state !== "lost");
+      const specs = activeGroups.map(g => M.TYPES[g.type]);
+      if (specs.length) commands.push(action("route", "route", mode === "route",
+        activeGroups.every(g => M.strikeNeedsContact(game, g))));
+      if (groups.some(g => M.TYPES[g.type].scout && g.state === "air")) commands.push(action("follow"));
+      if (specs.some(s => s.fighter)) commands.push(action("patrol"), action("intercept"), action("escort"));
+      const attackers = activeGroups.filter(g => M.TYPES[g.type].strike && (g.state !== "air" || (!g.spent && g.armed)));
+      const navalUnlocked = attackers.length > 0 && M.navalStrikeUnlocked(game, game.human);
+      if (attackers.length) commands.push(action("attack", "attack", mode === "attack",
+        !navalUnlocked && !attackers.some(g => M.canAttackMidway(game, g))));
+      if (selectedWaveMember()) commands.push(action("retarget", "retargetWave", mode === "retarget",
+        !navalUnlocked && !attackers.some(g => M.canAttackMidway(game, g))));
+      if (selectedReturnWave() != null) commands.push(action("returnWave"));
+      if (groups.some(g => g.state === "air")) commands.push(action("return"));
+      if (groups.some(g => g.state !== "lost" &&
+        bases().some(b => M.validOrder(game, g, { kind: "transfer", target: b.id })))) {
+        commands.push(action("transfer"));
+      }
+      if (groups.some(g => g.state !== "air" && g.order)) commands.push(action("cancel"));
+    }
+    const loss = selected?.hp <= 0 ? selected.pos : groups.length === 1 && groups[0].state === "lost" ? groups[0].lostPosition : null;
+    if (loss) commands.push(action("noteLoss", "mapNotePlace"));
+    if (!mode && groups.length === 1) {
+      const scouts = M.visualScouts(game, groups[0]);
+      for (const contact of scouts.filter(c => !ignoredScouts.has(groups[0].id + ":" + c.id))) {
+        commands.push('<button type="button" data-key="scout:' + esc(contact.id) + '">' +
+          esc(tr("interceptScout", contactName(contact))) + '</button>');
+      }
+      if (scouts.some(c => !ignoredScouts.has(groups[0].id + ":" + c.id))) commands.push(action("keepOrders", "maintainOrders"));
+    }
+    addSearchControls();
+    if (mode === "route" && draft.length) {
+      commands.push(action("confirm", riskConfirmed ? "confirmRisk" : "confirm"));
+      commands.push(action("undo"));
+    }
+    if (mode) commands.push(action("back"));
+    renderSelectionTitle(title, selection.size === 1 ? (groups[0] ?? selected) : null);
+    showSelectionDetail(detail, groups.length === 1 && !selected ? groups[0] : null);
+    updateHTML($("actions"), game.phase === "play" || loss ? commands.join("") : "");
+  }
+
+  function renderSelectionTitle(title, unit) {
+    const type = unit?.type ?? shipIcon(unit?.kind, unit?.id);
+    const colorClass = unit?.island ? "land-marker" : "silhouette-" + unit?.side;
+    updateHTML($("selection-title"), (type ? iconMarkup(type, colorClass) : "") + esc(title));
+  }
+
+  function showSelectionDetail(detail, flight) {
+    const count = flight ? '<strong class="aircraft-count">' +
+      esc(tr("aircraftCount", flight.count, flight.initial)) + '</strong> · ' : "";
+    updateHTML($("selection-detail"), count + (Array.isArray(detail) ? detail.map(esc).join(" · ") : esc(detail)));
+  }
+
+  function groupDetail(g) {
+    const spec = M.TYPES[g.type];
+    const active = g.elements.some(e => e.status === "air" && !e.returning);
+    let overview = status(g);
+    if (g.state !== "lost" && g.package != null) overview += " · " + tr("waveLabel", g.package);
+    if (active && !M.inCombat(g) && g.order?.kind === "intercept") {
+      const target = game.intel[g.side][g.order.target];
+      if (target && g.elements.some(e => e.target === target.id && (e.kind === "intercept" || e.engagement))) {
+        overview += " · " + tr("interceptTarget", contactName(target));
+      }
+    }
+    if (g.state !== "lost" && g.order?.kind === "escort" && (g.state !== "air" || active)) {
+      const target = game.flights[g.order.target];
+      if (g.order.escortPackage != null) overview += " · " + tr("escortWaveLabel", g.order.escortPackage);
+      else if (target) overview += " · " + tr("escortTarget", groupName(target.name));
+    }
+    if (g.state === "lost") return [overview];
+    if (g.state === "air") {
+      const f = g.elements.filter(e => e.status === "air");
+      const fuel = Math.min(...f.map(e => e.fuel));
+      const home = game.bases[g.transferDestination || g.home];
+      const originLost = home.hp <= 0 ? tr("homeSunk") :
+        M.isFloatplane(g.type) && !M.facility(game, home) ? tr("homeFlightOpsClosed") : "";
+      const transfers = f.filter(e => e.kind === "transfer" && !e.returning);
+      const transferMargins = new Map();
+      for (const e of transfers) {
+        const base = game.bases[e.target];
+        if (e.noBaseReported || !base) continue;
+        const eta = M.rendezvous(base, e.pos, spec.speed).eta;
+        transferMargins.set(base, Math.min(transferMargins.get(base) ?? Infinity, e.fuel - eta));
+      }
+      const returningMargins = f.filter(e => !transfers.includes(e)).map(e => {
+        const leg = M.reachable(game, g, e);
+        return leg ? e.fuel - leg.eta : -1;
+      });
+      const activePairs = f.length > 1 ? tr("activePairs", f.length) : "";
+      const detection = spec.scout ? tr(f.length > 1 ? "scoutRadiusApprox" : "scoutRadius",
+        f[0]?.kind === "search" && !f[0].returning && f[0].orbitSince == null ? g.searchPattern?.radius ?? spec.sea : spec.sea) : "";
+      const estimates = [...transferMargins].map(([base, margin]) => margin < 0
+        ? tr("transferUnreachable", base.name) : tr("transferMargin", base.name, timer(margin)));
+      if (transfers.length && !transferMargins.size) estimates.push(tr("noRecoveryBase"));
+      if (returningMargins.length) {
+        const margin = Math.min(...returningMargins);
+        estimates.push(margin < 0 ? tr(f.length === 1 ? "noRecoveryBase" : "noBaseGroup")
+          : tr("returnMargin", timer(margin)));
+      }
+      return [overview, tr("minimumFuel", timer(fuel)), ...estimates,
+        activePairs, transfers.length ? "" : originLost, detection].filter(Boolean);
+    }
+    return [overview, tr("groupSpeed", spec.speed), tr("groupEndurance", spec.fuel),
+      tr("groupRearm", spec.service)];
+  }
+
+  function line(points, t, color, dashed = false) {
+    if (points.length < 2) return;
+    ctx.save();
+    ctx.strokeStyle = color; ctx.lineWidth = 1.45;
+    if (dashed) ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    points.map(t.to).forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function ring(pos, t, radius, color, dash = []) {
+    const p = t.to(pos);
+    ctx.save(); ctx.setLineDash(dash); ctx.strokeStyle = color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, radius * t.scale, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+
+  function caption(text, p, color, size = 12) {
+    ctx.save();
+    ctx.font = "600 " + size + "px system-ui";
+    ctx.lineWidth = 3.5; ctx.strokeStyle = oceanColor;
+    ctx.strokeText(text, p.x, p.y);
+    ctx.fillStyle = color; ctx.fillText(text, p.x, p.y);
+    ctx.restore();
+  }
+
+  // Simplified from the USMC June 1942 map. The symbol is enlarged for legibility.
+  const atollLagoon = new Path2D("M-11-2 Q-14-6-5-9 Q4-11 10-7 Q14-4 11 1 L7 5 1 6-4 6-8 3Z");
+  const atollIslands = new Path2D("M-10 4 L-8 1-5 1-2 3-1 5-4 7-8 6Z M2 7 L5 4 8 3 11 6 10 8 5 9Z");
+  const atollRunways = new Path2D("M4.8 7.1 L9.1 6.4 M6.1 8.1 L7.8 4.8");
+
+  function atollScale(t, marker) {
+    return Math.max(1.12 * marker, Math.min(2.2, t.scale / 5));
+  }
+
+  function paintAtoll(p, scale) {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = "#a5c3b3";
+    ctx.strokeStyle = "#628678";
+    ctx.lineWidth = .85 / scale;
+    ctx.fill(paths.island);
+    ctx.stroke(paths.island);
+    ctx.fillStyle = "#c8e2e4";
+    ctx.fill(atollLagoon);
+    ctx.fillStyle = "#e7d6a9";
+    ctx.strokeStyle = landColor;
+    ctx.fill(atollIslands);
+    ctx.stroke(atollIslands);
+    ctx.strokeStyle = "#795b34";
+    ctx.lineWidth = .7 / scale;
+    ctx.stroke(atollRunways);
+    ctx.restore();
+  }
+
+  function paintCompass() {
+    ctx.save();
+    ctx.translate(24, 36);
+    ctx.strokeStyle = mapInk;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(0, -(i === 0 ? 13 : 10));
+      ctx.lineTo(3, 0);
+      ctx.lineTo(0, 3);
+      ctx.lineTo(-3, 0);
+      ctx.closePath();
+      ctx.fillStyle = i % 2 ? oceanColor : mapInk;
+      ctx.fill();
+      ctx.stroke();
+      ctx.rotate(Math.PI / 2);
+    }
+    ctx.restore();
+    ctx.save();
+    ctx.textAlign = "center";
+    caption(tr("north"), { x: 24, y: 20 }, mapInk, 12);
+    ctx.restore();
+  }
+
+  function paintChartFrame(t) {
+    const { width, height } = M.MAP;
+    const edge = t.to({ x: 0, y: 0 });
+    ctx.save();
+    ctx.strokeStyle = "#a2b9bb";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(edge.x, edge.y, width * t.scale, height * t.scale);
+    ctx.beginPath();
+    for (let x = 10; x < width; x += 10) {
+      const px = edge.x + x * t.scale;
+      const bottom = edge.y + height * t.scale;
+      const tick = x % 50 === 0 ? 7 : 3;
+      ctx.moveTo(px, edge.y); ctx.lineTo(px, edge.y + tick);
+      ctx.moveTo(px, bottom); ctx.lineTo(px, bottom - tick);
+    }
+    for (let y = 10; y < height; y += 10) {
+      const py = edge.y + y * t.scale;
+      const right = edge.x + width * t.scale;
+      const tick = y % 50 === 0 ? 7 : 3;
+      ctx.moveTo(edge.x, py); ctx.lineTo(edge.x + tick, py);
+      ctx.moveTo(right, py); ctx.lineTo(right - tick, py);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function paintBase(b, t, selected, scale) {
+    const p = t.to(b.pos);
+    const color = b.island ? landColor : factionColor[b.side];
+    const iconScale = b.island ? atollScale(t, scale) : scale;
+    const radius = 18 * iconScale;
+    let labelBounds;
+    if (selected) ring(b.pos, t, (radius + 1) / t.scale, selectionColor);
+    if (b.hp <= 0) ring(b.pos, t, (radius + 4) / t.scale, color, [3, 3]);
+    if (b.island) {
+      paintAtoll(p, iconScale);
+      caption(unitName(b.name), { x: p.x + 17 * iconScale, y: p.y - 5 * iconScale }, color, 14);
+      if (t.scale >= 8) {
+        caption(tr("sandIsland"), { x: p.x - 39 * iconScale, y: p.y + 7 * iconScale }, landColor, 10);
+        caption(tr("easternIsland"), { x: p.x + 2 * iconScale, y: p.y + 16 * iconScale }, landColor, 10);
+      }
+    } else {
+      const next = b.route[0];
+      const heading = b.heading ?? (next ? Math.atan2(next.y - b.pos.y, next.x - b.pos.x) : 0);
+      paintIcon(shipIcon(b.kind, b.id), p, heading, color, iconScale);
+      const label = unitName(b.name);
+      const labelPosition = { x: p.x + 14 * iconScale, y: p.y - 11 * iconScale };
+      caption(label, labelPosition, color, 14);
+      if (game.phase === "setup") {
+        ctx.save();
+        ctx.font = "600 14px system-ui";
+        labelBounds = { x: labelPosition.x, y: labelPosition.y, width: ctx.measureText(label).width };
+        ctx.restore();
+      }
+    }
+    if (replayFrame() || b.side === game.human || b.island) {
+      const view = replayFrame() ? replayView : game.human;
+      sprites.push({ p, radius, labelBounds, kind: b.island && view === "jp" ? "enemy" : "own", id: b.id, type: b.kind });
+    }
+  }
+
+  function paintSearchPattern(t, pattern, color) {
+    if (!pattern) return;
+    line(pattern.center, t, color);
+    line(pattern.left, t, "rgba(55,82,92,.66)", true);
+    line(pattern.right, t, "rgba(55,82,92,.66)", true);
+  }
+
+  function paintSearchPreview(t) {
+    if (!searchMode()) return;
+    const points = M.inMap(searchAim) && (!draft.length || M.distance(draft.at(-1), searchAim) > .1) ?
+      [...draft, searchAim] : draft;
+    if (!points.length) return;
+    for (const g of selectedGroups().filter(g => M.TYPES[g.type].scout)) {
+      const plan = M.searchPreview(game, g, { kind: "search", route: points });
+      paintSearchPattern(t, plan, factionColor[g.side]);
+    }
+  }
+
+  function paintFlight(g, pos, heading, t, marker, selected, engaged = false, label = selected) {
+    const p = t.to(pos);
+    const color = factionColor[g.side];
+    if (selected) ring(pos, t, 16 * marker / t.scale, selectionColor);
+    if (engaged) ring(pos, t, 19 * marker / t.scale, "#ff716d", [2, 3]);
+    paintIcon(g.type, p, heading ?? 0, color, airIconScale(g.type) * marker);
+    sprites.push({ p, radius: 14 * marker, kind: "own", id: g.id, type: g.type });
+    if (label) caption(unitName(M.TYPES[g.type].label), { x: p.x + 14 * marker, y: p.y - 9 * marker }, color, 11);
+  }
+
+  function distinctContacts(sightings) {
+    const contacts = new Map();
+    // Keep the marker at an observed position, even when other pairs remain hidden.
+    const priority = c => 8 * Number(Boolean(c.eliminated)) + 4 * Number(c.live) + 2 * Number(c.id === marked) + Number(Boolean(c.unitType));
+    for (const c of sightings) {
+      const key = c.airGroup ?? c.id;
+      const previous = contacts.get(key);
+      if (!previous || priority(c) > priority(previous) ||
+          (priority(c) === priority(previous) && c.seen > previous.seen)) contacts.set(key, c);
+    }
+    return contacts.values();
+  }
+
+  function paintMeasure(t) {
+    EskivoskiInterface.paintMeasure(measure, t, {
+      line, caption, language: getLanguage(), label: amount => tr("mapScale", amount)
+    });
+  }
+
+  function unitTypeLabel(type, contactKind) {
+    if (M.TYPES[type]) return unitName(M.TYPES[type].label);
+    if (type && tr.hasKey(type)) return tr(type);
+    return tr(contactKind === "naval" ? "unknownNaval" : "unknownAircraft");
+  }
+
+  function paintHoverLabel() {
+    if (!hoverPoint || measurePointer !== null || (pan && dragged) || deploymentDrag?.moved) return;
+    let nearest, nearestDistance = Infinity;
+    for (const sprite of sprites) {
+      const distance = M.distance(hoverPoint, sprite.p);
+      if (distance <= sprite.radius && distance <= nearestDistance) {
+        nearest = sprite;
+        nearestDistance = distance;
+      }
+    }
+    if (!nearest) return;
+    const label = unitTypeLabel(nearest.type, nearest.contactKind);
+    ctx.save();
+    ctx.font = "600 12px system-ui, sans-serif";
+    const width = Math.min(ctx.measureText(label).width + 12, canvas.width - 8);
+    const height = 20;
+    const { p, radius } = nearest;
+    const right = p.x + radius + 4;
+    const left = right + width <= canvas.width - 4 ? right : p.x - radius - width - 4;
+    const x = Math.max(4, Math.min(left, canvas.width - width - 4));
+    const y = Math.max(4, Math.min(p.y + 3, canvas.height - height - 4));
+    ctx.fillStyle = "#162329";
+    ctx.fillRect(x, y, width, height);
+    ctx.fillStyle = "#ecf2ed";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, x + 6, y + height / 2, width - 12);
+    ctx.restore();
+  }
+
+  function paintContacts(t, marker, viewer, contacts, scouts = []) {
+    for (const c of distinctContacts(contacts)) {
+      if (c.sunk || c.eliminated) continue;
+      const p = t.to(c.pos);
+      const staleShip = !c.live && c.kind === "naval";
+      const enemy = M.other(viewer);
+      const color = !c.live ? (enemy === "us" ? "#638ab0" : "#619276") : factionColor[enemy];
+      const identified = Boolean(c.unitType);
+      const trackRadius = (identified ? (c.kind === "naval" ? 18 : 15) : 7) * marker;
+      if (!staleShip && (!identified || !c.live)) ring(c.pos, t, trackRadius / t.scale, color, c.live ? [] : [3, 3]);
+      if (c.id === marked) ring(c.pos, t, (trackRadius + 4) / t.scale, selectionColor);
+      if (c.kind === "naval" && c.live && scouts.some(g => M.canFollow(game, g, c.id))) {
+        ring(c.pos, t, (trackRadius + (c.id === marked ? 8 : 3)) / t.scale, followColor, [3, 3]);
+      }
+      if (identified) paintIcon(shipIcon(c.unitType, c.id), p, c.heading, color, (c.kind === "naval" ? 1 : airIconScale(c.unitType)) * marker, staleShip ? "#294252" : oceanColor);
+      else {
+        ctx.fillStyle = color;
+        ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+      }
+      if (c.kind === "naval" || c.id === marked) {
+        caption(contactName(c), { x: p.x + 16 * marker, y: p.y - 10 * marker }, color, 12);
+      }
+      sprites.push({ p, radius: Math.max(13, trackRadius), kind: "enemy", id: c.id, type: c.unitType, contactKind: c.kind });
+    }
+  }
+
+  function paintLoss(t, pos, when, name, ship = false) {
+    if (!pos || when == null) return;
+    const p = t.to(pos);
+    ring(pos, t, 9 / t.scale, mapInk);
+    line([{ x: p.x - 4, y: p.y - 4 }, { x: p.x + 4, y: p.y + 4 }], { to: v => v }, mapInk);
+    line([{ x: p.x + 4, y: p.y - 4 }, { x: p.x - 4, y: p.y + 4 }], { to: v => v }, mapInk);
+    caption(name + " · " + tr(ship ? "sunkAt" : "lossAt", time(when)), { x: p.x + 13, y: p.y - 9 }, mapInk, 12);
+  }
+
+  function paintContactLoss(t, contact) {
+    if (contact?.sunk) {
+      paintLoss(t, contact.pos, contact.sunkAt ?? contact.seen, contactName(contact), true);
+    } else if (contact?.eliminated) {
+      // Older replays recorded the final sighting and assessment instead.
+      paintLoss(t, contact.lostPosition ?? contact.pos, contact.lostAt ?? contact.assessedAt ?? contact.seen,
+        contactName(contact));
+    }
+  }
+
+  function renderMap() {
+    viewport.syncCanvasSize();
+    const width = canvas.width, height = canvas.height;
+    const t = projection();
+    const marker = Math.min(1.2, Math.max(.83, width / 900));
+    ctx.fillStyle = oceanColor;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    sprites = [];
+    paintChartFrame(t);
+    const island = game.bases.midway;
+    if (game.phase === "setup") {
+      const zone = M.ZONES[game.human];
+      const center = t.to(island.pos);
+      const start = zone.axis - zone.half, end = zone.axis + zone.half;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, zone.outer * t.scale, start, end);
+      ctx.arc(center.x, center.y, zone.inner * t.scale, end, start, true);
+      ctx.closePath();
+      ctx.fillStyle = game.human === "us" ? "#daeaf8" : "#deefe3";
+      ctx.fill();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = factionColor[game.human];
+      ctx.stroke();
+      ctx.restore();
+      if (game.human === "us") ring(island.pos, t, M.PATROL_RADIUS, "#6287a7", [3, 4]);
+    }
+    paintSearchPreview(t);
+    paintCompass();
+    const ruler = { to: p => p };
+    const scaleY = height - 24;
+    const scaleMiles = t.scale > 8 ? 5 : t.scale > 4 ? 10 : 20;
+    const endX = 18 + scaleMiles * t.scale;
+    line([{ x: 18, y: scaleY }, { x: endX, y: scaleY }], ruler, mapInk);
+    for (const x of [18, endX]) line([{ x, y: scaleY - 3 }, { x, y: scaleY + 3 }], ruler, mapInk);
+    caption(tr("mapScale", scaleMiles), { x: 18, y: scaleY + 15 }, mapInk, 11);
+    const replay = replayFrame();
+    if (replay) {
+      for (const b of replay.ships) {
+        if (replayView !== "all" && b.side !== replayView && !b.island) continue;
+        if (b.hp > 0 && b.route.length) line([b.pos, ...b.route], t, factionColor[b.side], !selection.has(b.id));
+        if (b.hp > 0 || b.island) paintBase(b.island && replayView === "jp" ? { ...b, hp: replay.midwayIntel.destroyed ? 0 : 100 } : b, t, selection.has(b.id), marker);
+        else if (selection.has(b.id)) paintLoss(t, b.pos, b.lostAt, unitName(b.name), true);
+      }
+      for (const g of replay.flights) {
+        if (replayView !== "all" && g.side !== replayView) continue;
+        if (g.state === "lost" && selection.has(g.id)) paintLoss(t, g.lostPosition, g.lostAt, groupName(g.name));
+        if (g.airborne.length === 1 && g.pos) paintFlight(g, g.pos, g.heading, t, marker, selection.has(g.id), g.airborne[0].engaged);
+        if (g.airborne.length > 1) for (const e of g.airborne) {
+          paintFlight(g, e.pos, e.heading, t, marker * .83, selection.has(g.id), e.engaged, false);
+        }
+      }
+      if (replayView !== "all") {
+        const viewContacts = replay.contacts[replayView];
+        paintContacts(t, marker, replayView, viewContacts);
+        paintContactLoss(t, viewContacts.find(c => c.id === marked));
+      }
+      paintMeasure(t);
+      paintHoverLabel();
+      return;
+    }
+    for (const b of bases()) {
+      if (b.island || b.hp <= 0) continue;
+      line([b.pos, ...b.route], t, factionColor[b.side], !selection.has(b.id));
+      if (selection.has(b.id) && b.hp > 0 && b.kind === "cruiser" && b.side === "jp") {
+        ring(b.pos, t, M.shipVisualRange(b), factionColor[b.side], [4, 6]);
+      }
+      const preview = deploymentDrag?.unit.id === b.id && deploymentDrag.moved && deploymentDrag.valid;
+      paintBase(preview ? { ...b, pos: deploymentDrag.pos } : b, t, selection.has(b.id), marker);
+    }
+    paintBase(island, t, selection.has(island.id) || marked === island.id, marker);
+    if (game.phase === "setup") {
+      for (const g of roster().filter(g => g.opening)) {
+        const preview = deploymentDrag?.unit.id === g.id && deploymentDrag.moved && deploymentDrag.valid;
+        const { pos, aim, heading } = M.patrolStart(preview ? deploymentDrag.preview : g);
+        const p = t.to(pos);
+        const color = factionColor[g.side];
+        if (selection.has(g.id)) {
+          line([pos, aim], t, color, true);
+          ring(pos, t, 16 * marker / t.scale, selectionColor);
+        }
+        paintIcon(g.type, p, heading, color, airIconScale(g.type) * marker);
+        sprites.push({ p, radius: 17 * marker, kind: "own", id: g.id, type: g.type });
+      }
+      const scout = game.flights[first()];
+      if (scout?.firstLaunchAt && scout.order?.kind === "search" && !searchMode()) {
+        paintSearchPattern(t, M.searchPreview(game, scout, scout.order), factionColor[scout.side]);
+      }
+    }
+    if (game.phase !== "setup" && game.human === "us") {
+      for (const id of selection) {
+        if (game.bases[id]?.hp > 0) ring(game.bases[id].pos, t, M.RADAR, "#41668a", [4, 6]);
+      }
+    }
+    const scouts = followScouts();
+    for (const g of roster()) {
+      const selected = selection.has(g.id);
+      const airborne = g.elements.filter(e => e.status === "air");
+      if (game.phase === "play" && selected && !searchMode() && g.order?.kind === "search") {
+        const active = airborne.some(e => e.kind === "search" && !e.returning && e.orbitSince == null);
+        const pattern = active ? g.searchPattern :
+          g.state !== "air" ? M.searchPreview(game, g, g.order) : null;
+        paintSearchPattern(t, pattern, factionColor[g.side]);
+      }
+      if (g.state !== "air" || !airborne.length) continue;
+      if (M.TYPES[g.type].scout) {
+        const pos = M.getPosition(g);
+        const leader = airborne[0];
+        if (selected && game.phase === "play") {
+          const color = factionColor[g.side];
+          const pairScale = airborne.length > 1 ? marker * .82 : marker;
+          for (const e of airborne) {
+            const searching = e.kind === "search" && !e.returning && e.orbitSince == null;
+            ring(e.pos, t, (searching ? g.searchPattern?.radius : null) ?? M.TYPES[g.type].sea, "#496982", [4, 4]);
+            if (e.returning && e.landing) {
+              line([e.pos, game.bases[e.landing].pos], t, "#496982", true);
+            } else if (e.kind === "follow" && !e.returning) {
+              ring(e.pos, t, 20 * pairScale / t.scale, followColor, [3, 3]);
+              const c = game.intel[g.side][e.target];
+              if (c?.live && M.scoutSeesContact(g, e, c)) line([e.pos, c.pos], t, followColor);
+              else if (e.last) line([e.pos, e.last], t, followColor, true);
+            } else if (e.kind !== "search" && !searchMode() && e.route.length) {
+              line([e.pos, ...e.route], t, color);
+            }
+            paintFlight(g, e.pos, e.heading, t, pairScale, true, Boolean(e.engagement), airborne.length === 1);
+          }
+        } else {
+          paintFlight(g, pos, leader.heading, t, marker, selected, airborne.some(e => e.engagement));
+        }
+        continue;
+      }
+      for (const e of airborne) {
+        const p = t.to(e.pos);
+        const color = factionColor[g.side];
+        if (selected) {
+          if (e.returning && e.landing) {
+            line([e.pos, game.bases[e.landing].pos], t, "#496982", true);
+          } else if (e.kind !== "search" && e.route.length) {
+            line([e.pos, ...e.route], t, color);
+          } else if (e.kind !== "search" && e.last) {
+            line([e.pos, e.last], t, "#765436", true);
+          }
+        }
+        if (selected) ring(e.pos, t, 16 * marker / t.scale, selectionColor);
+        if (e.engagement) ring(e.pos, t, 19 * marker / t.scale, "#ff716d", [2, 3]);
+        paintIcon(g.type, p, e.heading ?? 0, color, airIconScale(g.type) * marker);
+        sprites.push({ p, radius: 14 * marker, kind: "own", id: g.id, type: g.type });
+        if (selected && airborne.length === 1) {
+          caption(unitName(M.TYPES[g.type].label), { x: p.x + 14 * marker, y: p.y - 9 * marker }, color, 11);
+        }
+      }
+    }
+    paintContacts(t, marker, game.human,
+      Object.values(game.intel[game.human]).filter(c => c.kind === "naval" || age(c) < M.MEMORY), scouts);
+    for (const b of selectedShips()) if (!b.island && b.hp <= 0) paintLoss(t, b.pos, b.lostAt, unitName(b.name), true);
+    for (const g of selectedGroups()) if (g.state === "lost") paintLoss(t, g.lostPosition, g.lostAt, groupName(g.name));
+    paintContactLoss(t, game.intel[game.human][marked]);
+    if ((mode === "route" || searchMode()) && draft.length) {
+      const b = game.bases[first()];
+      const g = game.flights[first()];
+      const origin = b?.pos || (g && (M.getPosition(g) || game.bases[g.base].pos));
+      if (b && !searchMode()) {
+        const plans = M.coursePlan(game, game.human, [...selection], draft);
+        for (const plan of plans ?? []) {
+          line([plan.pos, ...plan.route], t, M.validCourses(plans) ? selectionColor : "#a13d2f", true);
+        }
+      } else if (origin && !searchMode()) line([origin, ...draft], t, selectionColor, true);
+      draft.forEach((p, index) => {
+        const v = t.to(p);
+        ring(p, t, 1.9, selectionColor);
+        caption(String(index + 1), { x: v.x - 3, y: v.y + 4 }, selectionColor, 11);
+      });
+    }
+    paintMeasure(t);
+    if (game.phase === "setup" && deploymentDrag?.moved && !deploymentDrag.valid) {
+      const { unit, pos } = deploymentDrag;
+      const scale = unit.opening ? airIconScale(unit.type) * marker : marker;
+      ctx.save();
+      ctx.globalAlpha = .75;
+      paintIcon(unit.type ?? shipIcon(unit.kind, unit.id), t.to(pos), unit.opening?.heading ?? unit.heading ?? 0, "#a13d2f", scale);
+      ctx.restore();
+    }
+    paintHoverLabel();
+    mapNotes.paint(t);
+  }
+
+  function select(id, multi, fromMap = false) {
+    if ((mode === "escort" && !isBase(id) && !selection.has(id)) ||
+        (mode === "transfer" && game.bases[id]?.side === game.human)) return contactAction(id);
+    const naval = isBase(id) || isBase(first());
+    const deselectLoss = selection.has(id) && (game.flights[id]?.state === "lost" || game.bases[id]?.hp <= 0);
+    if (!multi || (naval && (game.phase !== "play" || !movableShip(id) ||
+      (selection.size && ![...selection].every(movableShip))))) selection.clear();
+    if (deselectLoss || selection.has(id)) selection.delete(id);
+    else selection.add(id);
+    marked = null;
+    mode = null; draft = []; notice = null; searchAim = null; riskConfirmed = false;
+    if (fromMap) showTab("units");
+    renderPanels();
+  }
+
+  function clearAirSelectionAfterOrder() {
+    const groups = selectedGroups();
+    const primary = first();
+    if (groups.length && primary && ($("multi").checked || groups.length > 1)) selection = new Set([primary]);
+    $("multi").checked = false;
+  }
+
+  function describePartialOrder(affected, ids) {
+    const skipped = affected.filter(g => !ids.includes(g.id));
+    if (!skipped.length) return;
+    const success = notice;
+    const names = groups => groups.map(g => groupName(g.name)).join(", ");
+    notice = () => success() + " " + tr("orderPartial",
+      names(ids.map(id => game.flights[id])), names(skipped));
+  }
+
+  async function send(o) {
+    const target = o.kind === "escort" ? game.flights[o.target] : null;
+    const escortWave = target?.order?.kind === "attack" ? target.package : null;
+    const member = o.kind === "retarget" ? selectedWaveMember() : null;
+    const affected = member ? M.waveGroups(game, game.human, member.package) : selectedGroups();
+    const blocked = affected.some(M.inCombat);
+    const reply = await remote({ kind: "order", id: member?.id, ids: [...selection], order: o });
+    const ids = reply?.accepted ?? [];
+    if (!ids.length) {
+      notice = message(blocked ? "engagedOrder" : o.kind === "follow" ? "cannotFollow" : "cannotOrder");
+      renderPanels();
+      return false;
+    }
+    clearAirSelectionAfterOrder();
+    const wave = game.flights[ids[0]].package;
+    const contact = game.intel[game.human][o.target];
+    if (o.kind === "retarget" || (o.kind === "attack" && wave != null)) {
+      const escorts = o.kind === "attack" ? ids.filter(id => game.flights[id].order?.escortPackage === wave).length : 0;
+      notice = message(o.kind === "retarget" ? "waveRetargeted" : escorts ? "waveOrderedWithEscort" : "waveOrdered", wave,
+        o.target === "midway" ? game.bases.midway.name : contactName(contact), escorts);
+    } else {
+      notice = escortWave != null ? message("escortWaveOrdered", escortWave) :
+        ids.length === 1 ? message("orderedOne", game.flights[ids[0]].name) : message("orderedMany", ids.length);
+    }
+    if (blocked) {
+      const success = notice;
+      notice = () => success() + " " + tr("engagedOrder");
+    }
+    describePartialOrder(affected, ids);
+    mode = null; draft = []; searchAim = null;
+    renderPanels();
+    return true;
+  }
+
+  async function contactAction(id) {
+    if (replayFrame()) {
+      marked = marked === id ? null : id;
+      showTab("contacts");
+      renderPanels();
+      renderMap();
+      return;
+    }
+    const contact = game.intel[game.human][id];
+    if (contact?.sunk || contact?.eliminated) {
+      marked = marked === id ? null : id;
+      showTab("contacts");
+      renderPanels();
+      renderMap();
+      return;
+    }
+    if (mode === "escort") return send({ kind: "escort", target: id });
+    if (mode === "shadow") {
+      if (await remote({ kind: "shadow", id: first(), target: id })) {
+        mode = null;
+        notice = message("trackingTarget", contactName(game.intel[game.human][id]));
+      } else notice = message("cannotShadow");
+      renderPanels();
+      return;
+    }
+    marked = id;
+    if (!mode || (contact && age(contact) >= M.MEMORY)) {
+      showTab("contacts");
+      renderPanels();
+      return;
+    }
+    if (["attack", "retarget", "intercept", "follow", "transfer"].includes(mode)) send({ kind: mode, target: id });
+    else renderPanels();
+  }
+
+  async function course(route) {
+    const b = game.bases[first()];
+    if (!b) return send({ kind: "route", route });
+    const ids = [...selection];
+    const plans = M.coursePlan(game, game.human, ids, route);
+    if (!M.validCourses(plans)) {
+      notice = message("navalRouteInvalid");
+      riskConfirmed = false;
+      renderPanels();
+      return false;
+    }
+    const risk = M.routeRisk(game, plans);
+    if (risk.length && !riskConfirmed) {
+      notice = () => tr("courseRisk", risk.map(r => groupName(r.name) + " (" +
+        (r.destination ? tr("riskDivert", r.destination) : tr("riskNoBase")) + ")").join(", "));
+      riskConfirmed = true;
+      renderPanels();
+      return false;
+    }
+    if (!await remote({ kind: "course", ids, route })) return false;
+    $("multi").checked = false;
+    selection = new Set([b.id]);
+    mode = null; draft = []; riskConfirmed = false;
+    notice = ids.length > 1 ? message(route.length ? "fleetCourseUpdated" : "shipsStopped", ids.length) :
+      message(route.length ? "courseUpdated" : "shipStopped");
+    renderPanels();
+    return true;
+  }
+
+  async function action(key) {
+    if (key === "noteLoss") {
+      const ship = game.bases[first()];
+      const group = game.flights[first()];
+      const pos = ship?.hp <= 0 ? ship.pos : group?.lostPosition;
+      if (pos) mapNotes.editAt(pos);
+      return;
+    }
+    if (key.startsWith("scout:")) {
+      const g = selectedGroups()[0];
+      const contact = g && M.visualScouts(game, g).find(c => c.id === key.slice(6));
+      if (contact) return send({ kind: "intercept", target: contact.id });
+      return;
+    }
+    if (key === "keepOrders") {
+      const g = selectedGroups()[0];
+      if (g) for (const c of M.visualScouts(game, g)) ignoredScouts.add(g.id + ":" + c.id);
+      renderPanels();
+      return;
+    }
+    if (key === "undo") { draft.pop(); riskConfirmed = false; notice = null; }
+    else if (key === "back") { mode = null; draft = []; notice = null; riskConfirmed = false; searchAim = null; }
+    else if (key === "confirm") {
+      if (!searchMode()) return course(draft);
+      if (draft.length) return send({ kind: "search", route: draft.slice() });
+    } else if (key === "stop") {
+      if (mode !== "route" || draft.length) riskConfirmed = false;
+      mode = "route"; draft = [];
+      return course(draft);
+    } else if (key === "patrol" || key === "return") return send({ kind: key });
+    else if (key === "returnWave") {
+      const wave = selectedReturnWave();
+      const affected = M.waveReturnGroups(game, game.human, wave);
+      const blocked = affected.some(M.inCombat);
+      const returned = (await remote({ kind: "returnWave", wave }))?.accepted ?? [];
+      notice = returned.length ? message("waveReturning", wave) : message(blocked ? "engagedOrder" : "cannotOrder");
+      if (returned.length) {
+        clearAirSelectionAfterOrder();
+        describePartialOrder(affected, returned);
+      }
+    } else if (key === "cancel") {
+      const affected = selectedGroups();
+      const cancelled = (await remote({ kind: "cancel", ids: affected.map(g => g.id) }))?.accepted ?? [];
+      notice = message(cancelled.length ? "missionCancelled" : "noPendingMission");
+      if (cancelled.length) {
+        clearAirSelectionAfterOrder();
+        describePartialOrder(affected, cancelled);
+      }
+    } else {
+      searchAim = null;
+      const scoutsSelected = selectedGroups().some(g => M.TYPES[g.type].scout && g.state !== "lost");
+      mode = key === "route" && scoutsSelected ? "search" : key;
+      draft = []; notice = null; riskConfirmed = false;
+      if (["attack", "retarget", "intercept", "follow", "shadow"].includes(key)) showTab("contacts");
+      if (key === "escort" || key === "transfer") showTab("units");
+    }
+    renderPanels();
+  }
+
+  function resetZoom() {
+    viewport.reset();
+    pan = null;
+    canvas.classList.remove("panning");
+    renderMap();
+  }
+
+  $("zoom-reset").addEventListener("click", resetZoom);
+  $("zoom-in").addEventListener("click", () => viewport.zoomWithButton(1.35, resetZoom, renderMap));
+  $("zoom-out").addEventListener("click", () => viewport.zoomWithButton(1 / 1.35, resetZoom, renderMap));
+  canvas.addEventListener("wheel", event => viewport.zoomWithWheel(event, resetZoom, renderMap), { passive: false });
+
+  function deploymentUnitAt(cursor) {
+    let nearestUnit;
+    let nearestDistance = Infinity;
+    let labelUnit;
+    for (const sprite of sprites) {
+      const unit = game.bases[sprite.id] ?? game.flights[sprite.id];
+      if (unit?.side !== game.human || !(unit.opening || (unit.kind && !unit.island))) continue;
+      const distance = M.distance(sprite.p, cursor);
+      if (distance <= sprite.radius && distance <= nearestDistance) {
+        nearestUnit = unit;
+        nearestDistance = distance;
+      }
+      const label = sprite.labelBounds;
+      if (label && cursor.x >= label.x && cursor.x <= label.x + label.width &&
+          cursor.y >= label.y - 14 && cursor.y <= label.y + 3) labelUnit = unit;
+    }
+    return nearestUnit ?? labelUnit;
+  }
+
+  function updateDeploymentDrag(drag, cursor) {
+    const pos = mapPosition(cursor);
+    drag.pos = { x: pos.x + drag.offset.x, y: pos.y + drag.offset.y };
+    const onCanvas = cursor.x >= 0 && cursor.y >= 0 && cursor.x <= canvas.width && cursor.y <= canvas.height;
+    drag.valid = onCanvas && (drag.preview
+      ? M.setOpeningPatrol(game, drag.preview, "bearing", drag.pos)
+      : M.inZone(drag.unit.side, drag.pos));
+  }
+
+  canvas.addEventListener("contextmenu", event => event.preventDefault());
+  canvas.addEventListener("pointerdown", event => {
+    if (event.button === 2 && event.isPrimary) {
+      event.preventDefault();
+      if (pan || deploymentDrag) return;
+      const point = mapPosition(cursorPosition(event));
+      measure = [point, point];
+      measurePointer = event.pointerId;
+      canvas.setPointerCapture(event.pointerId);
+      renderMap();
+      return;
+    }
+    if (event.button !== 0 || !event.isPrimary || measurePointer !== null) return;
+    dragged = false;
+    const cursor = cursorPosition(event);
+    if (game.phase === "setup") {
+      const unit = mapNotes.ownsClick(cursor) ? null : deploymentUnitAt(cursor);
+      if (unit) {
+        const start = mapPosition(cursor);
+        const pos = unit.opening ? M.patrolStart(unit).pos : unit.pos;
+        const preview = unit.opening ? { ...unit, opening: { ...unit.opening } } : null;
+        deploymentDrag = { id: event.pointerId, unit, cursor, preview, moved: false,
+          offset: { x: pos.x - start.x, y: pos.y - start.y } };
+        canvas.setPointerCapture(event.pointerId);
+        return;
+      }
+    }
+    if (camera.zoom <= 1) return;
+    pan = { id: event.pointerId, start: cursorPosition(event), x: camera.x, y: camera.y };
+  });
+
+  canvas.addEventListener("pointermove", event => {
+    const cursor = cursorPosition(event);
+    hoverPoint = event.pointerType === "mouse" ? cursor : null;
+    if (deploymentDrag?.id === event.pointerId) {
+      const drag = deploymentDrag;
+      drag.moved ||= M.distance(cursor, drag.cursor) >= 5;
+      if (drag.moved) {
+        updateDeploymentDrag(drag, cursor);
+        canvas.classList.add("panning");
+        renderMap();
+      }
+      return;
+    }
+    if (measurePointer === event.pointerId && measure) {
+      measure[1] = mapPosition(cursor);
+      renderMap();
+      return;
+    }
+    if (pan && pan.id === event.pointerId && (dragged || M.distance(cursor, pan.start) >= 5)) {
+      if (!dragged) {
+        dragged = true;
+        canvas.setPointerCapture(event.pointerId);
+        canvas.classList.add("panning");
+      }
+      viewport.panTo(pan, cursor);
+      searchAim = null;
+      renderMap();
+      return;
+    }
+    if (searchMode()) searchAim = mapPosition(cursor);
+  });
+
+  function stopPan(event) {
+    if (pan?.id !== event.pointerId) return;
+    pan = null;
+    canvas.classList.remove("panning");
+  }
+
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    canvas.addEventListener(type, async event => {
+      if (deploymentDrag?.id === event.pointerId) {
+        const drag = deploymentDrag;
+        deploymentDrag = null;
+        canvas.classList.remove("panning");
+        if (type === "pointerup" && game.phase === "setup") {
+          const cursor = cursorPosition(event);
+          if (drag.moved || M.distance(cursor, drag.cursor) >= 5) {
+            dragged = true;
+            updateDeploymentDrag(drag, cursor);
+            const { unit, pos, valid } = drag;
+            if (unit.opening) {
+              const placed = valid && await remote({ kind: "patrolSetup", id: unit.id, field: "bearing", pos });
+              notice = message(placed ? "patrolPositionSet" : "patrolDragInvalid");
+            } else {
+              const placed = valid && await remote({ kind: "deploy", id: unit.id, pos });
+              notice = placed ? message("shipDeployed", unit.name) : message("deployWithinZone");
+            }
+            renderPanels();
+          }
+        }
+        renderMap();
+        return;
+      }
+      if (measurePointer === event.pointerId) {
+        if (type === "pointerup" && measure) measure[1] = mapPosition(cursorPosition(event));
+        measurePointer = null;
+        renderMap();
+      }
+      stopPan(event);
+    });
+  }
+  canvas.addEventListener("pointerleave", event => {
+    hoverPoint = null;
+    if (!dragged) stopPan(event);
+    if (searchMode()) searchAim = null;
+  });
+
+  canvas.addEventListener("click", async event => {
+    if (dragged) {
+      dragged = false;
+      return;
+    }
+    const click = cursorPosition(event);
+    const world = mapPosition(click);
+    if (mapNotes.handleClick(click, world)) return;
+    if (searchMode()) {
+      if (M.inMap(world) && (!draft.length || M.distance(draft.at(-1), world) > .1)) {
+        draft.push(world);
+      }
+      searchAim = world;
+      renderPanels();
+      return;
+    }
+    if (game.phase === "setup") {
+      if (mode === "bearing" || mode === "heading") {
+        const g = game.flights[first()];
+        if (await remote({ kind: "patrolSetup", id: g?.id, field: mode, pos: world })) {
+          notice = message(mode === "bearing" ? "patrolPositionSet" : "patrolHeadingSet");
+          mode = null;
+        } else notice = message("patrolInvalidPoint");
+        renderPanels(); return;
+      }
+      const hit = deploymentUnitAt(click)?.id;
+      if (hit && hit !== first()) select(hit, false);
+      return;
+    }
+    if (replayFrame()) {
+      const hit = sprites.filter(item => M.distance(item.p, click) <= item.radius)
+        .sort((a, b) => M.distance(a.p, click) - M.distance(b.p, click))[0];
+      if (hit?.kind === "enemy") contactAction(hit.id);
+      else if (hit) select(hit.id, false);
+      return;
+    }
+    if (game.phase !== "play") return;
+    if (mode === "route" && M.inMap(world)) {
+      if (!draft.length || M.distance(draft.at(-1), world) > .1) draft.push(world);
+      notice = null; riskConfirmed = false; renderPanels(); return;
+    }
+    const hits = sprites.filter(s => M.distance(s.p, click) <= s.radius).sort((a, b) => M.distance(a.p, click) - M.distance(b.p, click));
+    const attackMode = ["attack", "retarget", "intercept", "follow", "shadow"].includes(mode);
+    const hit = attackMode ? hits.find(i => i.kind === "enemy") :
+      mode === "transfer" ? hits.find(i => game.bases[i.id]?.side === game.human) : hits[0];
+    if (!hit) return;
+    if (hit.kind === "enemy") contactAction(hit.id);
+    else select(hit.id, event.shiftKey || $("multi").checked, true);
+  });
+
+  for (const key of referencePanels) {
+    const dialog = $("pane-" + key);
+    $("open-" + key).addEventListener("click", () => dialog.showModal());
+  }
+
+  for (const tab of tabs) $("tab-" + tab).addEventListener("click", () => {
+    showTab(tab);
+    renderPanels();
+    renderMap();
+  });
+  const fleet = $("fleet");
+  const fleetDropRow = event => {
+    const row = event.target.closest(".base-row[data-base]");
+    if (row) return row;
+    const y = event.clientY;
+    return [...fleet.querySelectorAll(".base-row[data-base]")].findLast(row => row.getBoundingClientRect().top <= y);
+  };
+
+  function clearFleetDrop() {
+    fleet.querySelector(".drop-before, .drop-after")?.classList.remove("drop-before", "drop-after");
+  }
+
+  fleet.addEventListener("dragstart", event => {
+    const row = event.target.closest(".base-row[data-base]");
+    if (!row || !event.dataTransfer) return;
+    draggedBase = row.dataset.base;
+    event.dataTransfer.setData("text/plain", draggedBase);
+    event.dataTransfer.effectAllowed = "move";
+  });
+  fleet.addEventListener("dragover", event => {
+    if (!draggedBase) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    clearFleetDrop();
+    const row = fleetDropRow(event);
+    if (!row || row.dataset.base === draggedBase) return;
+    const box = row.getBoundingClientRect();
+    row.classList.add(event.clientY < box.top + box.height / 2 ? "drop-before" : "drop-after");
+  });
+  fleet.addEventListener("dragleave", event => {
+    if (!fleet.contains(event.relatedTarget)) clearFleetDrop();
+  });
+  fleet.addEventListener("drop", event => {
+    if (!draggedBase) return;
+    event.preventDefault();
+    const row = fleetDropRow(event);
+    if (row && row.dataset.base !== draggedBase) {
+      const box = row.getBoundingClientRect();
+      fleetOrder = fleetOrder.filter(id => id !== draggedBase);
+      const offset = event.clientY < box.top + box.height / 2 ? 0 : 1;
+      fleetOrder.splice(fleetOrder.indexOf(row.dataset.base) + offset, 0, draggedBase);
+    }
+    clearFleetDrop();
+    draggedBase = null;
+    renderPanels();
+  });
+  fleet.addEventListener("dragend", () => {
+    clearFleetDrop();
+    draggedBase = null;
+    renderPanels();
+  });
+
+  fleet.addEventListener("click", event => {
+    const b = event.target.closest("button[data-key]");
+    if (!b) return;
+    const key = b.dataset.key;
+    if (key.startsWith("expand-")) {
+      const id = key.slice(7);
+      if (expanded.has(id)) expanded.delete(id);
+      else expanded.add(id);
+      renderPanels();
+    } else select(key, event.shiftKey || $("multi").checked);
+  });
+  $("contact-detail").addEventListener("click", event => {
+    const contact = game.intel[game.human][marked];
+    if (event.target.closest("[data-note-contact]") && contact?.kind === "naval" && !contact.live) mapNotes.editAt(contact.pos);
+  });
+  $("contacts").addEventListener("click", event => {
+    const b = event.target.closest("button[data-key]");
+    if (b) contactAction(b.dataset.key);
+  });
+  $("actions").addEventListener("click", event => {
+    const b = event.target.closest("button[data-key]");
+    if (b) action(b.dataset.key);
+  });
+  $("start").addEventListener("click", () => remote({ kind: "ready" }));
+  $("live-speed").addEventListener("change", event => remote({ kind: "speed", speed: Number(event.currentTarget.value) }));
+  $("pause").addEventListener("click", () => remote({ kind: "pause", paused }));
+  document.addEventListener("keydown", event => {
+    if (!game || event.key !== "Escape" || event.defaultPrevented) return;
+    if (mapNotes.cancelPlacement() || mapNotes.dismiss()) return;
+    if (measure) {
+      measure = null;
+      measurePointer = null;
+      renderMap();
+    }
+  });
+
+  function downloadJson(data, filename, replacer) {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, replacer)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function setReplayView(view) {
+    replayView = view;
+    $("replay-view").value = view;
+    $("tab-contacts").hidden = Boolean(replayFrame() && view === "all");
+    if (finalFrame) expanded = new Set(view === "all" ? ["yorktown", "akagi"] :
+      [baseOf(view), view === "us" ? "midway" : "tone"]);
+    selection.clear();
+    marked = null;
+    showTab("units");
+    renderPanels();
+    renderMap();
+  }
+
+  $("replay-view").addEventListener("change", event => setReplayView(event.target.value));
+  $("export-replay").addEventListener("click", () => {
+    if (!INTERNAL_REPLAY || game.phase !== "end" || !history.length) return;
+    const data = { format: "Midway-AI-014", version: 1, human: game.human, results: game.results,
+      frames: history, reports: replayData.reports, audit: replayData.audit };
+    downloadJson(data, "Midway-AI-014-repeticion.json");
+  });
+
+  $("replay-toggle").addEventListener("click", async () => {
+    if (game.phase !== "end" || replayLoading) return;
+    if (!history.length) {
+      replayLoading = true;
+      renderRoom();
+      try {
+        const response = await request(api + "/repeticion");
+        if (!response.ok) throw new Error();
+        replayData = response.data;
+        history = replayData.frames;
+      } catch {
+        roomError = "onlineUnavailable";
+        return;
+      } finally {
+        replayLoading = false;
+        renderPanels();
+      }
+    }
+    replayIndex = replayIndex === null ? 0 : null;
+    replayCursor = null;
+    selection.clear();
+    mode = null; draft = []; marked = null; notice = null;
+    setReplayView(replayIndex === null ? "all" : game.human);
+  });
+
+  $("replay-position").addEventListener("input", event => {
+    if (finalFrame || !replayFrame()) return;
+    replayCursor = null;
+    replayIndex = Number(event.target.value);
+    renderPanels();
+    renderMap();
+  });
+
+  $("replay-play").addEventListener("click", () => {
+    if (finalFrame || !replayFrame()) return;
+    if (replayCursor !== null) replayCursor = null;
+    else {
+      if (replayIndex === history.length - 1) replayIndex = 0;
+      replayCursor = replayIndex;
+    }
+    renderPanels();
+  });
+
+  function frame(now) {
+    if (!game) { requestAnimationFrame(frame); return; }
+    const elapsed = Math.min(.20, (now - lastFrame) / 1000);
+    lastFrame = now;
+    if (replayCursor !== null) {
+      const duration = Number($("replay-speed").value) * 60;
+      replayCursor = Math.min(history.length - 1, replayCursor + elapsed * (history.length - 1) / duration);
+      replayIndex = Math.floor(replayCursor);
+      if (replayIndex === history.length - 1) replayCursor = null;
+    }
+    if (now - lastPanel >= 210) {
+      renderPanels();
+      lastPanel = now;
+    }
+    renderMap();
+    requestAnimationFrame(frame);
+  }
+  const guideButton = $("toggle-aircraft-guide");
+  const guideList = $("aircraft-guide-list");
+  let guideAircraft = null;
+  let guideScroll = 0;
+
+  function renderAircraftGuide() {
+    if (guideAircraft) {
+      const { speed, fuel, service } = M.TYPES[guideAircraft];
+      guideList.innerHTML = '<li class="guide-detail"><button type="button" class="guide-entry" data-guide-back aria-label="' +
+        esc(tr("guideBack")) + '">' + iconMarkup(guideAircraft, aircraftBySide.jp.includes(guideAircraft) ? "silhouette-jp" : "silhouette-us") + "<span>" +
+        esc(aircraftReferenceLabel(guideAircraft)) + "</span></button><span>" +
+        esc(tr("guideSpeed", speed)) + "</span><span>" +
+        esc(tr("guideEndurance", tr("minutes", fuel))) + "</span><span>" +
+        esc(tr("guideService", tr("minutes", service))) + "</span></li>";
+      return;
+    }
+    guideList.innerHTML = Object.entries(aircraftBySide).map(([side, types]) =>
+      '<li class="guide-faction" data-faction="' + side + '">' + esc(tr(side)) + "</li>" +
+      types.map(type => '<li><button type="button" class="guide-entry" data-guide-type="' + type + '">' +
+        iconMarkup(type, "silhouette-" + side) + "<span>" + esc(aircraftReferenceLabel(type)) + "</span></button></li>").join("") +
+      (side === "jp" ? Object.entries(japaneseShipNames).map(([id, name]) =>
+        '<li class="guide-ship">' + iconMarkup(id, "silhouette-jp") + "<span>" + esc(name) +
+        "</span></li>").join("") : Object.entries(americanShipNames).map(([id, name]) =>
+        '<li class="guide-ship">' + iconMarkup(id, "silhouette-us") + "<span>" + esc(name) +
+        "</span></li>").join(""))
+    ).join("");
+  }
+
+  function setAircraftGuide(open) {
+    guideList.hidden = !open;
+    guideButton.setAttribute("aria-expanded", String(open));
+    if (!open) {
+      guideAircraft = null;
+      guideScroll = 0;
+      renderAircraftGuide();
+    }
+  }
+
+  const mapNotes = createMapNotes();
+
+  function createMapNotes() {
+    const toggle = $("toggle-map-notes");
+    const panel = $("map-notes");
+    const place = $("place-map-note");
+    const list = $("note-list");
+    const card = $("note-card");
+    const title = $("note-card-title");
+    const location = $("note-card-location");
+    const detail = $("note-text");
+    const editor = $("note-editor");
+    const input = $("note-input");
+    const notesBySide = {
+      us: { notes: [], nextNumber: 1 },
+      jp: { notes: [], nextNumber: 1 }
+    };
+    const ownNotes = () => notesBySide[game.human].notes;
+    const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
+    const markerRadius = 10;
+    let selected = -1;
+    let placing = false;
+    let position = null;
+
+    function updatePlacement() {
+      place.textContent = tr(placing ? "mapNoteChoosePoint" : "mapNotePlace");
+      place.setAttribute("aria-pressed", String(placing));
+      canvas.classList.toggle("placing-note", placing);
+    }
+
+    function clearPlacement() {
+      placing = false;
+      position = null;
+      editor.hidden = true;
+      input.value = "";
+      updatePlacement();
+    }
+
+    function label(note) {
+      const day = 1 + Math.floor((startMinutes + note.time) / dayMinutes);
+      const hour = time(note.time);
+      const timestamp = day > 1 ? tr("mapNoteDayTime", day, hour) : hour;
+      return note.number + " · " + timestamp;
+    }
+
+    function renderList() {
+      list.replaceChildren(...ownNotes().map((note, index) => {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "note-row";
+        row.dataset.noteIndex = index;
+        row.setAttribute("aria-pressed", String(index === selected));
+        row.textContent = label(note);
+        return row;
+      }));
+    }
+
+    function selectNote(index) {
+      const note = ownNotes()[index];
+      selected = note ? index : -1;
+      for (const row of list.children) {
+        row.setAttribute("aria-pressed", String(Number(row.dataset.noteIndex) === selected));
+      }
+      title.textContent = note ? label(note) : "";
+      detail.textContent = note?.text ?? "";
+      card.hidden = !note;
+      card.scrollTop = 0;
+    }
+
+    function setOpen(open) {
+      panel.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+      clearPlacement();
+      selectNote(-1);
+      if (open) {
+        setAircraftGuide(false);
+        renderList();
+      } else list.replaceChildren();
+    }
+
+    function markerAt(click) {
+      if (panel.hidden) return -1;
+      const t = projection();
+      const notes = ownNotes();
+      // Match the order in which markers are painted, with the selection on top.
+      if (notes[selected] && M.distance(click, t.to(notes[selected].point)) <= markerRadius + 1) return selected;
+      for (let index = notes.length - 1; index >= 0; index--) {
+        if (M.distance(click, t.to(notes[index].point)) <= markerRadius) return index;
+      }
+      return -1;
+    }
+
+    function usableWidth() {
+      return canvas.width;
+    }
+
+    function placeCard(point, width) {
+      const inset = 4;
+      const gap = markerRadius + 5;
+      const height = canvas.height;
+      const anchorX = clamp(point.x, 0, width);
+      const anchorY = clamp(point.y, 0, height);
+      const offscreen = anchorX !== point.x || anchorY !== point.y;
+      if (location.hidden !== !offscreen) location.hidden = !offscreen;
+      const right = width - inset - anchorX - gap;
+      const left = anchorX - gap - inset;
+      // With a narrow map, use the space above or below the marker instead.
+      let x, y;
+      if (Math.max(left, right) >= 144) {
+        const onRight = right >= left;
+        card.style.maxWidth = (onRight ? right : left) + "px";
+        card.style.maxHeight = (height - 2 * inset) + "px";
+        x = onRight ? anchorX + gap : anchorX - gap - card.offsetWidth;
+        y = clamp(anchorY - 8, inset, height - inset - card.offsetHeight);
+      } else {
+        const below = height - inset - anchorY - gap;
+        const above = anchorY - gap - inset;
+        const onBottom = below >= above;
+        card.style.maxWidth = Math.max(0, width - 2 * inset) + "px";
+        card.style.maxHeight = Math.max(0, onBottom ? below : above) + "px";
+        x = clamp(anchorX - card.offsetWidth / 2, inset, width - inset - card.offsetWidth);
+        y = onBottom ? anchorY + gap : anchorY - gap - card.offsetHeight;
+      }
+      card.style.left = x + "px";
+      card.style.top = y + "px";
+    }
+
+    toggle.addEventListener("click", () => {
+      setOpen(panel.hidden);
+      renderMap();
+    });
+
+    place.addEventListener("click", () => {
+      const wasPlacing = placing;
+      clearPlacement();
+      selectNote(-1);
+      placing = !wasPlacing;
+      updatePlacement();
+    });
+
+    list.addEventListener("click", event => {
+      const row = event.target.closest("[data-note-index]");
+      if (!row) return;
+      clearPlacement();
+      selectNote(Number(row.dataset.noteIndex));
+      renderMap();
+    });
+
+    $("delete-map-note").addEventListener("click", () => {
+      if (selected < 0) return;
+      ownNotes().splice(selected, 1);
+      selectNote(-1);
+      renderList();
+      place.focus({ preventScroll: true });
+      renderMap();
+    });
+
+    function cancelPlacement() {
+      if (!placing && !position) return false;
+      clearPlacement();
+      place.focus();
+      renderMap();
+      return true;
+    }
+
+    $("note-cancel").addEventListener("click", cancelPlacement);
+    input.addEventListener("input", () => input.setCustomValidity(""));
+    editor.addEventListener("submit", event => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text) {
+        input.setCustomValidity(tr("mapNoteText"));
+        input.reportValidity();
+        return;
+      }
+      if (!position) return;
+      const side = notesBySide[game.human];
+      side.notes.push({ number: side.nextNumber++, point: position, text, time: game.time });
+      setOpen(false);
+      toggle.focus();
+      renderMap();
+    });
+
+    return {
+      ownsClick: click => placing || Boolean(position) || markerAt(click) >= 0,
+      close: () => setOpen(false),
+      clearPlacement,
+      snapshot: () => notesBySide,
+      restore(notes) {
+        notesBySide.us = notes.us;
+        notesBySide.jp = notes.jp;
+        setOpen(false);
+      },
+      editAt(point) {
+        setOpen(true);
+        position = { ...point };
+        editor.hidden = false;
+        input.setCustomValidity("");
+        renderMap();
+        input.focus();
+      },
+      cancelPlacement,
+      dismiss() {
+        if (selected < 0) return false;
+        if (card.contains(document.activeElement)) toggle.focus({ preventScroll: true });
+        selectNote(-1);
+        renderMap();
+        return true;
+      },
+      localize() {
+        updatePlacement();
+        if (!panel.hidden) renderList();
+        if (selected >= 0) title.textContent = label(ownNotes()[selected]);
+      },
+      reset() {
+        for (const side of Object.values(notesBySide)) {
+          side.notes.length = 0;
+          side.nextNumber = 1;
+        }
+        setOpen(false);
+      },
+      handleClick(click, world) {
+        if (position) return true;
+        if (placing) {
+          if (!M.inMap(world)) return true;
+          position = world;
+          placing = false;
+          editor.hidden = false;
+          input.setCustomValidity("");
+          updatePlacement();
+          renderMap();
+          input.focus();
+          return true;
+        }
+        const index = markerAt(click);
+        if (index >= 0 || selected >= 0) selectNote(index);
+        if (index >= 0) renderMap();
+        return index >= 0;
+      },
+      paint(t) {
+        if (panel.hidden) return;
+        const notes = ownNotes();
+        if (!notes.length && !position) return;
+        ctx.save();
+        ctx.font = "bold 10px system-ui";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        function marker(point, label, active) {
+          const p = t.to(point);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, active ? markerRadius : markerRadius - 2, 0, Math.PI * 2);
+          ctx.fillStyle = active ? "#8edfc8" : "#f3c381";
+          ctx.strokeStyle = "#162329";
+          ctx.lineWidth = active ? 2 : 1;
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#162329";
+          ctx.fillText(label, p.x, p.y, 15);
+        }
+        notes.forEach((note, index) => {
+          if (index !== selected) marker(note.point, String(note.number), false);
+        });
+        if (selected >= 0) {
+          const note = notes[selected];
+          marker(note.point, String(note.number), true);
+        }
+        if (position) marker(position, "+", true);
+        ctx.restore();
+
+        if (selected >= 0) placeCard(t.to(notes[selected].point), usableWidth());
+        if (position) {
+          const p = t.to(position);
+          const width = usableWidth();
+          editor.style.maxWidth = Math.max(0, width) + "px";
+          editor.style.left = clamp(p.x + 12, 0, width - editor.offsetWidth) + "px";
+          editor.style.top = clamp(p.y + 10, 0, canvas.height - editor.offsetHeight) + "px";
+        }
+      }
+    };
+  }
+
+  guideButton.innerHTML = iconMarkup("wildcat");
+  guideButton.addEventListener("click", () => {
+    const open = guideList.hidden;
+    mapNotes.close();
+    setAircraftGuide(open);
+    hoverPoint = null;
+    renderMap();
+  });
+  guideList.addEventListener("click", event => {
+    const row = event.target.closest("button");
+    if (!row) return;
+    if (row.hasAttribute("data-guide-back")) {
+      const type = guideAircraft;
+      guideAircraft = null;
+      renderAircraftGuide();
+      guideList.scrollTop = guideScroll;
+      guideList.querySelector('[data-guide-type="' + type + '"]').focus({ preventScroll: true });
+    } else if (row.dataset.guideType) {
+      guideScroll = guideList.scrollTop;
+      guideAircraft = row.dataset.guideType;
+      renderAircraftGuide();
+      guideList.scrollTop = 0;
+      guideList.querySelector("[data-guide-back]").focus({ preventScroll: true });
+    }
+  });
+
+  const chatToggle = $("chat-toggle");
+  const chatPanel = $("chat-panel");
+  const chatPreview = $("chat-preview");
+  const chatList = $("chat-messages");
+  const chatInput = $("chat-input");
+  const chatMessages = [];
+  let chatUnread = 0, chatBusy = false, lastChatSeq = 0;
+  const chatAuthor = entry => tr(entry.side === game.human ? "chatYou" : "chatOpponent");
+  const chatText = entry => entry.text;
+
+  function renderChatPreview() {
+    const latest = chatMessages.at(-1);
+    const preview = latest ? chatAuthor(latest) + ": " + chatText(latest) : tr("chatEmpty");
+    if (chatPreview.textContent !== preview) chatPreview.textContent = preview;
+    chatPreview.title = preview;
+    const badge = $("chat-unread");
+    badge.hidden = chatUnread === 0;
+    badge.textContent = String(chatUnread);
+    chatToggle.setAttribute("aria-label", chatUnread
+      ? tr("chatTitle") + " · " + tr("chatUnread", chatUnread) : tr("chatTitle"));
+    chatPreview.setAttribute("aria-live", chatPanel.hidden ? "polite" : "off");
+  }
+
+  function chatMarkup(entry) {
+    return "<li><b>" + esc(chatAuthor(entry)) + ":</b> " + esc(chatText(entry)) + "</li>";
+  }
+
+  function addChatMessage(entry) {
+    const nearEnd = chatPanel.hidden || chatList.scrollHeight - chatList.clientHeight - chatList.scrollTop < 24;
+    chatMessages.push(entry);
+    if (chatMessages.length > 100) {
+      chatMessages.shift();
+      chatList.firstElementChild?.remove();
+    }
+    chatList.insertAdjacentHTML("beforeend", chatMarkup(entry));
+    if (nearEnd || entry.side === game.human) chatList.scrollTop = chatList.scrollHeight;
+    if (chatPanel.hidden && entry.side !== game.human) chatUnread++;
+    renderChatPreview();
+  }
+
+  function toggleChat(open) {
+    chatPanel.hidden = !open;
+    chatToggle.setAttribute("aria-expanded", String(open));
+    if (open) {
+      chatUnread = 0;
+      chatList.scrollTop = chatList.scrollHeight;
+    }
+    renderChatPreview();
+  }
+
+  function resetChat() {
+    chatUnread = lastChatSeq = 0;
+    chatMessages.length = 0;
+    chatList.innerHTML = "";
+    chatInput.value = "";
+    toggleChat(false);
+  }
+
+  chatToggle.addEventListener("click", () => toggleChat(chatPanel.hidden));
+  $("chat-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const message = chatInput.value.trim();
+    if (!message || chatBusy || !connected || !room?.joined || room.mode !== "pvp") return;
+    chatBusy = true;
+    chatInput.readOnly = true;
+    try {
+      const result = await retryPost(api + "/chat", { message, id: crypto.randomUUID() });
+      if (!result.ok) throw new Error();
+      chatInput.value = "";
+      receive(result.data);
+    } catch {
+      roomError = "onlineRetry";
+      renderRoom();
+    } finally {
+      chatBusy = chatInput.readOnly = false;
+    }
+  });
+  $("map-chat").addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.isComposing || chatPanel.hidden) return;
+    event.stopPropagation();
+    toggleChat(false);
+    chatToggle.focus();
+  });
+
+  const roomId = /^\/partida\/([a-f0-9]{24})$/.exec(location.pathname.slice(MidwayBasePath.length))?.[1];
+  const api = MidwayBasePath + "/api/partida/" + roomId;
+  let room, replayData, replayLoading = false, busy = false, connected = false;
+  let lobbyMessage = roomId ? "onlineConnecting" : null, roomError = null, copied = false;
+  let allowed = { signedIn: false, modes: [], pilotLogin: false };
+  let accessMessage = "";
+
+  async function request(url, data) {
+    const options = { signal: AbortSignal.timeout(5000), cache: "no-store" };
+    if (data) Object.assign(options, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Midway": "1" },
+      body: JSON.stringify(data)
+    });
+    const result = await fetch(url, options);
+    return { ok: result.ok, status: result.status, data: await result.json() };
+  }
+
+  async function retryPost(url, data) {
+    try { return await request(url, data); }
+    catch { return request(url, data); }
+  }
+
+  function renderLobby() {
+    $("lobby-status").textContent = accessMessage || (lobbyMessage ? tr(lobbyMessage) : "");
+    $("pilot-login").hidden = !allowed.pilotLogin || allowed.signedIn;
+    $("new-room").hidden = Boolean(roomId) || !allowed.modes.length;
+    $("mode-hint").hidden = $("new-room").hidden || $("game-mode").value !== "demo";
+    $("home-link").hidden = !roomId || lobbyMessage === "onlineConnecting";
+  }
+
+  function renderRoom() {
+    const side = game.human, rival = M.other(side);
+    const solo = room.mode !== "pvp";
+    const setup = game.phase === "setup";
+    const ready = setup && room.ready[side];
+    $("player-side").textContent = tr(side);
+    $("room-edition").textContent = tr("edition") + " · " + tr(room.mode === "demo" ? "modeDemo" : solo ? "modeAi" : "modePvp");
+    $("room-speed").hidden = solo;
+    $("room-speed").textContent = room.speed + "×";
+    $("live-speed").hidden = !solo;
+    labelSpeeds($("live-speed"), room.mode);
+    $("live-speed").value = String(room.speed);
+    $("live-speed").disabled = busy || !connected || game.phase === "end";
+    $("map-chat").hidden = solo;
+    $("start").disabled = busy || !connected;
+    $("start").textContent = tr(solo ? "start" : ready ? "onlineUnready" : "onlineReady");
+    $("actions").inert = busy || !connected || ready;
+    $("pause").disabled = game.phase !== "play" || busy || !connected || !room.rivalConnected;
+    $("pause").textContent = tr(solo ? (paused ? "resume" : "pause") : room.pauseVote === side ? "onlineWithdraw" : room.pauseVote
+      ? (paused ? "onlineAcceptResume" : "onlineAcceptPause") : (paused ? "onlineRequestResume" : "onlineRequestPause"));
+    $("invite-url").hidden = $("copy-invite").hidden = !room.invite;
+    const link = room.invite ? location.origin + location.pathname + "#invite=" + room.invite : "";
+    if ($("invite-url").value !== link) $("invite-url").value = link;
+    const info = !connected ? "onlineReconnecting" : roomError || (replayLoading ? "onlineReplayLoading" :
+      copied && room.invite ? "onlineCopied" : setup && !room.joined ? "onlineWait" :
+      ready ? "onlineReadyWait" : setup && room.ready[rival] ? "onlineRivalReady" :
+      game.phase !== "play" ? null : room.pauseVote === side ? "onlinePausePending" :
+      !room.rivalConnected ? "onlineRivalOffline" : !solo && room.pauseReason === "disconnect" ? "onlineRestored" :
+      paused ? "onlinePaused" : null);
+    const status = $("room-status");
+    const label = info ? tr(info) : "";
+    if (status.textContent !== label) status.textContent = label;
+    $("chat-form").querySelector("button[type=submit]").disabled = solo || !connected || !room.joined;
+  }
+
+  function receive(snapshot) {
+    if (!snapshot?.game || (room && snapshot.epoch === room.epoch && snapshot.version < room.version)) return;
+    const firstView = !game;
+    const phaseChanged = game && game.phase !== snapshot.game.phase;
+    const changed = !room || snapshot.epoch !== room.epoch || snapshot.version !== room.version;
+    room = snapshot;
+    paused = room.paused;
+    if (firstView) {
+      $("online-lobby").hidden = true;
+      $("game-header").hidden = $("game-area").hidden = false;
+      init(room.game);
+    } else if (changed) game = room.game;
+    if (phaseChanged) {
+      deploymentDrag = null;
+      mapNotes.clearPlacement();
+      mode = null; draft = []; marked = null; notice = null;
+    }
+    const messages = room.chat ?? [];
+    for (const entry of messages) {
+      if (entry.seq <= lastChatSeq) continue;
+      addChatMessage(entry);
+      lastChatSeq = entry.seq;
+    }
+    if (firstView) { chatUnread = 0; renderChatPreview(); }
+  }
+
+  async function remote(cmd) {
+    if (busy || !connected || !room) return null;
+    busy = true;
+    roomError = null;
+    renderRoom();
+    try {
+      const result = await retryPost(api + "/orden", {
+        cmd, epoch: room.epoch, revision: room.revision, id: crypto.randomUUID()
+      });
+      receive(result.data);
+      if (result.ok) return result.data;
+      if (result.status === 409) roomError = "onlineStateChanged";
+    } catch { roomError = "onlineRetry"; }
+    finally {
+      busy = false;
+      renderPanels();
+    }
+    return null;
+  }
+
+  async function poll() {
+    try {
+      const response = await request(api + "/estado");
+      connected = response.ok;
+      if (connected) receive(response.data);
+    } catch { connected = false; }
+    setTimeout(poll, connected ? 500 : 1600);
+  }
+
+  async function connect() {
+    renderLobby();
+    const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
+    try {
+      const eligibility = await request(MidwayBasePath + "/api/access");
+      if (!eligibility.ok) throw new Error("Access check failed");
+      allowed = eligibility.data;
+      const mode = $("game-mode");
+      for (const option of mode.options) option.disabled = !allowed.modes.includes(option.value);
+      if (!allowed.modes.includes(mode.value)) mode.value = allowed.modes[0] ?? "";
+      if (mode.value) labelSpeeds($("speed"), mode.value);
+      if (!allowed.signedIn) accessMessage = "Sign in to play Midway.";
+      if (!roomId || !allowed.signedIn) return renderLobby();
+      let result = await request(api + "/estado");
+      if (result.status === 401) {
+        for (const previous of MidwayPreviousBasePaths) {
+          const migration = await request(previous + "/api/partida/" + roomId + "/migrar", {}).catch(() => null);
+          if (!migration?.ok) continue;
+          result = await request(api + "/estado");
+          if (result.status !== 401) break;
+        }
+        if (result.status === 401 && invite) result = await request(api + "/entrar", { invite });
+      }
+      if (result.data?.error === "access") accessMessage = "Your account cannot access this game.";
+      if (result.ok) {
+        if (invite) window.history.replaceState(null, "", location.pathname);
+        connected = true;
+        receive(result.data);
+        setTimeout(poll, 500);
+        return;
+      }
+      lobbyMessage = result.status === 401 ? "onlineNoSeat" :
+        invite && result.status === 403 ? "onlineLinkInvalid" : "onlineUnavailable";
+    } catch { lobbyMessage = "onlineUnavailable"; }
+    renderLobby();
+  }
+
+  $("pilot-login").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const input = $("pilot-reference");
+    const button = form.querySelector("button");
+    button.disabled = true;
+    try {
+      const result = await request(MidwayBasePath + "/api/access/session", { reference: input.value.trim() });
+      if (!result.ok) throw new Error("Invalid pilot reference");
+      input.value = "";
+      accessMessage = "";
+      await connect();
+    } catch {
+      accessMessage = "The test access reference is invalid or expired.";
+      renderLobby();
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  if (location.pathname === MidwayBasePath + "/demo") $("game-mode").value = "demo";
+  $("game-mode").addEventListener("change", () => {
+    labelSpeeds($("speed"), $("game-mode").value);
+    renderLobby();
+  });
+
+  $("new-room").addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector("button");
+    button.disabled = true;
+    try {
+      const result = await request(MidwayBasePath + "/api/partidas", { mode: $("game-mode").value, side: $("side").value, speed: Number($("speed").value) });
+      if (!result.ok) throw new Error();
+      location.assign(MidwayBasePath + "/partida/" + result.data.id);
+    } catch {
+      button.disabled = false;
+      lobbyMessage = "onlineUnavailable";
+      renderLobby();
+    }
+  });
+
+  $("copy-invite").addEventListener("click", async () => {
+    const input = $("invite-url");
+    input.select();
+    try {
+      await navigator.clipboard.writeText(input.value);
+      copied = true;
+      renderRoom();
+    } catch { /* The selected link can be copied manually. */ }
+  });
+
+  function labelSpeeds(select, mode) {
+    const limit = mode === "demo" ? M.DEMO_LIMIT : M.LIMIT;
+    for (const option of select.options) {
+      const minutes = Math.round(limit / (M.SCALE * Number(option.value)));
+      const speed = Number(option.value) === .5 ? "½" : option.value;
+      const duration = minutes % 60 ? tr("minutes", minutes) : tr("hours", minutes / 60);
+      const label = speed + "× · " + duration;
+      if (option.textContent !== label) option.textContent = label;
+    }
+  }
+
+  function localizePage() {
+    const language = getLanguage();
+    document.documentElement.lang = language;
+    $("language").value = language;
+    labelSpeeds($("speed"), $("game-mode").value);
+    labelSpeeds($("live-speed"), room?.mode);
+    for (const option of $("replay-speed").options) option.textContent = tr("minutes", option.value);
+    for (const node of document.querySelectorAll("[data-text]")) node.textContent = tr(node.dataset.text);
+    for (const node of document.querySelectorAll("[data-i18n-label]")) node.setAttribute("aria-label", tr(node.dataset.i18nLabel));
+    for (const node of document.querySelectorAll("[data-i18n-title]")) node.title = tr(node.dataset.i18nTitle);
+    chatInput.placeholder = tr("chatInput");
+    chatList.innerHTML = chatMessages.map(chatMarkup).join("");
+    chatList.scrollTop = chatList.scrollHeight;
+    renderChatPreview();
+    renderAircraftGuide();
+    mapNotes.localize();
+    $("unit-legend").innerHTML = Object.values(aircraftBySide).flat()
+      .map(type => aircraftReferenceMarkup(type)).join("");
+  }
+
+  $("language").addEventListener("change", () => {
+    setLanguage($("language").value);
+    localizePage();
+    if (game) { renderPanels(); renderMap(); }
+    else renderLobby();
+  });
+  localizePage();
+  connect();
+  requestAnimationFrame(frame);
+})();

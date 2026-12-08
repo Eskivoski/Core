@@ -1,3 +1,3 @@
 # Shared in-game interface
 
-This directory is reserved for shared map controls, unit panels, orders and reports. The interface displays state and sends player commands to the engine. Scenario-specific map layers and controls can be configured per scenario.
+The [web interface](web/) contains the active map controls, unit panels, orders and reports. It displays the authorized game view and sends commands to the Core server. Start the server using the [pilot instructions](../server/README.md).
