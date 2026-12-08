@@ -6,9 +6,9 @@ The shared game engine and common in-game interface live together in this reposi
 
 | Repository | Responsibility |
 | --- | --- |
-| **eskivoski-games-core** | Shared game engine and common in-game interface. |
-| [eskivoski-website](https://github.com/Eskivoski/eskivoski-website) | Website, its server and deployment work. |
-| [eskivoski-games-library](https://github.com/Eskivoski/eskivoski-games-library) | Reusable content pack: units, terrain, capabilities, rules, themes and artwork. |
+| **Core** | Shared game engine and common in-game interface. |
+| [Website](https://github.com/Eskivoski/Website) | Website, its server and deployment work. |
+| [Library](https://github.com/Eskivoski/Library) | Reusable content pack: units, terrain, capabilities, rules, themes and artwork. |
 | [scenarios](https://github.com/Eskivoski/scenarios) | All scenario-specific content, organized by scenario directory. |
 
 ## Core repository layout
@@ -24,4 +24,4 @@ Scenario-specific maps, deployment, sides, objectives, reinforcements and events
 
 ## Current implementation status
 
-The `engine/` and `interface/` directories currently contain documentation and a prototype; they are not yet integrated production modules. Midway's demo, single-player and multiplayer builds are now consolidated under [midway-1942](https://github.com/Eskivoski/scenarios/tree/main/midway-1942) as separate builds. They have not yet been refactored to consume the shared engine, interface and library modules. The archived source and scenario scaffold repositories remain as rollback copies.
+The [Midway 1942 download](https://github.com/Eskivoski/scenarios/tree/main/midway-1942) includes a server edition built from the aeronaval engine and the Library unit definitions. The interface prototype is available in [interface/prototypes](interface/prototypes/).
