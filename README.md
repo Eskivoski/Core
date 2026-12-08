@@ -23,8 +23,8 @@ The [Midway authorization pilot](server/) loads its scenario and units from Libr
 
 ## Boundaries
 
-Scenario-specific maps, deployment, sides, objectives, reinforcements and events belong in the [scenarios repository](https://github.com/Eskivoski/scenarios). Reusable units, terrain, capabilities, rules and themes belong in the content pack.
+Midway's map, deployment, objectives and balance live in [Library's scenario directory](https://github.com/Eskivoski/Library/tree/main/scenarios/midway-1942). Library also owns reusable unit definitions and artwork. Core owns shared rules and their execution. The Scenarios repository retains the published downloadable editions.
 
 ## Current implementation status
 
-The [Midway 1942 download](https://github.com/Eskivoski/scenarios/tree/main/midway-1942) includes a server edition built from the aeronaval engine and the Library unit definitions. The interface prototype is available in [interface/prototypes](interface/prototypes/).
+The active web interface lives in [interface/web](interface/web/). Run it with the [local server](server/). The separate [Midway 1942 download](https://github.com/Eskivoski/scenarios/tree/main/midway-1942) provides the published offline and server editions.
