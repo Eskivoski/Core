@@ -84,6 +84,7 @@ const assets = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/demo", ["index.html", "text/html; charset=utf-8"]],
   ["/login", ["index.html", "text/html; charset=utf-8"]],
+  ["/favicon.ico", ["favicon.ico", "image/x-icon"]],
   ...["text", "interface", "engine", "game"]
     .map(name => ["/" + name + ".js", [name + ".js", "text/javascript; charset=utf-8"]])
 ]);
@@ -92,7 +93,7 @@ const websitePreview = process.env.MIDWAY_WEBSITE_PREVIEW_DIR
 const websiteTypes = new Map([
   [".html", "text/html; charset=utf-8"], [".css", "text/css; charset=utf-8"],
   [".js", "text/javascript; charset=utf-8"], [".png", "image/png"], [".webp", "image/webp"],
-  [".svg", "image/svg+xml"], [".woff2", "font/woff2"]
+  [".svg", "image/svg+xml"], [".ico", "image/x-icon"], [".woff2", "font/woff2"]
 ]);
 
 const isRecord = value => Boolean(value && Object.getPrototypeOf(value) === Object.prototype);
