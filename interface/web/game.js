@@ -2247,6 +2247,11 @@
     $("pause").textContent = tr(solo ? (paused ? "resume" : "pause") : room.pauseVote === side ? "onlineWithdraw" : room.pauseVote
       ? (paused ? "onlineAcceptResume" : "onlineAcceptPause") : (paused ? "onlineRequestResume" : "onlineRequestPause"));
     $("invite-url").hidden = $("copy-invite").hidden = !room.invite;
+    const quota = room.invitationQuota;
+    const quotaLabel = $("invitation-quota");
+    quotaLabel.hidden = !quota;
+    const quotaText = quota ? tr("onlineInvitationQuota", quota.used, quota.limit) : "";
+    if (quotaLabel.textContent !== quotaText) quotaLabel.textContent = quotaText;
     const link = room.invite ? location.origin + location.pathname + "#invite=" + room.invite : "";
     if ($("invite-url").value !== link) $("invite-url").value = link;
     const info = !connected ? "onlineReconnecting" : roomError || (replayLoading ? "onlineReplayLoading" :
@@ -2352,6 +2357,8 @@
         return;
       }
       lobbyMessage = result.status === 401 ? "onlineNoSeat" :
+        result.data?.error === "invitation_limit" ? "onlineInvitationLimit" :
+        result.data?.error === "invitation_scenario" ? "onlineInvitationScenario" :
         invite && result.status === 403 ? "onlineLinkInvalid" : "onlineUnavailable";
     } catch { lobbyMessage = "onlineUnavailable"; }
     renderLobby();

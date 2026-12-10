@@ -198,7 +198,7 @@ test("Supabase account recovers its saved seat and cannot list or open another a
     assert.equal((await request(publicServer, `/api/partida/${id}/estado`, { cookies: [entitled] })).status, 401);
   });
 
-  await t.test("P1 validates paid accounts, requires both multiplayer seats to have access, and skips PayPal for developers", async t => {
+  await t.test("P1 validates paid hosts, admits verified sponsored guests, and skips PayPal for developers", async t => {
     const port = provider.address().port;
     const credentials = path.join(root, "merchant-token");
     const configuration = path.join(root, "payments.json");
@@ -289,18 +289,53 @@ globalThis.fetch = async (target, options) => {
     const room = "/api/partida/" + id;
     const snapshot = await (await request(paymentsServer, room + "/estado", { cookies: [paidSession] })).json();
     assert.ok(snapshot.invite);
+    assert.equal(snapshot.invitationQuota.limit, 3);
+    assert.equal(snapshot.invitationQuota.used, 0);
     const join = session => request(paymentsServer, room + "/entrar", {
       data: { invite: snapshot.invite }, cookies: [session]
     });
-    assert.equal((await join(free)).status, 403);
-    assert.equal((await join(developer)).status, 200);
-    assert.equal((await request(paymentsServer, room + "/estado", { cookies: [free] })).status, 401);
+    assert.equal((await join()).status, 403);
+    const [guestJoin, guestRetry] = await Promise.all([join(free), join(free)]);
+    assert.equal(guestJoin.status, 200);
+    assert.equal(guestRetry.status, 200);
+    const guestState = await guestJoin.json();
+    assert.equal(guestState.joined, true);
+    assert.equal(guestState.invitationQuota, undefined);
+    assert.equal((await join(developer)).status, 403);
+    const hostState = await (await request(paymentsServer, room + "/estado", { cookies: [paidSession] })).json();
+    assert.equal(hostState.invitationQuota.used, 1);
+    assert.equal((await action(paymentsServer, room, [paidSession], hostState, { kind: "ready" })).status, 200);
+    const started = await action(paymentsServer, room, [free], guestState, { kind: "ready" });
+    assert.equal(started.status, 200);
+    assert.equal((await started.json()).game.phase, "play");
+    const guestGames = await (await request(paymentsServer, "/api/partidas", { cookies: [free] })).json();
+    assert.ok(guestGames.games.some(game => game.id === id));
+    assert.deepEqual((await eligibility(free)).modes, ["demo"]);
+
+    const second = await createRoom(paymentsServer, "pvp", paidSession);
+    assert.equal(second.status, 201);
+    const secondRoom = "/api/partida/" + (await second.json()).id;
+    const secondState = await (await request(paymentsServer, secondRoom + "/estado", { cookies: [paidSession] })).json();
+    const joinSecond = (instance, session) => request(instance, secondRoom + "/entrar", {
+      data: { invite: secondState.invite }, cookies: [session]
+    });
+    const denied = await joinSecond(paymentsServer, free);
+    assert.equal(denied.status, 409);
+    assert.deepEqual(await denied.json(), { error: "invitation_scenario" });
+    assert.equal((await joinSecond(paymentsServer, developer)).status, 200);
+    const afterOwnAccess = await (await request(paymentsServer, secondRoom + "/estado", { cookies: [paidSession] })).json();
+    assert.equal(afterOwnAccess.invitationQuota.used, 1);
     assert.equal((await request(paymentsServer, "/api/access/email/logout", { cookies: [developer], data: {} })).status, 200);
     assert.deepEqual((await eligibility(developer)).modes, ["demo"]);
-    assert.equal((await request(paymentsServer, room + "/estado", { cookies: [developer] })).status, 403);
+    assert.equal((await request(paymentsServer, secondRoom + "/estado", { cookies: [developer] })).status, 403);
     assert.equal(fs.readFileSync(requests, "utf8").trim().split(/\r?\n/).length, 4);
 
     await paymentsServer.stop();
+    const restarted = await makePaymentsServer();
+    assert.equal((await request(restarted, room + "/estado", { cookies: [free] })).status, 200);
+    const restored = await (await request(restarted, room + "/estado", { cookies: [paidSession] })).json();
+    assert.equal(restored.invitationQuota.used, 1);
+    await restarted.stop();
     const changed = JSON.parse(fs.readFileSync(configuration, "utf8"));
     changed.plans.monthly.id = "P-DIFFERENT";
     changed.developers = {};
@@ -309,6 +344,7 @@ globalThis.fetch = async (target, options) => {
     assert.deepEqual((await eligibility(paidSession, changedServer)).modes, ["demo"]);
     assert.deepEqual((await eligibility(developer, changedServer)).modes, ["demo"]);
     assert.equal((await request(changedServer, room + "/estado", { cookies: [paidSession] })).status, 403);
+    assert.equal((await request(changedServer, room + "/estado", { cookies: [free] })).status, 403);
   });
 });
 

@@ -46,13 +46,23 @@ function createPolicy(storePath, verifiedAccount = () => null, publicDemo = fals
     return publicDemo || payments ? null : subject(data, requestReference(req));
   }
 
-  function entitled(data, scenarioId, room, players) {
-    return room.mode === "demo" || hasSubscription(data, players?.[room.hostSide], scenarioId);
+  function entitled(data, req, id, scenarioId, room, players) {
+    const host = players?.[room.hostSide];
+    if (room.mode === "demo") return true;
+    const key = sessionKey(req);
+    if (!hasSubscription(data, host, scenarioId, id === host ? key : undefined)) return false;
+    // An accepted sponsored seat keeps its grant for this game, even after the monthly counter resets.
+    const guest = players?.[Object.keys(room.seats).find(side => side !== room.hostSide)];
+    return !payments || id !== guest || room.guestSponsored === true || hasSubscription(data, id, scenarioId, key);
   }
 
   current();
   return {
     accept: reference => !payments && Boolean(subject(current(), reference)),
+    hasOwnSubscription(req, scenarioId) {
+      const data = current();
+      return hasSubscription(data, identify(data, req), scenarioId, sessionKey(req));
+    },
     options(req, scenarioId, modes) {
       const data = current();
       const id = identify(data, req);
@@ -70,8 +80,7 @@ function createPolicy(storePath, verifiedAccount = () => null, publicDemo = fals
       if (!id) return null;
       const players = room.players ?? data.legacyRooms?.[room.id];
       const host = players?.[room.hostSide];
-      if (!entitled(data, scenarioId, room, players) ||
-          (payments && room.mode !== "demo" && !hasSubscription(data, id, scenarioId, sessionKey(req)))) return null;
+      if (!entitled(data, req, id, scenarioId, room, players)) return null;
       if (side) return players?.[side] === id ? id : null;
       return room.mode === "pvp" && room.players && id !== host ? id : null;
     },
@@ -83,8 +92,7 @@ function createPolicy(storePath, verifiedAccount = () => null, publicDemo = fals
       const games = [];
       for (const room of rooms) {
         const side = Object.keys(room.seats).find(side => room.players?.[side] === id);
-        if (side && entitled(data, scenarioId, room, room.players) &&
-            (!payments || room.mode === "demo" || hasSubscription(data, id, scenarioId, sessionKey(req)))) {
+        if (side && entitled(data, req, id, scenarioId, room, room.players)) {
           games.push({ id: room.id, mode: room.mode, side, phase: room.state.phase, updatedAt: room.activeAt });
         }
       }

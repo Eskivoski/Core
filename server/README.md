@@ -90,7 +90,26 @@ A developer entry requires an exact match between the configured account key and
 the provider-confirmed email for the current sign-in session. It grants the same
 game modes and skips PayPal calls. Sign in again after a restart to restore the
 grant. Remove the entry and restart to revoke access. P1 requires current access
-for both multiplayer seats.
+for the host. A guest needs a verified player profile and a valid invitation.
+Email verification creates the profile. Existing verified accounts keep their
+account IDs. The host can sponsor a guest for that game while the host's access
+remains active. An invitation used with the guest's own premium access does not
+use the host's quota.
+
+Set `MIDWAY_INVITATIONS_LIMIT` to change the default of three sponsored games per
+host per month. Each sponsored game in the period must use a different scenario.
+The period starts at the monthly UTC anniversary of the subscription's start
+time in PayPal. For developer-only access it starts at the monthly anniversary
+of the profile's creation. The first accepted invitation uses one slot. Reopening
+the game or retrying the same invitation does not use another slot.
+
+Core stores profile IDs, scenario IDs, room IDs and accepted invitation times in
+SQLite. It does not store emails or PayPal credentials there. By default the DB
+is `profiles-and-invitations.sqlite` in `DATA_DIR`. For multiple scenario services,
+set `MIDWAY_INVITATIONS_DB` to the same absolute path on a local disk for every
+service, with a private parent directory writable by those services. Include that
+database in backups. This P1 store requires Node.js 22.13 or later. Existing rooms
+keep their seats, and the quota counts invitations accepted with the new store.
 
 ## Legacy saves
 

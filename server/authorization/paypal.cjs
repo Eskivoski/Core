@@ -1,6 +1,7 @@
 "use strict";
 
 const fs = require("node:fs");
+const { anniversary } = require("./invitations.cjs");
 const accountId = /^supabase:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const paypalId = /^[A-Z0-9-]{8,50}$/;
 const emailAddress = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -24,14 +25,7 @@ function cycleEnd(paidAt, plan) {
     return paidAt + plan.intervalCount * dayMs * (plan.intervalUnit === "WEEK" ? 7 : 1);
   }
 
-  const end = new Date(paidAt);
-  const day = end.getUTCDate();
-  end.setUTCDate(1);
-  end.setUTCMonth(end.getUTCMonth() + countInMonths(plan));
-  const lastDay = new Date(end);
-  lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0);
-  end.setUTCDate(Math.min(day, lastDay.getUTCDate()));
-  return end.getTime();
+  return anniversary(paidAt, countInMonths(plan));
 }
 
 function matchesAmount(amount, plan) {
@@ -96,7 +90,7 @@ function createPayments(configPath, fetchPayPal = fetch) {
     return merchant.pendingToken;
   }
 
-  async function paidThrough(account, subscription) {
+  async function subscriptionEntitlement(account, subscription) {
     const plan = plans.get(subscription.plan);
     const merchant = merchants.get(plan.merchant);
     const headers = { Authorization: "Bearer " + await accessToken(merchant) };
@@ -112,12 +106,12 @@ function createPayments(configPath, fetchPayPal = fetch) {
     if (remote?.id !== subscription.id || remote.custom_id !== account || remote.plan_id !== plan.id ||
         !eligibleStatuses.has(remote.status) || !Number.isFinite(starts) || starts > now ||
         remote.plan_overridden === true || (remote.quantity != null && Number(remote.quantity) !== 1) ||
-        remotePlan?.id !== plan.id || cycles?.length !== 1) return 0;
+        remotePlan?.id !== plan.id || cycles?.length !== 1) return null;
     const [cycle] = cycles;
     if (cycle.tenure_type !== "REGULAR" || cycle.frequency?.interval_unit !== plan.intervalUnit ||
         cycle.frequency?.interval_count !== plan.intervalCount || !matchesAmount(cycle.pricing_scheme?.fixed_price, plan) ||
         Number(remotePlan.payment_preferences?.setup_fee?.value ?? 0) !== 0 ||
-        remotePlan.payment_preferences?.auto_bill_outstanding !== false) return 0;
+        remotePlan.payment_preferences?.auto_bill_outstanding !== false) return null;
 
     // A settled payment older than a full cycle cannot confer current access.
     const longestDays = plan.intervalUnit === "DAY" ? plan.intervalCount :
@@ -128,7 +122,7 @@ function createPayments(configPath, fetchPayPal = fetch) {
       end_time: new Date(now + 1000).toISOString()
     });
     const history = await json(merchant, endpoint + "/transactions?" + range, headers, signal);
-    if (!Array.isArray(history?.transactions) || history.total_pages > 1) return 0;
+    if (!Array.isArray(history?.transactions) || history.total_pages > 1) return null;
     let latestTime = -Infinity;
     let latestPayment;
     for (const payment of history.transactions) {
@@ -140,8 +134,8 @@ function createPayments(configPath, fetchPayPal = fetch) {
       }
     }
     if (latestPayment?.status !== "COMPLETED" || !paypalId.test(latestPayment.id ?? "") ||
-        !matchesAmount(latestPayment.amount_with_breakdown?.gross_amount, plan)) return 0;
-    return cycleEnd(latestTime, plan);
+        !matchesAmount(latestPayment.amount_with_breakdown?.gross_amount, plan)) return null;
+    return { paidThrough: cycleEnd(latestTime, plan), starts };
   }
 
   function developer(id, key) {
@@ -154,6 +148,12 @@ function createPayments(configPath, fetchPayPal = fetch) {
     if (sessions.size === 0) verifiedDevelopers.delete(id);
     // Only host entitlement checks can omit a request session key.
     return key === undefined ? sessions.size > 0 : sessions.has(key);
+  }
+
+  function paidAccess(id) {
+    const check = checks.get(id);
+    const now = Date.now();
+    return check?.entitlement?.paidThrough > now && check.expiresAt > now ? check.entitlement : null;
   }
 
   return {
@@ -179,17 +179,17 @@ function createPayments(configPath, fetchPayPal = fetch) {
       if (previous?.expiresAt > Date.now()) return;
       const check = { expiresAt: 0 };
       checks.set(id, check);
-      check.pending = paidThrough(id, subscription).catch(() => 0).then(until => {
-        check.paidThrough = until;
-        check.expiresAt = Date.now() + (until > Date.now() ? recheckMs : 5_000);
+      check.pending = subscriptionEntitlement(id, subscription).catch(() => null).then(entitlement => {
+        check.entitlement = entitlement;
+        check.expiresAt = Date.now() + (entitlement?.paidThrough > Date.now() ? recheckMs : 5_000);
       }).finally(() => { delete check.pending; });
       return check.pending;
     },
     allows(id, key) {
-      if (developer(id, key)) return true;
-      const check = checks.get(id);
-      const now = Date.now();
-      return check?.paidThrough > now && check.expiresAt > now;
+      return developer(id, key) || Boolean(paidAccess(id));
+    },
+    invitationStart(id, profileCreatedAt) {
+      return developer(id) ? profileCreatedAt : paidAccess(id)?.starts;
     }
   };
 }

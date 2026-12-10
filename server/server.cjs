@@ -10,6 +10,7 @@ const { loadScenario } = require("./scenario-content.cjs");
 const { cookieName, createPolicy } = require("./authorization/policy.cjs");
 const { createEmailLimiter, createSupabaseAuth } = require("./authorization/supabase.cjs");
 const { createPayments } = require("./authorization/paypal.cjs");
+const { openInvitations } = require("./authorization/invitations.cjs");
 const { createSimulation } = require("./adapters/midway-1942/simulation.cjs");
 
 const scenario = loadScenario(process.env.LIBRARY_DIR || path.join(__dirname, "../../Library"),
@@ -46,6 +47,10 @@ const supabase = Object.values(supabaseSettings).some(Boolean)
     emailDomain: process.env.MIDWAY_AUTH_EMAIL_DOMAIN }) : null;
 const paymentsFile = process.env.MIDWAY_PAYMENTS_FILE;
 const payments = paymentsFile ? createPayments(paymentsFile) : null;
+const invitationsLimit = process.env.MIDWAY_INVITATIONS_LIMIT ?? "3";
+if (payments && (!/^\d+$/.test(invitationsLimit) || !Number.isSafeInteger(Number(invitationsLimit)))) {
+  throw new Error("MIDWAY_INVITATIONS_LIMIT must be a non-negative integer");
+}
 const access = createPolicy(process.env.MIDWAY_ACCESS_FILE, supabase?.account, publicDemo, payments, supabase?.sessionKey);
 const refreshPlayerPayment = req => payments.refresh(supabase.account(req), supabase.sessionKey(req));
 const allowEmail = publicDemo || payments ? createEmailLimiter() : null;
@@ -130,6 +135,8 @@ function hasSavedGameState(state) {
 }
 
 fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+const invitations = payments ? openInvitations(path.resolve(process.env.MIDWAY_INVITATIONS_DB ||
+  path.join(dataDir, "profiles-and-invitations.sqlite")), Number(invitationsLimit)) : null;
 for (const name of fs.readdirSync(dataDir).filter(name => /^[a-f0-9]{24}\.bin$/.test(name))) {
   const file = path.join(dataDir, name);
   try {
@@ -275,6 +282,10 @@ function create(side, speed, mode, accountId) {
 }
 
 function snapshot(room, side) {
+  const isHost = side === room.hostSide;
+  const hostAccount = room.players?.[room.hostSide];
+  const starts = invitations && isHost && room.mode === "pvp"
+    ? payments.invitationStart(hostAccount, invitations.createdAt(hostAccount)) : null;
   return {
     game: visibleState(room, side), mode: room.mode, scenario: scenarioRevision,
     epoch, version: room.version,
@@ -282,7 +293,8 @@ function snapshot(room, side) {
     joined: room.mode !== "pvp" || Boolean(room.seats[M.other(side)]), rivalConnected: isPresent(room, M.other(side)),
     paused: room.paused, pauseReason: room.pauseReason, pauseVote: room.pauseVote,
     chat: room.chat ?? [],
-    speed: room.speed, invite: side === room.hostSide ? room.invitation : null
+    speed: room.speed, invite: isHost ? room.invitation : null,
+    ...(Number.isFinite(starts) ? { invitationQuota: invitations.quota(hostAccount, scenarioId, starts) } : {})
   };
 }
 
@@ -475,6 +487,7 @@ async function dispatch(req, res) {
     }
     if (operation === "verify") {
       const session = await supabase.verify(email, token, Boolean(payments));
+      invitations?.register(session.account);
       if (payments) payments.recordVerifiedEmail(session.account, session.verifiedEmail, session.expiresAt, session.key);
       return json(res, 200, {}, { "Set-Cookie": session.cookie });
     }
@@ -528,6 +541,7 @@ async function dispatch(req, res) {
     if (payments && mode !== "demo") await refreshPlayerPayment(req);
     const accountId = access.create(req, scenarioId, mode);
     if (!accountId) return json(res, 403, { error: "access" });
+    invitations?.register(accountId);
     const ip = clientIp(req);
     const now = Date.now();
     const throttle = creation.get(ip);
@@ -544,14 +558,16 @@ async function dispatch(req, res) {
   if (!room) return json(res, 404, { error: "missing" });
   const endpoint = match[2];
   const signedAccount = supabase?.account(req);
-  const side = signedAccount
+  const seatedSide = () => signedAccount
     ? sides.find(side => room.seats[side] && room.players?.[side] === signedAccount)
     : playerSeat(req, room)?.side;
+  let side = seatedSide();
   if (endpoint === "entrar" && req.method === "POST") {
     const input = await body(req);
     if (payments && room.mode !== "demo" && signedAccount && (side || (room.invitation && input?.invite === room.invitation))) {
       await Promise.all([refreshPlayerPayment(req), payments.refresh(room.players?.[room.hostSide])]);
     }
+    side = seatedSide();
     const accountId = access.room(req, scenarioId, room, side);
     if (!accountId) return json(res, 403, { error: "access" });
     if (side) {
@@ -559,15 +575,28 @@ async function dispatch(req, res) {
       return json(res, 200, snapshot(room, side));
     }
     if (!room.invitation || input?.invite !== room.invitation) return json(res, 403, { error: "invite" });
+    let guestSponsored;
+    if (invitations) {
+      const hostAccount = room.players[room.hostSide];
+      // Older verified Supabase sessions and existing hosted rooms already have authenticated profile IDs.
+      invitations.register(accountId);
+      invitations.register(hostAccount);
+      const sponsored = !access.hasOwnSubscription(req, scenarioId);
+      const start = payments.invitationStart(hostAccount, invitations.createdAt(hostAccount));
+      if (sponsored && !Number.isFinite(start)) return json(res, 403, { error: "access" });
+      const claim = invitations.accept({ room: room.id, host: hostAccount, guest: accountId, scenario: scenarioId, start, sponsored });
+      if (claim.error) return json(res, claim.error === "invite" ? 403 : 409, { error: claim.error });
+      guestSponsored = claim.sponsored;
+    }
     const guest = M.other(room.hostSide);
     const key = token();
-    room.seats[guest] = seat(key);
-    room.players[guest] = accountId;
-    room.seen[guest] = Date.now();
-    room.invitation = null;
-    room.version++;
-    room.activeAt = Date.now();
-    persist(room);
+    const now = Date.now();
+    const joined = { ...room, seats: { ...room.seats, [guest]: seat(key) },
+      players: { ...room.players, [guest]: accountId }, seen: { ...room.seen, [guest]: now },
+      invitation: null, version: room.version + 1, activeAt: now,
+      ...(invitations ? { guestSponsored } : {}) };
+    persist(joined);
+    Object.assign(room, joined);
     return json(res, 200, snapshot(room, guest), { "Set-Cookie": cookie(room, key) });
   }
   if (!side) return json(res, 401, { error: "seat" });
