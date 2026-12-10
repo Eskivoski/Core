@@ -23,7 +23,7 @@ to include the binary-save migration and simulation parity checks.
 
 ## Public demo deployment
 
-Run a separate service bound to loopback with `PUBLIC_ORIGIN=https://salton.infotec.cc`, `PUBLIC_BASE_PATH=/play/midway`, `MIDWAY_PUBLIC_DEMO_ONLY=1` and `MIDWAY_PILOT_LOGIN=0`. Use a separate `DATA_DIR` and set `MIDWAY_ACCESS_FILE` to an authorization store with schema version 1 and empty `accounts` and `references`.
+Run a separate service bound to loopback with `PUBLIC_ORIGIN=https://eskivoski.infotec.cc`, `PUBLIC_BASE_PATH=/play/midway`, `MIDWAY_PUBLIC_DEMO_ONLY=1` and `MIDWAY_PILOT_LOGIN=0`. Use a separate `DATA_DIR` and set `MIDWAY_ACCESS_FILE` to an authorization store with schema version 1 and empty `accounts` and `references`.
 
 Set `MIDWAY_SUPABASE_AUTH_URL` to the separate Supabase project’s `/auth/v1` URL or to a private standalone Auth endpoint. Set `MIDWAY_SUPABASE_PUBLISHABLE_KEY` to the project’s publishable key. Store a 32-byte random secret encoded as 64 hex characters outside the release and point `MIDWAY_SESSION_SECRET_FILE` at that file. Enable email confirmation and configure the signup and sign-in templates to include the one-time token. Verify delivery through the transactional sender. Leave `MIDWAY_AUTH_EMAIL_DOMAIN` unset for public accounts.
 
