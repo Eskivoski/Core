@@ -454,10 +454,14 @@ async function dispatch(req, res) {
     return res.end(fs.readFileSync(file));
   }
   if (req.method === "GET" && pathname === "/api/access") {
+    const requestedScenario = url.searchParams.get("scenarioId");
+    if (payments && requestedScenario !== null && requestedScenario !== scenarioId) {
+      return json(res, 404, { error: "scenario" });
+    }
     if (payments) await refreshPlayerPayment(req);
     return json(res, 200, { ...access.options(req, scenarioId, modes), pilotLogin,
       supabaseLogin: Boolean(supabase), accountSession: Boolean(supabase?.account(req)), publicDemo,
-      ...(payments ? { publicPayments: true } : {}) });
+      ...(payments ? { publicPayments: true, scenarioId } : {}) });
   }
   if (supabase && req.method === "POST" && pathname.startsWith("/api/access/email/")) {
     const operation = pathname.slice("/api/access/email/".length);

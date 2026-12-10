@@ -263,7 +263,10 @@ globalThis.fetch = async (target, options) => {
       cookies: session ? [session] : []
     })).json();
     assert.deepEqual(await eligibility(), { signedIn: false, modes: [], pilotLogin: false,
-      supabaseLogin: true, accountSession: false, publicDemo: false, publicPayments: true });
+      supabaseLogin: true, accountSession: false, publicDemo: false, publicPayments: true, scenarioId });
+    const found = await request(paymentsServer, "/api/access?scenarioId=" + scenarioId);
+    assert.equal((await found.json()).scenarioId, scenarioId);
+    assert.equal((await request(paymentsServer, "/api/access?scenarioId=other-scenario")).status, 404);
     const oldDeveloper = await login("dev@example.test", server);
     const developer = await login("dev@example.test");
     assert.deepEqual((await eligibility(oldDeveloper)).modes, ["demo"]);
