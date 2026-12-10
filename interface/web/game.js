@@ -2178,6 +2178,7 @@
   let lobbyMessage = roomId ? "onlineConnecting" : null, roomError = null, copied = false;
   let allowed = { signedIn: false, modes: [], pilotLogin: false };
   let accessMessage = "";
+  let awaitingCode = false, myGames = null;
 
   async function request(url, data) {
     const options = { signal: AbortSignal.timeout(5000), cache: "no-store" };
@@ -2197,10 +2198,32 @@
 
   function renderLobby() {
     $("lobby-status").textContent = accessMessage || (lobbyMessage ? tr(lobbyMessage) : "");
-    $("pilot-login").hidden = !allowed.pilotLogin || allowed.signedIn;
+    $("pilot-login").hidden = !allowed.pilotLogin || allowed.supabaseLogin || allowed.signedIn;
+    $("account-login").hidden = !allowed.supabaseLogin || allowed.signedIn;
+    $("account-email").readOnly = awaitingCode;
+    $("account-code-label").hidden = $("account-code").hidden = $("account-reset").hidden = !awaitingCode;
+    $("account-code").disabled = !awaitingCode;
+    $("account-code").required = awaitingCode;
+    $("account-submit").textContent = tr(awaitingCode ? "accountSignIn" : "accountSend");
     $("new-room").hidden = Boolean(roomId) || !allowed.modes.length;
     $("mode-hint").hidden = $("new-room").hidden || $("game-mode").value !== "demo";
     $("home-link").hidden = !roomId || lobbyMessage === "onlineConnecting";
+    $("my-games").hidden = Boolean(roomId) || !allowed.accountSession || !allowed.signedIn;
+    if (!$("my-games").hidden) {
+      $("my-games-status").textContent = !myGames ? tr("accountGamesFailed") :
+        myGames.length ? "" : tr("accountGamesEmpty");
+      $("my-games-list").replaceChildren(...(myGames ?? []).map(game => {
+        const entry = document.createElement("li");
+        const link = document.createElement("a");
+        link.href = MidwayBasePath + "/partida/" + game.id;
+        const mode = game.mode === "demo" ? "modeDemo" : game.mode === "ai" ? "modeAi" : "modePvp";
+        const phase = game.phase === "setup" ? "deployment" : game.phase === "end" ? "accountGameFinished" : "resumeGame";
+        const date = new Date(game.updatedAt).toLocaleString(document.documentElement.lang);
+        link.textContent = [tr(mode), tr(game.side), tr(phase), date].join(" · ");
+        entry.append(link);
+        return entry;
+      }));
+    }
   }
 
   function renderRoom() {
@@ -2304,7 +2327,11 @@
       for (const option of mode.options) option.disabled = !allowed.modes.includes(option.value);
       if (!allowed.modes.includes(mode.value)) mode.value = allowed.modes[0] ?? "";
       if (mode.value) labelSpeeds($("speed"), mode.value);
-      if (!allowed.signedIn) accessMessage = "Sign in to play Midway.";
+      if (!allowed.signedIn && !allowed.supabaseLogin) accessMessage = "Sign in to play Midway.";
+      if (!roomId && allowed.accountSession && allowed.signedIn) {
+        const list = await request(MidwayBasePath + "/api/partidas").catch(() => null);
+        myGames = list?.ok ? list.data.games : null;
+      }
       if (!roomId || !allowed.signedIn) return renderLobby();
       let result = await request(api + "/estado");
       if (result.status === 401) {
@@ -2329,6 +2356,55 @@
     } catch { lobbyMessage = "onlineUnavailable"; }
     renderLobby();
   }
+
+  $("account-login").addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = $("account-submit"), code = $("account-code");
+    const data = { email: $("account-email").value.trim() };
+    const verifying = awaitingCode;
+    if (verifying) data.token = code.value.trim();
+    button.disabled = $("account-reset").disabled = true;
+    try {
+      const result = await request(MidwayBasePath + "/api/access/email/" + (verifying ? "verify" : "send"), data);
+      if (!result.ok) throw new Error();
+      if (verifying) {
+        awaitingCode = false;
+        event.target.reset();
+        accessMessage = "";
+        await connect();
+      } else {
+        awaitingCode = true;
+        accessMessage = tr("accountSent");
+        renderLobby();
+        code.focus();
+      }
+    } catch {
+      accessMessage = tr(verifying ? "accountCodeFailed" : "accountSendFailed");
+      renderLobby();
+    } finally { button.disabled = $("account-reset").disabled = false; }
+  });
+
+  $("account-reset").addEventListener("click", () => {
+    awaitingCode = false;
+    $("account-code").value = "";
+    accessMessage = "";
+    renderLobby();
+    $("account-email").focus();
+  });
+
+  $("account-logout").addEventListener("click", async () => {
+    const button = $("account-logout");
+    button.disabled = true;
+    try {
+      const result = await request(MidwayBasePath + "/api/access/email/logout", {});
+      if (!result.ok) throw new Error();
+      location.assign(MidwayBasePath + "/login");
+    } catch {
+      accessMessage = tr("accountLogoutFailed");
+      renderLobby();
+      button.disabled = false;
+    }
+  });
 
   $("pilot-login").addEventListener("submit", async event => {
     event.preventDefault();

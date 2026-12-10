@@ -8,6 +8,7 @@ const v8 = require("node:v8");
 const { performance } = require("node:perf_hooks");
 const { loadScenario } = require("./scenario-content.cjs");
 const { cookieName, createPolicy } = require("./authorization/policy.cjs");
+const { createEmailLimiter, createSupabaseAuth } = require("./authorization/supabase.cjs");
 const { createSimulation } = require("./adapters/midway-1942/simulation.cjs");
 
 const scenario = loadScenario(process.env.LIBRARY_DIR || path.join(__dirname, "../../Library"),
@@ -17,7 +18,6 @@ if (ruleset !== "aeronaval.midway" || rulesVersion !== 1) throw new Error("Unsup
 const scenarioRevision = { id: scenarioId, version: scenarioVersion, ruleset, rulesVersion };
 const { engine: M, clientScript } = createSimulation(scenario);
 if (!process.env.MIDWAY_ACCESS_FILE) throw new Error("Set MIDWAY_ACCESS_FILE to a private authorization store");
-const access = createPolicy(process.env.MIDWAY_ACCESS_FILE);
 const modulePath = name => path.join(__dirname, "../engine/modules/aeronaval", name);
 const source = fs.readFileSync(modulePath("midway-engine.js"), "utf8").replace(/\r\n/g, "\n");
 const preview = source.replace(/^  \/\/ BEGIN SERVER SIMULATION\n[\s\S]*?^  \/\/ END SERVER SIMULATION\n/gm, "");
@@ -34,6 +34,17 @@ const secure = origin?.startsWith("https://") ?? false;
 const basePathPattern = /^(?:\/[a-zA-Z0-9_-]+)+$/;
 const basePath = process.env.PUBLIC_BASE_PATH || "";
 if (basePath && !basePathPattern.test(basePath)) throw new Error("Invalid PUBLIC_BASE_PATH");
+const publicDemo = process.env.MIDWAY_PUBLIC_DEMO_ONLY === "1";
+const supabaseSettings = {
+  url: process.env.MIDWAY_SUPABASE_AUTH_URL,
+  key: process.env.MIDWAY_SUPABASE_PUBLISHABLE_KEY,
+  secretFile: process.env.MIDWAY_SESSION_SECRET_FILE
+};
+const supabase = Object.values(supabaseSettings).some(Boolean)
+  ? createSupabaseAuth({ ...supabaseSettings, cookiePath: basePath || "/", secure,
+    emailDomain: process.env.MIDWAY_AUTH_EMAIL_DOMAIN }) : null;
+const access = createPolicy(process.env.MIDWAY_ACCESS_FILE, supabase?.account, publicDemo);
+const allowEmail = publicDemo ? createEmailLimiter() : null;
 const previousBases = process.env.PREVIOUS_BASE_PATHS ? process.env.PREVIOUS_BASE_PATHS.split(",") : [];
 const previousBasePaths = [...new Set(previousBases.map(entry => {
   const previous = entry.trim();
@@ -45,7 +56,12 @@ const proxyIp = canonicalIp(process.env.TRUSTED_PROXY_IP || "");
 if (process.env.TRUSTED_PROXY_IP && !proxyIp) throw new Error("Invalid TRUSTED_PROXY_IP");
 const port = Number(process.env.PORT || 8080);
 const host = process.env.HOST || "127.0.0.1";
+if (supabase && !secure && host !== "127.0.0.1") throw new Error("Supabase sign-in requires HTTPS outside loopback");
 const pilotLogin = process.env.MIDWAY_PILOT_LOGIN === "1";
+if (publicDemo && (!supabase || pilotLogin || !basePath || host !== "127.0.0.1" ||
+    !origin || (!secure && new URL(origin).hostname !== "127.0.0.1"))) {
+  throw new Error("Public demos require email sign-in, a dedicated base path, and an HTTPS origin outside loopback");
+}
 if (pilotLogin && (host !== "127.0.0.1" || proxyIp || (origin && new URL(origin).hostname !== "127.0.0.1"))) {
   throw new Error("Pilot reference entry is only available on a local, unproxied server");
 }
@@ -67,8 +83,16 @@ if (!Array.isArray(modes) || !modes.includes("demo") || new Set(modes).size !== 
 const assets = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/demo", ["index.html", "text/html; charset=utf-8"]],
+  ["/login", ["index.html", "text/html; charset=utf-8"]],
   ...["text", "interface", "engine", "game"]
     .map(name => ["/" + name + ".js", [name + ".js", "text/javascript; charset=utf-8"]])
+]);
+const websitePreview = process.env.MIDWAY_WEBSITE_PREVIEW_DIR
+  ? fs.realpathSync(process.env.MIDWAY_WEBSITE_PREVIEW_DIR) : null;
+const websiteTypes = new Map([
+  [".html", "text/html; charset=utf-8"], [".css", "text/css; charset=utf-8"],
+  [".js", "text/javascript; charset=utf-8"], [".png", "image/png"], [".webp", "image/webp"],
+  [".svg", "image/svg+xml"], [".woff2", "font/woff2"]
 ]);
 
 const isRecord = value => Boolean(value && Object.getPrototypeOf(value) === Object.prototype);
@@ -404,8 +428,43 @@ async function dispatch(req, res) {
   }
   if (!url.pathname.startsWith(basePath + "/")) return json(res, 404, { error: "missing" });
   const pathname = url.pathname.slice(basePath.length);
+  if (websitePreview && req.method === "GET" && pathname === "/web") {
+    res.writeHead(308, { Location: basePath + "/web/" });
+    return res.end();
+  }
+  if (websitePreview && req.method === "GET" && pathname.startsWith("/web/")) {
+    const relative = pathname.slice("/web/".length) || "index.html";
+    const type = websiteTypes.get(path.extname(relative));
+    if (!type || !/^[a-zA-Z0-9_./-]+$/.test(relative)) return json(res, 404, { error: "missing" });
+    let file;
+    try { file = fs.realpathSync(path.join(websitePreview, relative)); }
+    catch { return json(res, 404, { error: "missing" }); }
+    if (!file.startsWith(websitePreview + path.sep) || !fs.statSync(file).isFile()) {
+      return json(res, 404, { error: "missing" });
+    }
+    res.writeHead(200, { "Content-Type": type });
+    return res.end(fs.readFileSync(file));
+  }
   if (req.method === "GET" && pathname === "/api/access") {
-    return json(res, 200, { ...access.options(req, scenarioId, modes), pilotLogin });
+    return json(res, 200, { ...access.options(req, scenarioId, modes), pilotLogin,
+      supabaseLogin: Boolean(supabase), accountSession: Boolean(supabase?.account(req)), publicDemo });
+  }
+  if (supabase && req.method === "POST" && pathname.startsWith("/api/access/email/")) {
+    const operation = pathname.slice("/api/access/email/".length);
+    const { email, token } = (await body(req)) ?? {};
+    if (allowEmail && (operation === "send" || operation === "verify") && !allowEmail(operation, clientIp(req), email)) {
+      return json(res, 429, { error: "limit" });
+    }
+    if (operation === "send") {
+      await supabase.send(email);
+      return json(res, 200, {});
+    }
+    if (operation === "verify") {
+      return json(res, 200, {}, { "Set-Cookie": await supabase.verify(email, token) });
+    }
+    if (operation === "logout") {
+      return json(res, 200, {}, { "Set-Cookie": supabase.clear() });
+    }
   }
   if (req.method === "POST" && pathname === "/api/access/session" && pilotLogin) {
     const { reference } = (await body(req)) ?? {};
@@ -421,6 +480,10 @@ async function dispatch(req, res) {
     res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
     return res.end("const MidwayBasePath = " + JSON.stringify(basePath) + ";\n" +
       "const MidwayPreviousBasePaths = " + JSON.stringify(previousBasePaths) + ";\n" + clientScript);
+  }
+  if (req.method === "GET" && pathname === "/api/partidas") {
+    const games = access.games(req, scenarioId, rooms.values());
+    return games ? json(res, 200, { games }) : json(res, 401, { error: "access" });
   }
   const asset = assets.get(/^\/partida\/[a-f0-9]{24}$/.test(pathname) ? "/" : pathname);
   if (req.method === "GET" && asset) {
@@ -451,7 +514,10 @@ async function dispatch(req, res) {
   const room = match && rooms.get(match[1]);
   if (!room) return json(res, 404, { error: "missing" });
   const endpoint = match[2];
-  const side = playerSeat(req, room)?.side;
+  const signedAccount = supabase?.account(req);
+  const side = signedAccount
+    ? sides.find(side => room.seats[side] && room.players?.[side] === signedAccount)
+    : playerSeat(req, room)?.side;
   if (endpoint === "entrar" && req.method === "POST") {
     const input = await body(req);
     const accountId = access.room(req, scenarioId, room, side);
