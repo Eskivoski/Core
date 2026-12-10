@@ -5,6 +5,7 @@ const { spawn } = require("node:child_process");
 const { randomBytes, randomUUID } = require("node:crypto");
 const { once } = require("node:events");
 const fs = require("node:fs");
+const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const { isDeepStrictEqual } = require("node:util");
@@ -23,12 +24,12 @@ const freeReference = randomBytes(32).toString("hex");
 const guestReference = randomBytes(32).toString("hex");
 const replacementReference = randomBytes(32).toString("hex");
 
-async function start(store, dataDir, base = "", previous = "", serverFile = path.join(__dirname, "../server/server.cjs")) {
+async function start(store, dataDir, base = "", previous = "", serverFile = path.join(__dirname, "../server/server.cjs"), extraEnv = {}) {
   const child = spawn(process.execPath, [serverFile], {
     env: { ...process.env, HOST: "127.0.0.1", PORT: "0", PUBLIC_ORIGIN: "",
       PUBLIC_BASE_PATH: base, PREVIOUS_BASE_PATHS: previous, TRUSTED_PROXY_IP: "",
       LIBRARY_DIR: library, SCENARIO_ID: scenarioId, MIDWAY_ACCESS_FILE: store,
-      MIDWAY_PILOT_LOGIN: "1", DATA_DIR: dataDir },
+      MIDWAY_PILOT_LOGIN: "1", DATA_DIR: dataDir, ...extraEnv },
     stdio: ["ignore", "pipe", "pipe"]
   });
   const origin = await new Promise((resolve, reject) => {
@@ -88,6 +89,114 @@ function action(server, api, cookies, snapshot, cmd) {
     cookies, data: { cmd, epoch: snapshot.epoch, revision: snapshot.revision, id: randomUUID() }
   });
 }
+
+test("Supabase account recovers its saved seat and cannot list or open another account's rooms", async t => {
+  const firstUser = "e49e5801-504e-4d60-bf93-d62b7a0747fe";
+  const secondUser = "8c53589c-38c8-4305-b29d-c66364efdc25";
+  const users = new Map([["host@example.test", firstUser], ["guest@example.test", secondUser]]);
+  const codes = new Map();
+  const provider = http.createServer(async (req, res) => {
+    const data = JSON.parse((await new Response(req).text()));
+    const id = users.get(data.email);
+    res.setHeader("Content-Type", "application/json");
+    if (req.url === "/auth/v1/otp" && id && data.create_user) {
+      codes.set(data.email, "123456");
+      return res.end("{}");
+    }
+    if (req.url === "/auth/v1/verify" && id && data.type === "email" && codes.get(data.email) === data.token) {
+      codes.delete(data.email);
+      return res.end(JSON.stringify({ access_token: "provider-token", expires_in: 3600,
+        user: { id, email_confirmed_at: new Date().toISOString() } }));
+    }
+    res.writeHead(400);
+    res.end("{}");
+  });
+  provider.listen(0, "127.0.0.1");
+  await once(provider, "listening");
+  t.after(() => provider.close());
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "midway-supabase-"));
+  const store = path.join(root, "access.json");
+  const secret = path.join(root, "session-key");
+  fs.writeFileSync(secret, randomBytes(32).toString("hex"), { mode: 0o600 });
+  fs.writeFileSync(store, JSON.stringify({ schemaVersion: 1, accounts: {
+    ["supabase:" + firstUser]: { enabled: true, subscriptions: { [scenarioId]: paid } }
+  }, references: {} }));
+  const server = await start(store, path.join(root, "saves"), "/pilot", "", undefined, {
+    MIDWAY_SUPABASE_AUTH_URL: `http://127.0.0.1:${provider.address().port}/auth/v1`,
+    MIDWAY_SUPABASE_PUBLISHABLE_KEY: "test-key", MIDWAY_SESSION_SECRET_FILE: secret
+  });
+  t.after(async () => { await server.stop(); fs.rmSync(root, { force: true, recursive: true }); });
+  const login = async email => {
+    assert.equal((await request(server, "/api/access/email/send", { data: { email } })).status, 200);
+    const response = await request(server, "/api/access/email/verify", { data: { email, token: "123456" } });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("set-cookie"), /Path=\/pilot; HttpOnly; SameSite=Lax/);
+    assert.doesNotMatch(response.headers.get("set-cookie"), /provider-token/);
+    return cookie(response);
+  };
+  const firstSession = await login("host@example.test");
+  const created = await createRoom(server, "demo", firstSession);
+  assert.equal(created.status, 201);
+  const { id } = await created.json();
+  const api = "/api/partida/" + id;
+  const firstCookies = [firstSession, cookie(created)];
+  const setup = await (await request(server, api + "/estado", { cookies: firstCookies })).json();
+  assert.equal((await action(server, api, firstCookies, setup, { kind: "ready" })).status, 200);
+
+  const secondBrowser = [await login("host@example.test")];
+  const list = await (await request(server, "/api/partidas", { cookies: secondBrowser })).json();
+  assert.deepEqual(list.games.map(game => [game.id, game.mode, game.side, game.phase]), [[id, "demo", "us", "play"]]);
+  const recovered = await request(server, api + "/estado", { cookies: secondBrowser });
+  assert.equal(recovered.status, 200);
+  assert.equal((await recovered.json()).game.human, "us");
+  const other = [await login("guest@example.test")];
+  assert.deepEqual(await (await request(server, "/api/partidas", { cookies: other })).json(), { games: [] });
+  assert.equal((await request(server, api + "/estado", { cookies: [...other, cookie(created)] })).status, 401);
+  assert.equal((await request(server, "/api/partidas", { cookies: [secondBrowser[0] + "0"] })).status, 401);
+  assert.equal((await createRoom(server, "ai", other[0])).status, 403);
+
+  await t.test("public access offers only demos, isolates saves and limits repeated email requests", async t => {
+    const publicServer = await start(store, path.join(root, "public-saves"), "/play/midway", "", undefined, {
+      PUBLIC_ORIGIN: "https://demo.example.test",
+      MIDWAY_PILOT_LOGIN: "0", MIDWAY_PUBLIC_DEMO_ONLY: "1",
+      MIDWAY_SUPABASE_AUTH_URL: `http://127.0.0.1:${provider.address().port}/auth/v1`,
+      MIDWAY_SUPABASE_PUBLISHABLE_KEY: "test-key", MIDWAY_SESSION_SECRET_FILE: secret
+    });
+    t.after(() => publicServer.stop());
+
+    const anonymous = await (await request(publicServer, "/api/access")).json();
+    assert.deepEqual(anonymous, { signedIn: false, modes: [], pilotLogin: false,
+      supabaseLogin: true, accountSession: false, publicDemo: true });
+    assert.equal((await request(publicServer, "/api/access/session", { data: { reference: hostReference } })).status, 404);
+    const sessions = [];
+    for (const email of users.keys()) {
+      assert.equal((await request(publicServer, "/api/access/email/send", { data: { email } })).status, 200);
+      assert.equal((await request(publicServer, "/api/access/email/send", { data: { email } })).status, 429);
+      const verified = await request(publicServer, "/api/access/email/verify", { data: { email, token: "123456" } });
+      assert.equal(verified.status, 200);
+      assert.match(verified.headers.get("set-cookie"), /Path=\/play\/midway; HttpOnly; SameSite=Lax; Secure/);
+      sessions.push(cookie(verified));
+    }
+
+    const [entitled, free] = sessions;
+    for (const session of sessions) {
+      const eligibility = await (await request(publicServer, "/api/access", { cookies: [session] })).json();
+      assert.deepEqual(eligibility.modes, ["demo"]);
+      assert.equal((await createRoom(publicServer, "ai", session)).status, 403);
+      assert.equal((await createRoom(publicServer, "pvp", session)).status, 403);
+    }
+
+    const demo = await createRoom(publicServer, "demo", free);
+    assert.equal(demo.status, 201);
+    const { id } = await demo.json();
+    const list = await (await request(publicServer, "/api/partidas", { cookies: [free] })).json();
+    assert.deepEqual(list.games.map(game => game.id), [id]);
+    assert.equal((await request(publicServer, `/api/partida/${id}/estado`, { cookies: [free] })).status, 200);
+    assert.deepEqual(await (await request(publicServer, "/api/partidas", { cookies: [entitled] })).json(), { games: [] });
+    assert.equal((await request(publicServer, `/api/partida/${id}/estado`, { cookies: [entitled] })).status, 401);
+  });
+});
 
 test("Midway resolves unique content IDs, constrains overrides and keeps balance off the browser projection", t => {
   const scenario = loadScenario(library, scenarioId);

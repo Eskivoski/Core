@@ -215,6 +215,14 @@ canvas.placing-note{cursor:crosshair}
   <h1>Midway</h1>
   <p data-text="edition">Midway · IC 004</p>
   <p id="lobby-status" class="small" role="status"></p>
+  <form id="account-login" class="controls" hidden>
+    <label for="account-email" data-text="accountEmail">Email</label>
+    <input id="account-email" type="email" autocomplete="email" maxlength="254" required>
+    <label id="account-code-label" for="account-code" data-text="accountCode" hidden>Access code</label>
+    <input id="account-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" disabled hidden>
+    <button id="account-submit" class="primary" type="submit" data-text="accountSend">Send code</button>
+    <button id="account-reset" type="button" data-text="accountChangeEmail" hidden>Change email</button>
+  </form>
   <form id="pilot-login" class="controls" hidden>
     <label for="pilot-reference">Test access reference</label>
     <input id="pilot-reference" type="password" autocomplete="off" required>
@@ -234,6 +242,12 @@ canvas.placing-note{cursor:crosshair}
     <button type="submit" class="primary" data-text="onlineCreate">Create game</button>
   </form>
   <p id="mode-hint" class="small" data-text="modeDemoHelp" hidden></p>
+  <section id="my-games" aria-labelledby="my-games-title" hidden>
+    <h2 id="my-games-title" data-text="accountGames">My games</h2>
+    <p id="my-games-status" role="status"></p>
+    <ul id="my-games-list"></ul>
+    <button id="account-logout" type="button" data-text="accountLogout">Sign out</button>
+  </section>
   <a id="home-link" href="{{MIDWAY_BASE_PATH}}/" data-text="onlineHome" hidden>Back to home</a>
 </section>
 <main id="game-area" hidden>
