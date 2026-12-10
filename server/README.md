@@ -37,7 +37,38 @@ Public demo mode ignores pilot references and premium grants. `GET /api/access` 
 
 The pilot re-reads the private store on each authorization check. To exercise revocation, set `revoked: true` on a reference entry or set the relevant subscription status to `revoked`. Publish updates to that store with an atomic replacement. Keep its ownership and filesystem permissions restricted to the operating account and the trusted identity service.
 
-When Supabase Auth is configured, Core accepts verified email accounts and provides their saved-game list to Website. Core associates a room with the provider's verified account ID. A future payments adapter can reconcile confirmed PayPal subscriptions and update entitlements. PayPal credentials, code that approves payments and email records belong outside the game process. Scenario data, client requests and game AI have no authority to issue references or approve subscriptions.
+When Supabase Auth is configured, Core accepts verified email accounts and provides their saved-game list to Website. Core associates a room with the provider's verified account ID. Scenario data, client requests and game AI have no authority to issue references or approve paid access.
+
+## P1 PayPal access verification
+
+Test on a separate service, base path, save directory and Supabase project. Use the same HTTPS and reverse-proxy requirements as public demo mode. Set `MIDWAY_PUBLIC_DEMO_ONLY=0`, `MIDWAY_PILOT_LOGIN=0` and `MIDWAY_PAYMENTS_FILE` to a private, versioned JSON configuration. Leave the existing demo service on its current configuration during validation.
+
+```json
+{
+  "version": 1,
+  "environment": "sandbox",
+  "merchants": {
+    "shop": { "id": "MERCHANTID123", "credentialsFile": "/run/credentials/midway/paypal-shop" }
+  },
+  "purchases": {
+    "supabase:e49e5801-504e-4d60-bf93-d62b7a0747fe": {
+      "merchant": "shop", "orderId": "ORDERID123", "amount": "12.00",
+      "currency": "EUR", "expiresAt": 1893456000000
+    }
+  },
+  "developers": {
+    "supabase:a61a9042-e2b8-4b99-83f3-f0e111a08851": "developer@example.test"
+  }
+}
+```
+
+Keep the file outside the repository and web root, readable only by the service account. Store each REST app's `client_id:secret` in its own protected credentials file. The examples use synthetic data. Pick `sandbox` or `live` for the whole instance. To change the receiving PayPal account, add a merchant entry with a separate credentials file and bind new orders to that entry. Retain the previous merchant and credentials while its purchases are valid. Restart after config changes. Switch to a clean live configuration with real merchant details and no sandbox order bindings only after a real sandbox order has passed verification.
+
+Use an operator or trusted order service to record each PayPal Orders v2 order ID against the verified Supabase account that purchased Midway access. Establish the association in that trusted process. PayPal does not provide an entitlement lookup by the player's sign-in email, and a payment ID entered by a player is not proof of ownership. Record the expected amount, currency and access end time, then update the binding on renewal. This phase verifies an already-captured purchase. It has no checkout, automatic order enrollment or recurring billing.
+
+Core queries PayPal on the first access check after sign-in for a bound account and rechecks on demand while it is active. The order must belong to the configured merchant and contain one final, completed capture for the expected amount and currency. Cached approvals expire within 30 seconds. Refunds reported on the capture, unsuccessful checks and expired purchases leave demo access available. Revoke a disputed purchase immediately by disabling its account in the access store or removing its order binding and restarting. In public P1, both multiplayer players need current premium access. The private pilot's invitation policy still applies to private pilot deployments.
+
+For developer access, add the exact email and the stable account ID from the trusted Supabase admin interface. The player still completes email verification, and the provider must confirm the configured address on that account. The grant unlocks the same modes as a payment and skips PayPal calls. It neither records a PayPal payment nor permits account administration. Removing it and restarting ends the grant. After restart or session expiry, developers verify their email again.
 
 ## Legacy saves
 

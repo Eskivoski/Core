@@ -70,14 +70,19 @@ function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDom
     },
     async verify(email, token) {
       if (typeof token !== "string" || !/^\d{6,10}$/.test(token)) throw invalid(400);
-      const session = await post("/verify", { email: emailOf(email), token, type: "email" });
+      const requestedEmail = emailOf(email);
+      const session = await post("/verify", { email: requestedEmail, token, type: "email" });
       if (!userId.test(session?.user?.id ?? "") || !session.user.email_confirmed_at ||
           typeof session.access_token !== "string" || !Number.isSafeInteger(session.expires_in) || session.expires_in < 1) {
         throw invalid(503);
       }
       const maxAge = Math.min(3600, session.expires_in);
-      const value = session.user.id + "." + (Math.floor(Date.now() / 1000) + maxAge);
-      return name + "=" + value + "." + signature(value) + attributes + "; Max-Age=" + maxAge;
+      const expiry = Math.floor(Date.now() / 1000) + maxAge;
+      const value = session.user.id + "." + expiry;
+      const verifiedEmail = typeof session.user.email === "string" &&
+        session.user.email.toLowerCase() === requestedEmail ? requestedEmail : null;
+      return { cookie: name + "=" + value + "." + signature(value) + attributes + "; Max-Age=" + maxAge,
+        account: "supabase:" + session.user.id, verifiedEmail, expiresAt: expiry * 1000 };
     },
     account(req) {
       const match = sessionPattern.exec(req.headers.cookie ?? "");
