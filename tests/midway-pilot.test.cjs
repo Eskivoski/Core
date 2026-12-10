@@ -99,11 +99,15 @@ test("Midway resolves unique content IDs, constrains overrides and keeps balance
   assert.equal(engine.TYPES.e13a.defense, 0.1);
   assert.equal(engine.TYPES.e13a.fuel, 300);
   assert.deepEqual(engine.MAP, { width: 275, height: 200 });
+  assert.match(scenario.artwork.carrier, /^M/i);
+  assert.match(scenario.artwork.e13a, /^M/i);
   assert.doesNotMatch(clientScript, /"defense"|tone-e13a-2/);
 
   const copy = fs.mkdtempSync(path.join(os.tmpdir(), "midway-library-"));
   t.after(() => fs.rmSync(copy, { recursive: true, force: true }));
-  for (const dir of ["units", "scenarios", "assets"]) {
+  const directories = ["units", "scenarios"];
+  if (fs.existsSync(path.join(library, "assets", "midway"))) directories.push("assets");
+  for (const dir of directories) {
     fs.cpSync(path.join(library, dir), path.join(copy, dir), { recursive: true });
   }
   const deploymentFile = path.join(copy, "scenarios/midway-1942/deployment/units.json");

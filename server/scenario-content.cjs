@@ -92,7 +92,9 @@ function loadScenario(library, id) {
     assert.ok(shape, "Missing canvas-compatible SVG path: " + file);
     return shape;
   }
-  const artwork = { carrier: art("assets/midway/carrier.svg") };
+  const carrierSilhouette = "units/naval/silhouettes/carrier.svg";
+  const artwork = { carrier: art(fs.existsSync(path.join(root, carrierSilhouette))
+    ? carrierSilhouette : "assets/midway/carrier.svg") };
   const units = Object.fromEntries([...usedTypes].map(typeId => {
     const { silhouette, id: libraryId, schemaVersion, ...unit } = registry.get(typeId);
     artwork[unit.kind === "island" ? "island" : unit.key] = art(silhouette);
