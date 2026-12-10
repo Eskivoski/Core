@@ -117,7 +117,7 @@ function createPayments(configPath, fetchPayPal = fetch) {
     if (cycle.tenure_type !== "REGULAR" || cycle.frequency?.interval_unit !== plan.intervalUnit ||
         cycle.frequency?.interval_count !== plan.intervalCount || !matchesAmount(cycle.pricing_scheme?.fixed_price, plan) ||
         Number(remotePlan.payment_preferences?.setup_fee?.value ?? 0) !== 0 ||
-        remotePlan.payment_preferences?.auto_bill_outstanding === true) return 0;
+        remotePlan.payment_preferences?.auto_bill_outstanding !== false) return 0;
 
     // A settled payment older than a full cycle cannot confer current access.
     const longestDays = plan.intervalUnit === "DAY" ? plan.intervalCount :
@@ -144,19 +144,36 @@ function createPayments(configPath, fetchPayPal = fetch) {
     return cycleEnd(latestTime, plan);
   }
 
-  function developer(id) {
-    return verifiedDevelopers.get(id) > Date.now();
+  function developer(id, key) {
+    const sessions = verifiedDevelopers.get(id);
+    if (!sessions) return false;
+    const now = Date.now();
+    for (const [session, expiresAt] of sessions) {
+      if (expiresAt <= now) sessions.delete(session);
+    }
+    if (sessions.size === 0) verifiedDevelopers.delete(id);
+    // Only host entitlement checks can omit a request session key.
+    return key === undefined ? sessions.size > 0 : sessions.has(key);
   }
 
   return {
-    recordVerifiedEmail(id, email, expiresAt) {
-      if (!developers.has(id)) return;
-      if (developers.get(id) === email) verifiedDevelopers.set(id, expiresAt);
-      else verifiedDevelopers.delete(id);
+    recordVerifiedEmail(id, email, expiresAt, key) {
+      if (!developers.has(id) || !key) return;
+      if (developers.get(id) !== email) {
+        verifiedDevelopers.delete(id);
+        return;
+      }
+      developer(id);
+      const sessions = verifiedDevelopers.get(id) ?? new Map();
+      sessions.set(key, expiresAt);
+      verifiedDevelopers.set(id, sessions);
     },
-    async refresh(id) {
+    forgetSession(id, key) {
+      verifiedDevelopers.get(id)?.delete(key);
+    },
+    async refresh(id, key) {
       const subscription = subscriptions.get(id);
-      if (developer(id) || !subscription) return;
+      if (developer(id, key) || !subscription) return;
       const previous = checks.get(id);
       if (previous?.pending) return previous.pending;
       if (previous?.expiresAt > Date.now()) return;
@@ -168,8 +185,8 @@ function createPayments(configPath, fetchPayPal = fetch) {
       }).finally(() => { delete check.pending; });
       return check.pending;
     },
-    allows(id) {
-      if (developer(id)) return true;
+    allows(id, key) {
+      if (developer(id, key)) return true;
       const check = checks.get(id);
       const now = Date.now();
       return check?.paidThrough > now && check.expiresAt > now;

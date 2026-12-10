@@ -46,7 +46,8 @@ const supabase = Object.values(supabaseSettings).some(Boolean)
     emailDomain: process.env.MIDWAY_AUTH_EMAIL_DOMAIN }) : null;
 const paymentsFile = process.env.MIDWAY_PAYMENTS_FILE;
 const payments = paymentsFile ? createPayments(paymentsFile) : null;
-const access = createPolicy(process.env.MIDWAY_ACCESS_FILE, supabase?.account, publicDemo, payments);
+const access = createPolicy(process.env.MIDWAY_ACCESS_FILE, supabase?.account, publicDemo, payments, supabase?.sessionKey);
+const refreshPlayerPayment = req => payments.refresh(supabase.account(req), supabase.sessionKey(req));
 const allowEmail = publicDemo || payments ? createEmailLimiter() : null;
 const previousBases = process.env.PREVIOUS_BASE_PATHS ? process.env.PREVIOUS_BASE_PATHS.split(",") : [];
 const previousBasePaths = [...new Set(previousBases.map(entry => {
@@ -423,7 +424,7 @@ async function dispatch(req, res) {
       const seat = playerSeat(req, room);
       if (!seat) return json(res, 401, { error: "seat" });
       if (payments && room.mode !== "demo") {
-        await Promise.all([payments.refresh(supabase.account(req)), payments.refresh(room.players?.[room.hostSide])]);
+        await Promise.all([refreshPlayerPayment(req), payments.refresh(room.players?.[room.hostSide])]);
       }
       if (!access.room(req, scenarioId, room, seat.side)) return json(res, 403, { error: "access" });
       return json(res, 200, { migrated: true }, { "Set-Cookie": cookie(room, seat.key) });
@@ -453,7 +454,7 @@ async function dispatch(req, res) {
     return res.end(fs.readFileSync(file));
   }
   if (req.method === "GET" && pathname === "/api/access") {
-    if (payments) await payments.refresh(supabase.account(req));
+    if (payments) await refreshPlayerPayment(req);
     return json(res, 200, { ...access.options(req, scenarioId, modes), pilotLogin,
       supabaseLogin: Boolean(supabase), accountSession: Boolean(supabase?.account(req)), publicDemo,
       ...(payments ? { publicPayments: true } : {}) });
@@ -469,11 +470,12 @@ async function dispatch(req, res) {
       return json(res, 200, {});
     }
     if (operation === "verify") {
-      const session = await supabase.verify(email, token);
-      if (payments) payments.recordVerifiedEmail(session.account, session.verifiedEmail, session.expiresAt);
+      const session = await supabase.verify(email, token, Boolean(payments));
+      if (payments) payments.recordVerifiedEmail(session.account, session.verifiedEmail, session.expiresAt, session.key);
       return json(res, 200, {}, { "Set-Cookie": session.cookie });
     }
     if (operation === "logout") {
+      if (payments) payments.forgetSession(supabase.account(req), supabase.sessionKey(req));
       return json(res, 200, {}, { "Set-Cookie": supabase.clear() });
     }
   }
@@ -495,13 +497,14 @@ async function dispatch(req, res) {
   if (req.method === "GET" && pathname === "/api/partidas") {
     const accountId = payments && supabase.account(req);
     if (accountId) {
-      const hosts = new Set([accountId]);
+      const hosts = new Set();
       for (const room of rooms.values()) {
         if (room.mode !== "demo" && Object.values(room.players ?? {}).includes(accountId)) {
-          hosts.add(room.players[room.hostSide]);
+          const host = room.players[room.hostSide];
+          if (host !== accountId) hosts.add(host);
         }
       }
-      await Promise.all([...hosts].map(id => payments.refresh(id)));
+      await Promise.all([refreshPlayerPayment(req), ...Array.from(hosts, id => payments.refresh(id))]);
     }
     const games = access.games(req, scenarioId, rooms.values());
     return games ? json(res, 200, { games }) : json(res, 401, { error: "access" });
@@ -518,7 +521,7 @@ async function dispatch(req, res) {
     const input = await body(req);
     const mode = input?.mode ?? "pvp";
     if (!modes.includes(mode) || !sides.includes(input?.side) || !speeds.includes(input?.speed)) return json(res, 400, { error: "invalid" });
-    if (payments && mode !== "demo") await payments.refresh(supabase.account(req));
+    if (payments && mode !== "demo") await refreshPlayerPayment(req);
     const accountId = access.create(req, scenarioId, mode);
     if (!accountId) return json(res, 403, { error: "access" });
     const ip = clientIp(req);
@@ -543,7 +546,7 @@ async function dispatch(req, res) {
   if (endpoint === "entrar" && req.method === "POST") {
     const input = await body(req);
     if (payments && room.mode !== "demo" && signedAccount && (side || (room.invitation && input?.invite === room.invitation))) {
-      await Promise.all([payments.refresh(signedAccount), payments.refresh(room.players?.[room.hostSide])]);
+      await Promise.all([refreshPlayerPayment(req), payments.refresh(room.players?.[room.hostSide])]);
     }
     const accountId = access.room(req, scenarioId, room, side);
     if (!accountId) return json(res, 403, { error: "access" });
@@ -565,7 +568,7 @@ async function dispatch(req, res) {
   }
   if (!side) return json(res, 401, { error: "seat" });
   if (payments && room.mode !== "demo") {
-    await Promise.all([payments.refresh(signedAccount), payments.refresh(room.players?.[room.hostSide])]);
+    await Promise.all([refreshPlayerPayment(req), payments.refresh(room.players?.[room.hostSide])]);
   }
   if (!access.room(req, scenarioId, room, side)) return json(res, 403, { error: "access" });
   room.seen[side] = Date.now();

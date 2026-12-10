@@ -87,9 +87,10 @@ retain developers, set version to 2, replace purchases with subscriptions, and a
 plans. Link only actual PayPal subscriptions.
 
 A developer entry requires an exact match between the configured account key and
-the provider-confirmed email. It grants the same game modes and skips PayPal calls.
-Remove the entry and restart to revoke it. P1 requires current access for both
-multiplayer seats.
+the provider-confirmed email for the current sign-in session. It grants the same
+game modes and skips PayPal calls. Sign in again after a restart to restore the
+grant. Remove the entry and restart to revoke access. P1 requires current access
+for both multiplayer seats.
 
 ## Legacy saves
 

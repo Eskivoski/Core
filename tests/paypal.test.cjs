@@ -50,7 +50,7 @@ test("PayPal access follows completed subscription cycles and survives cancellat
     if (url.pathname === "/v1/oauth2/token") return Response.json({ access_token: "mock", expires_in: 3600 });
     if (url.pathname === "/v1/billing/subscriptions/" + remote.id) return Response.json(remote);
     if (url.pathname === "/v1/billing/plans/" + remote.plan_id) return Response.json({
-      id: remote.plan_id, billing_cycles: [{ tenure_type: "REGULAR",
+      id: remote.plan_id, payment_preferences: { auto_bill_outstanding: false }, billing_cycles: [{ tenure_type: "REGULAR",
         frequency: { interval_unit: "MONTH", interval_count: remote.plan_id === "P-MONTHLY01" ? 1 : 3 },
         pricing_scheme: { fixed_price: gross } }]
     });
@@ -61,11 +61,13 @@ test("PayPal access follows completed subscription cycles and survives cancellat
   }
   const payments = createPayments(file, fixture);
   const developerExpiry = now.getTime() + 180_000;
-  payments.recordVerifiedEmail(developer, "other@example.test", developerExpiry);
+  payments.recordVerifiedEmail(developer, "other@example.test", developerExpiry, "unverified-session");
   assert.equal(payments.allows(developer), false);
-  payments.recordVerifiedEmail(developer, "dev@example.test", developerExpiry);
-  await payments.refresh(developer);
-  assert.equal(payments.allows(developer), true);
+  payments.recordVerifiedEmail(developer, "dev@example.test", developerExpiry, "verified-session");
+  await payments.refresh(developer, "verified-session");
+  assert.equal(payments.allows(developer, "verified-session"), true);
+  assert.equal(payments.allows(developer, "unverified-session"), false);
+  assert.equal(payments.allows(developer, null), false);
   assert.deepEqual(paths, []);
 
   await payments.refresh(account);

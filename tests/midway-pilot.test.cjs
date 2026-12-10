@@ -231,7 +231,7 @@ globalThis.fetch = async (target, options) => {
     status: "ACTIVE", start_time: new Date(Date.now() - 1000).toISOString()
   });
   if (url.pathname === "/v1/billing/plans/P-MONTHLY01") return Response.json({
-    id: "P-MONTHLY01", billing_cycles: [{ tenure_type: "REGULAR", frequency: { interval_unit: "MONTH", interval_count: 1 },
+    id: "P-MONTHLY01", payment_preferences: { auto_bill_outstanding: false }, billing_cycles: [{ tenure_type: "REGULAR", frequency: { interval_unit: "MONTH", interval_count: 1 },
       pricing_scheme: { fixed_price: { value: "12.00", currency_code: "EUR" } } }]
   });
   if (url.pathname === "/v1/billing/subscriptions/I-SUBSCRIPTION1/transactions") return Response.json({
@@ -264,7 +264,9 @@ globalThis.fetch = async (target, options) => {
     })).json();
     assert.deepEqual(await eligibility(), { signedIn: false, modes: [], pilotLogin: false,
       supabaseLogin: true, accountSession: false, publicDemo: false, publicPayments: true });
+    const oldDeveloper = await login("dev@example.test", server);
     const developer = await login("dev@example.test");
+    assert.deepEqual((await eligibility(oldDeveloper)).modes, ["demo"]);
     assert.deepEqual((await eligibility(developer)).modes, ["demo", "ai", "pvp"]);
     assert.equal((await createRoom(paymentsServer, "ai", developer)).status, 201);
     assert.equal((await createRoom(paymentsServer, "pvp", developer)).status, 201);
@@ -290,6 +292,9 @@ globalThis.fetch = async (target, options) => {
     assert.equal((await join(free)).status, 403);
     assert.equal((await join(developer)).status, 200);
     assert.equal((await request(paymentsServer, room + "/estado", { cookies: [free] })).status, 401);
+    assert.equal((await request(paymentsServer, "/api/access/email/logout", { cookies: [developer], data: {} })).status, 200);
+    assert.deepEqual((await eligibility(developer)).modes, ["demo"]);
+    assert.equal((await request(paymentsServer, room + "/estado", { cookies: [developer] })).status, 403);
     assert.equal(fs.readFileSync(requests, "utf8").trim().split(/\r?\n/).length, 4);
 
     await paymentsServer.stop();

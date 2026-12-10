@@ -7,7 +7,7 @@ const referencePattern = /^[a-f0-9]{64}$/;
 const digest = value => createHash("sha256").update(value).digest("hex");
 const cookieName = "eskivoski_access";
 
-function createPolicy(storePath, verifiedAccount = () => null, publicDemo = false, payments = null) {
+function createPolicy(storePath, verifiedAccount = () => null, publicDemo = false, payments = null, sessionKey = () => null) {
   function current() {
     // Read through the current store so revocations take effect on the next request.
     const data = JSON.parse(fs.readFileSync(storePath, "utf8"));
@@ -20,9 +20,9 @@ function createPolicy(storePath, verifiedAccount = () => null, publicDemo = fals
       ? data.accounts[id] : null;
   }
 
-  function hasSubscription(data, id, scenarioId) {
+  function hasSubscription(data, id, scenarioId, key) {
     if (publicDemo) return false;
-    if (payments) return Boolean(id && (!Object.hasOwn(data.accounts, id) || account(data, id)) && payments.allows(id));
+    if (payments) return Boolean(id && (!Object.hasOwn(data.accounts, id) || account(data, id)) && payments.allows(id, key));
     const entitlement = account(data, id)?.subscriptions?.[scenarioId];
     return entitlement?.status === "approved" && Number.isFinite(entitlement.expiresAt) &&
       entitlement.expiresAt > Date.now();
@@ -56,13 +56,13 @@ function createPolicy(storePath, verifiedAccount = () => null, publicDemo = fals
     options(req, scenarioId, modes) {
       const data = current();
       const id = identify(data, req);
-      const paid = hasSubscription(data, id, scenarioId);
+      const paid = hasSubscription(data, id, scenarioId, sessionKey(req));
       return { signedIn: Boolean(id), modes: id ? modes.filter(mode => mode === "demo" || paid) : [] };
     },
     create(req, scenarioId, mode) {
       const data = current();
       const id = identify(data, req);
-      return id && (mode === "demo" || hasSubscription(data, id, scenarioId)) ? id : null;
+      return id && (mode === "demo" || hasSubscription(data, id, scenarioId, sessionKey(req))) ? id : null;
     },
     room(req, scenarioId, room, side) {
       const data = current();
@@ -71,7 +71,7 @@ function createPolicy(storePath, verifiedAccount = () => null, publicDemo = fals
       const players = room.players ?? data.legacyRooms?.[room.id];
       const host = players?.[room.hostSide];
       if (!entitled(data, scenarioId, room, players) ||
-          (payments && room.mode !== "demo" && !hasSubscription(data, id, scenarioId))) return null;
+          (payments && room.mode !== "demo" && !hasSubscription(data, id, scenarioId, sessionKey(req)))) return null;
       if (side) return players?.[side] === id ? id : null;
       return room.mode === "pvp" && room.players && id !== host ? id : null;
     },
@@ -84,7 +84,7 @@ function createPolicy(storePath, verifiedAccount = () => null, publicDemo = fals
       for (const room of rooms) {
         const side = Object.keys(room.seats).find(side => room.players?.[side] === id);
         if (side && entitled(data, scenarioId, room, room.players) &&
-            (!payments || room.mode === "demo" || hasSubscription(data, id, scenarioId))) {
+            (!payments || room.mode === "demo" || hasSubscription(data, id, scenarioId, sessionKey(req)))) {
           games.push({ id: room.id, mode: room.mode, side, phase: room.state.phase, updatedAt: room.activeAt });
         }
       }
