@@ -1,37 +1,70 @@
 "use strict";
 
 const fs = require("node:fs");
-
 const accountId = /^supabase:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-const paypalId = /^[A-Z0-9]{8,40}$/;
+const paypalId = /^[A-Z0-9-]{8,50}$/;
 const emailAddress = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const money = /^\d{1,9}(?:\.\d{1,2})?$/;
 const origins = new Map([
   ["sandbox", "https://api-m.sandbox.paypal.com"],
   ["live", "https://api-m.paypal.com"]
 ]);
+const intervalLimits = new Map([["DAY", 365], ["WEEK", 52], ["MONTH", 12], ["YEAR", 1]]);
+const eligibleStatuses = new Set(["ACTIVE", "SUSPENDED", "CANCELLED", "EXPIRED"]);
+const settledStatuses = new Set(["COMPLETED", "PARTIALLY_REFUNDED", "REFUNDED", "REVERSED"]);
+const dayMs = 86_400_000;
 const recheckMs = 30_000;
+
+function countInMonths(plan) {
+  return plan.intervalUnit === "YEAR" ? plan.intervalCount * 12 : plan.intervalCount;
+}
+
+function cycleEnd(paidAt, plan) {
+  if (plan.intervalUnit === "DAY" || plan.intervalUnit === "WEEK") {
+    return paidAt + plan.intervalCount * dayMs * (plan.intervalUnit === "WEEK" ? 7 : 1);
+  }
+
+  const end = new Date(paidAt);
+  const day = end.getUTCDate();
+  end.setUTCDate(1);
+  end.setUTCMonth(end.getUTCMonth() + countInMonths(plan));
+  const lastDay = new Date(end);
+  lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0);
+  end.setUTCDate(Math.min(day, lastDay.getUTCDate()));
+  return end.getTime();
+}
+
+function matchesAmount(amount, plan) {
+  return amount?.currency_code === plan.currency && typeof amount.value === "string" &&
+    money.test(amount.value) && Number(amount.value) === Number(plan.amount);
+}
 
 function createPayments(configPath, fetchPayPal = fetch) {
   const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
   const origin = origins.get(config.environment);
-  if (config.version !== 1 || !origin) throw new Error("Invalid Midway payments configuration version or environment");
+  if (config.version !== 2 || !origin || Object.hasOwn(config, "purchases")) {
+    throw new Error("Use Midway PayPal subscriptions configuration version 2");
+  }
   const merchants = new Map(Object.entries(config.merchants).map(([name, merchant]) => {
     const credentials = fs.readFileSync(merchant.credentialsFile, "utf8").trim();
-    if (!paypalId.test(merchant.id ?? "") || !/^[\w-]+:[\w-]+$/.test(credentials)) {
-      throw new Error("Invalid PayPal merchant configuration");
-    }
-    return [name, { origin, id: merchant.id, credentials: Buffer.from(credentials).toString("base64") }];
+    if (!/^[\w-]+:[\w-]+$/.test(credentials)) throw new Error("Invalid PayPal merchant configuration");
+    return [name, { origin, credentials: Buffer.from(credentials).toString("base64") }];
   }));
-  const orderIds = new Set();
-  const purchases = new Map(Object.entries(config.purchases).map(([id, purchase]) => {
-    if (!accountId.test(id) || !merchants.has(purchase.merchant) || !paypalId.test(purchase.orderId ?? "") ||
-        orderIds.has(purchase.orderId) || typeof purchase.amount !== "string" ||
-        !/^\d{1,9}(?:\.\d{1,2})?$/.test(purchase.amount) || Number(purchase.amount) <= 0 ||
-        !/^[A-Z]{3}$/.test(purchase.currency ?? "") || !Number.isSafeInteger(purchase.expiresAt)) {
-      throw new Error("Invalid or duplicate Midway PayPal order binding");
-    }
-    orderIds.add(purchase.orderId);
-    return [id, purchase];
+  const plans = new Map(Object.entries(config.plans).map(([name, plan]) => {
+    if (!merchants.has(plan.merchant) || !paypalId.test(plan.id ?? "") || !plan.id.startsWith("P-") ||
+        !Number.isInteger(plan.intervalCount) || plan.intervalCount < 1 ||
+        !(plan.intervalCount <= intervalLimits.get(plan.intervalUnit)) ||
+        typeof plan.amount !== "string" || !money.test(plan.amount) || Number(plan.amount) <= 0 ||
+        !/^[A-Z]{3}$/.test(plan.currency ?? "")) throw new Error("Invalid Midway PayPal plan");
+    return [name, plan];
+  }));
+  const subscriptionIds = new Set();
+  const subscriptions = new Map(Object.entries(config.subscriptions).map(([account, subscription]) => {
+    if (!accountId.test(account) || !plans.has(subscription.plan) ||
+        !paypalId.test(subscription.id ?? "") || !subscription.id.startsWith("I-") ||
+        subscriptionIds.has(subscription.id)) throw new Error("Invalid or duplicate Midway PayPal subscription binding");
+    subscriptionIds.add(subscription.id);
+    return [account, subscription];
   }));
   const developers = new Map(Object.entries(config.developers).map(([id, email]) => {
     if (!accountId.test(id) || typeof email !== "string" || email !== email.trim().toLowerCase() ||
@@ -50,11 +83,11 @@ function createPayments(configPath, fetchPayPal = fetch) {
     return response.json();
   }
 
-  async function accessToken(merchant, signal) {
+  async function accessToken(merchant) {
     if (merchant.token?.expiresAt > Date.now()) return merchant.token.value;
     merchant.pendingToken ??= json(merchant, "/v1/oauth2/token", {
       Authorization: "Basic " + merchant.credentials, "Content-Type": "application/x-www-form-urlencoded"
-    }, signal, "grant_type=client_credentials").then(token => {
+    }, AbortSignal.timeout(4000), "grant_type=client_credentials").then(token => {
       if (typeof token.access_token !== "string" || !token.access_token ||
           !Number.isSafeInteger(token.expires_in) || token.expires_in < 1) throw new Error("Invalid PayPal token");
       merchant.token = { value: token.access_token, expiresAt: Date.now() + Math.max(0, token.expires_in - 15) * 1000 };
@@ -63,23 +96,52 @@ function createPayments(configPath, fetchPayPal = fetch) {
     return merchant.pendingToken;
   }
 
-  async function paid(purchase) {
-    const merchant = merchants.get(purchase.merchant);
-    const signal = AbortSignal.timeout(2500);
-    const headers = { Authorization: "Bearer " + await accessToken(merchant, signal) };
-    const order = await json(merchant, "/v2/checkout/orders/" + purchase.orderId, headers, signal);
-    const units = order?.purchase_units;
-    if (order?.id !== purchase.orderId || order.intent !== "CAPTURE" || order.status !== "COMPLETED" ||
-        !Array.isArray(units) || units.length !== 1) return false;
-    const [unit] = units;
-    const captures = unit?.payments?.captures;
-    if (unit?.payee?.merchant_id !== merchant.id ||
-        !Array.isArray(captures) || captures.length !== 1 || !paypalId.test(captures[0]?.id ?? "")) return false;
-    const capture = await json(merchant, "/v2/payments/captures/" + captures[0].id, headers, signal);
-    const amount = capture?.amount;
-    return capture?.id === captures[0].id && capture.status === "COMPLETED" && capture.final_capture === true &&
-      amount?.currency_code === purchase.currency && typeof amount.value === "string" &&
-      /^\d{1,9}(?:\.\d{1,2})?$/.test(amount.value) && Number(amount.value) === Number(purchase.amount);
+  async function paidThrough(account, subscription) {
+    const plan = plans.get(subscription.plan);
+    const merchant = merchants.get(plan.merchant);
+    const headers = { Authorization: "Bearer " + await accessToken(merchant) };
+    const signal = AbortSignal.timeout(5000);
+    const endpoint = "/v1/billing/subscriptions/" + subscription.id;
+    const [remote, remotePlan] = await Promise.all([
+      json(merchant, endpoint, headers, signal),
+      json(merchant, "/v1/billing/plans/" + plan.id, headers, signal)
+    ]);
+    const now = Date.now();
+    const starts = Date.parse(remote?.start_time);
+    const cycles = remotePlan?.billing_cycles;
+    if (remote?.id !== subscription.id || remote.custom_id !== account || remote.plan_id !== plan.id ||
+        !eligibleStatuses.has(remote.status) || !Number.isFinite(starts) || starts > now ||
+        remote.plan_overridden === true || (remote.quantity != null && Number(remote.quantity) !== 1) ||
+        remotePlan?.id !== plan.id || cycles?.length !== 1) return 0;
+    const [cycle] = cycles;
+    if (cycle.tenure_type !== "REGULAR" || cycle.frequency?.interval_unit !== plan.intervalUnit ||
+        cycle.frequency?.interval_count !== plan.intervalCount || !matchesAmount(cycle.pricing_scheme?.fixed_price, plan) ||
+        Number(remotePlan.payment_preferences?.setup_fee?.value ?? 0) !== 0 ||
+        remotePlan.payment_preferences?.auto_bill_outstanding === true) return 0;
+
+    // A settled payment older than a full cycle cannot confer current access.
+    const longestDays = plan.intervalUnit === "DAY" ? plan.intervalCount :
+      plan.intervalUnit === "WEEK" ? plan.intervalCount * 7 : Math.min(countInMonths(plan) * 31, 366);
+    const since = Math.max(starts, now - longestDays * dayMs);
+    const range = new URLSearchParams({
+      start_time: new Date(since).toISOString(),
+      end_time: new Date(now + 1000).toISOString()
+    });
+    const history = await json(merchant, endpoint + "/transactions?" + range, headers, signal);
+    if (!Array.isArray(history?.transactions) || history.total_pages > 1) return 0;
+    let latestTime = -Infinity;
+    let latestPayment;
+    for (const payment of history.transactions) {
+      const time = Date.parse(payment?.time);
+      if (!Number.isFinite(time) || time < since || time > now || !settledStatuses.has(payment?.status)) continue;
+      if (time > latestTime || (time === latestTime && payment.status !== "COMPLETED")) {
+        latestTime = time;
+        latestPayment = payment;
+      }
+    }
+    if (latestPayment?.status !== "COMPLETED" || !paypalId.test(latestPayment.id ?? "") ||
+        !matchesAmount(latestPayment.amount_with_breakdown?.gross_amount, plan)) return 0;
+    return cycleEnd(latestTime, plan);
   }
 
   function developer(id) {
@@ -93,23 +155,24 @@ function createPayments(configPath, fetchPayPal = fetch) {
       else verifiedDevelopers.delete(id);
     },
     async refresh(id) {
-      const purchase = purchases.get(id);
-      if (developer(id) || !purchase || purchase.expiresAt <= Date.now()) return;
+      const subscription = subscriptions.get(id);
+      if (developer(id) || !subscription) return;
       const previous = checks.get(id);
       if (previous?.pending) return previous.pending;
       if (previous?.expiresAt > Date.now()) return;
       const check = { expiresAt: 0 };
       checks.set(id, check);
-      check.pending = paid(purchase).catch(() => false).then(approved => {
-        check.approved = approved;
-        check.expiresAt = Date.now() + (approved ? recheckMs : 5_000);
+      check.pending = paidThrough(id, subscription).catch(() => 0).then(until => {
+        check.paidThrough = until;
+        check.expiresAt = Date.now() + (until > Date.now() ? recheckMs : 5_000);
       }).finally(() => { delete check.pending; });
       return check.pending;
     },
     allows(id) {
       if (developer(id)) return true;
       const check = checks.get(id);
-      return purchases.get(id)?.expiresAt > Date.now() && check?.approved === true && check.expiresAt > Date.now();
+      const now = Date.now();
+      return check?.paidThrough > now && check.expiresAt > now;
     }
   };
 }

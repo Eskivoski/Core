@@ -205,11 +205,10 @@ test("Supabase account recovers its saved seat and cannot list or open another a
     const preload = path.join(root, "paypal-fixture.cjs");
     fs.writeFileSync(credentials, "sandbox-client:sandbox-secret");
     fs.writeFileSync(configuration, JSON.stringify({
-      version: 1, environment: "sandbox",
-      merchants: { sandbox: { id: "MIDWAYMERCHANT", credentialsFile: credentials } },
-      purchases: {
-        ["supabase:" + firstUser]: { merchant: "sandbox", orderId: "ORDER0000001", amount: "12.00", currency: "EUR", expiresAt }
-      },
+      version: 2, environment: "sandbox",
+      merchants: { sandbox: { credentialsFile: credentials } },
+      plans: { monthly: { merchant: "sandbox", id: "P-MONTHLY01", intervalUnit: "MONTH", intervalCount: 1, amount: "12.00", currency: "EUR" } },
+      subscriptions: { ["supabase:" + firstUser]: { plan: "monthly", id: "I-SUBSCRIPTION1" } },
       developers: { ["supabase:" + developerId]: "dev@example.test" }
     }));
     const requests = path.join(root, "paypal-requests");
@@ -226,13 +225,18 @@ globalThis.fetch = async (target, options) => {
     return Response.json({ access_token: "mock", expires_in: 60 });
   }
   if (options.headers.Authorization !== "Bearer mock") return new Response(null, { status: 401 });
-  if (url.pathname === "/v2/checkout/orders/ORDER0000001") return Response.json({
-    id: "ORDER0000001", intent: "CAPTURE", status: "COMPLETED", purchase_units: [
-      { payee: { merchant_id: "MIDWAYMERCHANT" }, payments: { captures: [{ id: "CAPTURE0001" }] } }
-    ]
+  const time = new Date(Date.now() - 10).toISOString();
+  if (url.pathname === "/v1/billing/subscriptions/I-SUBSCRIPTION1") return Response.json({
+    id: "I-SUBSCRIPTION1", plan_id: "P-MONTHLY01", custom_id: "supabase:" + ${JSON.stringify(firstUser)},
+    status: "ACTIVE", start_time: new Date(Date.now() - 1000).toISOString()
   });
-  if (url.pathname === "/v2/payments/captures/CAPTURE0001") return Response.json({
-    id: "CAPTURE0001", status: "COMPLETED", final_capture: true, amount: { value: "12.00", currency_code: "EUR" }
+  if (url.pathname === "/v1/billing/plans/P-MONTHLY01") return Response.json({
+    id: "P-MONTHLY01", billing_cycles: [{ tenure_type: "REGULAR", frequency: { interval_unit: "MONTH", interval_count: 1 },
+      pricing_scheme: { fixed_price: { value: "12.00", currency_code: "EUR" } } }]
+  });
+  if (url.pathname === "/v1/billing/subscriptions/I-SUBSCRIPTION1/transactions") return Response.json({
+    transactions: [{ id: "SALE0000001", status: "COMPLETED", time,
+      amount_with_breakdown: { gross_amount: { value: "12.00", currency_code: "EUR" } } }]
   });
   return new Response(null, { status: 404 });
 };
@@ -286,11 +290,11 @@ globalThis.fetch = async (target, options) => {
     assert.equal((await join(free)).status, 403);
     assert.equal((await join(developer)).status, 200);
     assert.equal((await request(paymentsServer, room + "/estado", { cookies: [free] })).status, 401);
-    assert.equal(fs.readFileSync(requests, "utf8").trim().split(/\r?\n/).length, 3);
+    assert.equal(fs.readFileSync(requests, "utf8").trim().split(/\r?\n/).length, 4);
 
     await paymentsServer.stop();
     const changed = JSON.parse(fs.readFileSync(configuration, "utf8"));
-    changed.merchants.sandbox.id = "SOMEOTHERMERCHANT";
+    changed.plans.monthly.id = "P-DIFFERENT";
     changed.developers = {};
     fs.writeFileSync(configuration, JSON.stringify(changed));
     const changedServer = await makePaymentsServer();

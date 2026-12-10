@@ -39,22 +39,23 @@ The pilot re-reads the private store on each authorization check. To exercise re
 
 When Supabase Auth is configured, Core accepts verified email accounts and provides their saved-game list to Website. Core associates a room with the provider's verified account ID. Scenario data, client requests and game AI have no authority to issue references or approve paid access.
 
-## P1 PayPal access verification
+## P1 PayPal subscription access
 
-Test on a separate service, base path, save directory and Supabase project. Use the same HTTPS and reverse-proxy requirements as public demo mode. Set `MIDWAY_PUBLIC_DEMO_ONLY=0`, `MIDWAY_PILOT_LOGIN=0` and `MIDWAY_PAYMENTS_FILE` to a private, versioned JSON configuration. Leave the existing demo service on its current configuration during validation.
+Test on a separate service, base path, save directory and Supabase project. Set
+MIDWAY_PUBLIC_DEMO_ONLY to 0 and MIDWAY_PILOT_LOGIN to 0. Point MIDWAY_PAYMENTS_FILE
+at the private version 2 configuration. The public demo uses its existing settings.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "environment": "sandbox",
-  "merchants": {
-    "shop": { "id": "MERCHANTID123", "credentialsFile": "/run/credentials/midway/paypal-shop" }
+  "merchants": { "primary": { "credentialsFile": "/run/credentials/paypal-primary" } },
+  "plans": {
+    "monthly": { "merchant": "primary", "id": "P-MONTHLY01", "intervalUnit": "MONTH", "intervalCount": 1, "amount": "12.00", "currency": "EUR" },
+    "quarterly": { "merchant": "primary", "id": "P-QUARTER01", "intervalUnit": "MONTH", "intervalCount": 3, "amount": "30.00", "currency": "EUR" }
   },
-  "purchases": {
-    "supabase:e49e5801-504e-4d60-bf93-d62b7a0747fe": {
-      "merchant": "shop", "orderId": "ORDERID123", "amount": "12.00",
-      "currency": "EUR", "expiresAt": 1893456000000
-    }
+  "subscriptions": {
+    "supabase:e49e5801-504e-4d60-bf93-d62b7a0747fe": { "plan": "quarterly", "id": "I-SUBSCRIPTION1" }
   },
   "developers": {
     "supabase:a61a9042-e2b8-4b99-83f3-f0e111a08851": "developer@example.test"
@@ -62,13 +63,33 @@ Test on a separate service, base path, save directory and Supabase project. Use 
 }
 ```
 
-Keep the file outside the repository and web root, readable only by the service account. Store each REST app's `client_id:secret` in its own protected credentials file. The examples use synthetic data. Pick `sandbox` or `live` for the whole instance. To change the receiving PayPal account, add a merchant entry with a separate credentials file and bind new orders to that entry. Retain the previous merchant and credentials while its purchases are valid. Restart after config changes. Switch to a clean live configuration with real merchant details and no sandbox order bindings only after a real sandbox order has passed verification.
+Use a PayPal Subscriptions plan with a fixed price, one regular cycle, a quantity of
+one, a zero setup fee and automatic collection of outstanding balances disabled.
+Use an operator or trusted enrollment service to set the verified Supabase account
+key as PayPal custom_id when creating the subscription. Record the subscription ID
+and plan against that same key. Checkout stays in the enrollment service.
+Supported interval units are DAY, WEEK, MONTH and YEAR. Calendar cycles use UTC
+and end on the final day of the destination month when needed.
 
-Use an operator or trusted order service to record each PayPal Orders v2 order ID against the verified Supabase account that purchased Midway access. Establish the association in that trusted process. PayPal does not provide an entitlement lookup by the player's sign-in email, and a payment ID entered by a player is not proof of ownership. Record the expected amount, currency and access end time, then update the binding on renewal. This phase verifies an already-captured purchase. It has no checkout, automatic order enrollment or recurring billing.
+Core reads the subscription, plan and payment history using the configured merchant's
+app. The latest settled charge must be completed and match the configured plan amount
+and currency. Access lasts one plan interval from the completed payment. Renewal
+requires a new completed charge. Cancellation preserves time already paid. Refunds
+and reversals on the latest settled charge deny premium access. A pending or failed
+renewal leaves access available through any current paid period. Provider failures
+leave demo access available. Positive results are cached for at most 30 seconds.
 
-Core queries PayPal on the first access check after sign-in for a bound account and rechecks on demand while it is active. The order must belong to the configured merchant and contain one final, completed capture for the expected amount and currency. Cached approvals expire within 30 seconds. Refunds reported on the capture, unsuccessful checks and expired purchases leave demo access available. Revoke a disputed purchase immediately by disabling its account in the access store or removing its order binding and restarting. In public P1, both multiplayer players need current premium access. The private pilot's invitation policy still applies to private pilot deployments.
+Keep the configuration outside the repository and web root, with one protected
+client_id:secret file per merchant app. Keep an existing merchant profile while its
+subscriptions need verification and use a separate profile for a new merchant.
+Restart after a configuration change. To migrate a version 1 developer-only file,
+retain developers, set version to 2, replace purchases with subscriptions, and add
+plans. Link only actual PayPal subscriptions.
 
-For developer access, add the exact email and the stable account ID from the trusted Supabase admin interface. The player still completes email verification, and the provider must confirm the configured address on that account. The grant unlocks the same modes as a payment and skips PayPal calls. It neither records a PayPal payment nor permits account administration. Removing it and restarting ends the grant. After restart or session expiry, developers verify their email again.
+A developer entry requires an exact match between the configured account key and
+the provider-confirmed email. It grants the same game modes and skips PayPal calls.
+Remove the entry and restart to revoke it. P1 requires current access for both
+multiplayer seats.
 
 ## Legacy saves
 
