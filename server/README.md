@@ -62,7 +62,13 @@ Every included scenario service on the public host uses the same Supabase projec
 
 Website reads the offer from `GET /api/welcome-pack/offer`. Creating a subscription and checking the PayPal return both require a verified account and a same-origin JSON POST. Core stores the enrollment against the verified account and reuses the same PayPal request ID on retries. An account with an operator-provisioned binding continues to use that subscription. If checkout reports an existing enrollment after a plan change or a long interruption, reconcile that enrollment in PayPal before provisioning another. With sales disabled, existing paid access can still be checked.
 
-Before enabling sales, run a first charge, renewal, cancellation and refund in Sandbox with the launch configuration. Check that the signed-in player can open each included scenario, a different player cannot use the enrollment, and paid access survives a restart. Confirm the final legal and seller copy before an authorized production test purchase.
+Before enabling sales, point `MIDWAY_PAYMENTS_FILE` at the private Live configuration with `welcomePack.enabled: false`
+and run `node scripts/verify-paypal-live.cjs`. This checks the merchant credentials and selected plan's status and
+terms in Live. The check leaves the running service and the enrollment database alone.
+
+Run a first charge, renewal, cancellation and refund in Sandbox with the launch configuration. Check that the signed-in
+player can open each included scenario, a different player cannot use the enrollment, and paid access survives a restart.
+Confirm the final legal and seller copy before an authorized production test purchase.
 
 ## P1 PayPal subscription access
 

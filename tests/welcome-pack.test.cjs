@@ -141,4 +141,26 @@ test("the Welcome Pack enrolls once in the existing plan and only grants access 
   const closed = openPayments().welcomePack;
   assert.equal(closed.offer, null);
   assert.deepEqual(await closed.create(player, offer), { status: "unavailable" });
+
+  config.environment = "live";
+  config.welcomePack.databaseFile = path.join(root, "unopened-live-db.sqlite");
+  fs.writeFileSync(file, JSON.stringify(config));
+  const liveCalls = [];
+  const checker = createPayments(file, async (target, options) => {
+    const url = new URL(target);
+    assert.equal(url.origin, "https://api-m.paypal.com");
+    liveCalls.push([options.method, url.pathname]);
+    if (url.pathname === "/v1/oauth2/token") return Response.json({ access_token: "mock", expires_in: 3600 });
+    return Response.json({
+      id: planId, status: "ACTIVE", payment_preferences: { auto_bill_outstanding: false },
+      billing_cycles: [{ tenure_type: "REGULAR", total_cycles: 0,
+        frequency: { interval_unit: "MONTH", interval_count: 6 }, pricing_scheme: { fixed_price: amount } }]
+    });
+  }, { checkOnly: true });
+  assert.deepEqual(await checker.verifyLiveOffer(), {
+    environment: "live", checkoutEnabled: false, planId, amount: "30.00",
+    currency: "EUR", intervalCount: 6, intervalUnit: "MONTH"
+  });
+  assert.deepEqual(liveCalls, [["POST", "/v1/oauth2/token"], ["GET", "/v1/billing/plans/" + planId]]);
+  assert.equal(fs.existsSync(config.welcomePack.databaseFile), false);
 });

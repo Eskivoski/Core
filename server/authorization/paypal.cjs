@@ -34,7 +34,7 @@ function matchesAmount(amount, plan) {
     money.test(amount.value) && Number(amount.value) === Number(plan.amount);
 }
 
-function createPayments(configPath, fetchPayPal = fetch) {
+function createPayments(configPath, fetchPayPal = fetch, { checkOnly = false } = {}) {
   const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
   const origin = origins.get(config.environment);
   if (config.version !== 2 || !origin || Object.hasOwn(config, "purchases")) {
@@ -69,6 +69,7 @@ function createPayments(configPath, fetchPayPal = fetch) {
   if (new Set(developers.values()).size !== developers.size) throw new Error("Duplicate Midway developer email");
   const verifiedDevelopers = new Map();
   const checks = new Map();
+  if (checkOnly) return { verifyLiveOffer };
   const welcomePack = config.welcomePack && openWelcomePack(config.welcomePack, config.environment, {
     plans, configuredSubscriptions: subscriptions, request, validateSalePlan, subscriptionEntitlement
   });
@@ -119,6 +120,18 @@ function createPayments(configPath, fetchPayPal = fetch) {
         (Number(remote.taxes?.percentage ?? 0) !== 0 && remote.taxes?.inclusive !== true)) {
       throw new Error("The PayPal plan does not match the advertised offer");
     }
+  }
+
+  async function verifyLiveOffer() {
+    const plan = plans.get(config.welcomePack?.plan);
+    if (config.environment !== "live" || config.welcomePack?.enabled !== false || !plan) {
+      throw new Error("Use a Live payments configuration with a selected plan and Welcome Pack sales closed");
+    }
+    await validateSalePlan(plan);
+    return {
+      environment: "live", checkoutEnabled: false, planId: plan.id, amount: plan.amount,
+      currency: plan.currency, intervalCount: plan.intervalCount, intervalUnit: plan.intervalUnit
+    };
   }
 
   async function subscriptionEntitlement(account, subscription, { includeStatus = false } = {}) {
