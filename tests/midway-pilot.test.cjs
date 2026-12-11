@@ -24,8 +24,8 @@ const freeReference = randomBytes(32).toString("hex");
 const guestReference = randomBytes(32).toString("hex");
 const replacementReference = randomBytes(32).toString("hex");
 
-async function start(store, dataDir, base = "", previous = "", serverFile = path.join(__dirname, "../server/server.cjs"), extraEnv = {}) {
-  const child = spawn(process.execPath, [serverFile], {
+async function start(store, dataDir, base = "", previous = "", serverFile = path.join(__dirname, "../server/server.cjs"), extraEnv = {}, nodeArgs = []) {
+  const child = spawn(process.execPath, [...nodeArgs, serverFile], {
     env: { ...process.env, HOST: "127.0.0.1", PORT: "0", PUBLIC_ORIGIN: "",
       PUBLIC_BASE_PATH: base, PREVIOUS_BASE_PATHS: previous, TRUSTED_PROXY_IP: "",
       LIBRARY_DIR: library, SCENARIO_ID: scenarioId, MIDWAY_ACCESS_FILE: store,
@@ -93,6 +93,7 @@ function action(server, api, cookies, snapshot, cmd) {
 test("Supabase account recovers its saved seat and cannot list or open another account's rooms", async t => {
   const firstUser = "e49e5801-504e-4d60-bf93-d62b7a0747fe";
   const secondUser = "8c53589c-38c8-4305-b29d-c66364efdc25";
+  const developerId = "a61a9042-e2b8-4b99-83f3-f0e111a08851";
   const users = new Map([["host@example.test", firstUser], ["guest@example.test", secondUser]]);
   const codes = new Map();
   const provider = http.createServer(async (req, res) => {
@@ -106,7 +107,7 @@ test("Supabase account recovers its saved seat and cannot list or open another a
     if (req.url === "/auth/v1/verify" && id && data.type === "email" && codes.get(data.email) === data.token) {
       codes.delete(data.email);
       return res.end(JSON.stringify({ access_token: "provider-token", expires_in: 3600,
-        user: { id, email_confirmed_at: new Date().toISOString() } }));
+        user: { id, email: data.email, email_confirmed_at: new Date().toISOString() } }));
     }
     res.writeHead(400);
     res.end("{}");
@@ -195,6 +196,163 @@ test("Supabase account recovers its saved seat and cannot list or open another a
     assert.equal((await request(publicServer, `/api/partida/${id}/estado`, { cookies: [free] })).status, 200);
     assert.deepEqual(await (await request(publicServer, "/api/partidas", { cookies: [entitled] })).json(), { games: [] });
     assert.equal((await request(publicServer, `/api/partida/${id}/estado`, { cookies: [entitled] })).status, 401);
+  });
+
+  await t.test("P1 validates paid hosts, admits verified sponsored guests, and skips PayPal for developers", async t => {
+    const port = provider.address().port;
+    const credentials = path.join(root, "merchant-token");
+    const configuration = path.join(root, "payments.json");
+    const preload = path.join(root, "paypal-fixture.cjs");
+    fs.writeFileSync(credentials, "sandbox-client:sandbox-secret");
+    fs.writeFileSync(configuration, JSON.stringify({
+      version: 2, environment: "sandbox",
+      merchants: { sandbox: { credentialsFile: credentials } },
+      plans: { monthly: { merchant: "sandbox", id: "P-MONTHLY01", intervalUnit: "MONTH", intervalCount: 1, amount: "12.00", currency: "EUR" } },
+      subscriptions: { ["supabase:" + firstUser]: { plan: "monthly", id: "I-SUBSCRIPTION1" } },
+      developers: { ["supabase:" + developerId]: "dev@example.test" }
+    }));
+    const requests = path.join(root, "paypal-requests");
+    fs.writeFileSync(preload, `
+const fs = require("node:fs");
+const fetchProvider = globalThis.fetch;
+globalThis.fetch = async (target, options) => {
+  const url = new URL(target);
+  if (url.hostname === "127.0.0.1") return fetchProvider(target, options);
+  fs.appendFileSync(${JSON.stringify(requests)}, url.pathname + "\\n");
+  if (url.origin !== "https://api-m.sandbox.paypal.com") return new Response(null, { status: 404 });
+  if (url.pathname === "/v1/oauth2/token" && options.method === "POST" &&
+      options.headers.Authorization === "Basic " + Buffer.from("sandbox-client:sandbox-secret").toString("base64")) {
+    return Response.json({ access_token: "mock", expires_in: 60 });
+  }
+  if (options.headers.Authorization !== "Bearer mock") return new Response(null, { status: 401 });
+  const time = new Date(Date.now() - 10).toISOString();
+  if (url.pathname === "/v1/billing/subscriptions/I-SUBSCRIPTION1") return Response.json({
+    id: "I-SUBSCRIPTION1", plan_id: "P-MONTHLY01", custom_id: "supabase:" + ${JSON.stringify(firstUser)},
+    status: "ACTIVE", start_time: new Date(Date.now() - 1000).toISOString()
+  });
+  if (url.pathname === "/v1/billing/plans/P-MONTHLY01") return Response.json({
+    id: "P-MONTHLY01", payment_preferences: { auto_bill_outstanding: false }, billing_cycles: [{ tenure_type: "REGULAR", frequency: { interval_unit: "MONTH", interval_count: 1 },
+      pricing_scheme: { fixed_price: { value: "12.00", currency_code: "EUR" } } }]
+  });
+  if (url.pathname === "/v1/billing/subscriptions/I-SUBSCRIPTION1/transactions") return Response.json({
+    transactions: [{ id: "SALE0000001", status: "COMPLETED", time,
+      amount_with_breakdown: { gross_amount: { value: "12.00", currency_code: "EUR" } } }]
+  });
+  return new Response(null, { status: 404 });
+};
+`);
+    users.set("dev@example.test", developerId);
+    const makePaymentsServer = async () => {
+      const instance = await start(store, path.join(root, "payments-saves"), "/play/midway", "", undefined, {
+        PUBLIC_ORIGIN: "https://demo.example.test", MIDWAY_PILOT_LOGIN: "0", MIDWAY_PUBLIC_DEMO_ONLY: "0",
+        MIDWAY_PAYMENTS_FILE: configuration,
+        MIDWAY_SUPABASE_AUTH_URL: `http://127.0.0.1:${port}/auth/v1`,
+        MIDWAY_SUPABASE_PUBLISHABLE_KEY: "test-key", MIDWAY_SESSION_SECRET_FILE: secret
+      }, ["--require", preload]);
+      t.after(() => instance.stop());
+      return instance;
+    };
+    const paymentsServer = await makePaymentsServer();
+    const login = async (email, server = paymentsServer) => {
+      assert.equal((await request(server, "/api/access/email/send", { data: { email } })).status, 200);
+      const verified = await request(server, "/api/access/email/verify", { data: { email, token: "123456" } });
+      assert.equal(verified.status, 200);
+      return cookie(verified);
+    };
+    const eligibility = async (session, server = paymentsServer) => (await request(server, "/api/access", {
+      cookies: session ? [session] : []
+    })).json();
+    assert.deepEqual(await eligibility(), { signedIn: false, modes: [], pilotLogin: false,
+      supabaseLogin: true, accountSession: false, publicDemo: false, publicPayments: true, scenarioId });
+    const found = await request(paymentsServer, "/api/access?scenarioId=" + scenarioId);
+    assert.equal((await found.json()).scenarioId, scenarioId);
+    assert.equal((await request(paymentsServer, "/api/access?scenarioId=other-scenario")).status, 404);
+    const oldDeveloper = await login("dev@example.test", server);
+    const developer = await login("dev@example.test");
+    assert.deepEqual((await eligibility(oldDeveloper)).modes, ["demo"]);
+    assert.equal((await eligibility(oldDeveloper)).accountEmail, undefined);
+    const developerAccess = await eligibility(developer);
+    assert.deepEqual(developerAccess.modes, ["demo", "ai", "pvp"]);
+    assert.equal(developerAccess.accountEmail, "dev@example.test");
+    assert.equal((await createRoom(paymentsServer, "ai", developer)).status, 201);
+    assert.equal((await createRoom(paymentsServer, "pvp", developer)).status, 201);
+    assert.equal(fs.existsSync(requests), false);
+    const free = await login("guest@example.test");
+    assert.deepEqual((await eligibility(free)).modes, ["demo"]);
+    assert.equal((await createRoom(paymentsServer, "demo", free)).status, 201);
+    assert.equal((await createRoom(paymentsServer, "ai", free)).status, 403);
+    assert.equal((await createRoom(paymentsServer, "pvp", free)).status, 403);
+    assert.equal(fs.existsSync(requests), false);
+    const paidSession = await login("host@example.test");
+    assert.deepEqual((await eligibility(paidSession)).modes, ["demo", "ai", "pvp"]);
+    assert.equal((await createRoom(paymentsServer, "ai", paidSession)).status, 201);
+    const created = await createRoom(paymentsServer, "pvp", paidSession);
+    assert.equal(created.status, 201);
+    const { id } = await created.json();
+    const room = "/api/partida/" + id;
+    const snapshot = await (await request(paymentsServer, room + "/estado", { cookies: [paidSession] })).json();
+    assert.ok(snapshot.invite);
+    assert.equal(snapshot.invitationQuota.limit, 3);
+    assert.equal(snapshot.invitationQuota.used, 0);
+    const join = session => request(paymentsServer, room + "/entrar", {
+      data: { invite: snapshot.invite }, cookies: [session]
+    });
+    assert.equal((await join()).status, 403);
+    const [guestJoin, guestRetry] = await Promise.all([join(free), join(free)]);
+    assert.equal(guestJoin.status, 200);
+    assert.equal(guestRetry.status, 200);
+    const guestState = await guestJoin.json();
+    assert.equal(guestState.joined, true);
+    assert.equal(guestState.invitationQuota, undefined);
+    assert.equal((await join(developer)).status, 403);
+    const hostState = await (await request(paymentsServer, room + "/estado", { cookies: [paidSession] })).json();
+    assert.equal(hostState.invitationQuota.used, 1);
+    assert.equal((await action(paymentsServer, room, [paidSession], hostState, { kind: "ready" })).status, 200);
+    const started = await action(paymentsServer, room, [free], guestState, { kind: "ready" });
+    assert.equal(started.status, 200);
+    assert.equal((await started.json()).game.phase, "play");
+    const guestGames = await (await request(paymentsServer, "/api/partidas", { cookies: [free] })).json();
+    assert.ok(guestGames.games.some(game => game.id === id));
+    assert.deepEqual((await eligibility(free)).modes, ["demo"]);
+
+    const second = await createRoom(paymentsServer, "pvp", paidSession);
+    assert.equal(second.status, 201);
+    const secondRoom = "/api/partida/" + (await second.json()).id;
+    const secondState = await (await request(paymentsServer, secondRoom + "/estado", { cookies: [paidSession] })).json();
+    const joinSecond = (instance, session) => request(instance, secondRoom + "/entrar", {
+      data: { invite: secondState.invite }, cookies: [session]
+    });
+    const denied = await joinSecond(paymentsServer, free);
+    assert.equal(denied.status, 409);
+    assert.deepEqual(await denied.json(), { error: "invitation_scenario" });
+    assert.equal((await joinSecond(paymentsServer, developer)).status, 200);
+    const afterOwnAccess = await (await request(paymentsServer, secondRoom + "/estado", { cookies: [paidSession] })).json();
+    assert.equal(afterOwnAccess.invitationQuota.used, 1);
+    assert.equal((await request(paymentsServer, "/api/access/email/logout", { cookies: [developer], data: {} })).status, 200);
+    assert.deepEqual((await eligibility(developer)).modes, ["demo"]);
+    assert.equal((await request(paymentsServer, secondRoom + "/estado", { cookies: [developer] })).status, 403);
+    assert.equal(fs.readFileSync(requests, "utf8").trim().split(/\r?\n/).length, 4);
+
+    await paymentsServer.stop();
+    const savedRoomFile = path.join(root, "payments-saves", id + ".bin");
+    const legacyRoom = v8.deserialize(fs.readFileSync(savedRoomFile));
+    delete legacyRoom.guestSponsored;
+    fs.writeFileSync(savedRoomFile, v8.serialize(legacyRoom));
+    const restarted = await makePaymentsServer();
+    assert.equal((await request(restarted, room + "/estado", { cookies: [free] })).status, 200);
+    assert.equal((await request(restarted, secondRoom + "/estado", { cookies: [developer] })).status, 403);
+    const restored = await (await request(restarted, room + "/estado", { cookies: [paidSession] })).json();
+    assert.equal(restored.invitationQuota.used, 1);
+    await restarted.stop();
+    const changed = JSON.parse(fs.readFileSync(configuration, "utf8"));
+    changed.plans.monthly.id = "P-DIFFERENT";
+    changed.developers = {};
+    fs.writeFileSync(configuration, JSON.stringify(changed));
+    const changedServer = await makePaymentsServer();
+    assert.deepEqual((await eligibility(paidSession, changedServer)).modes, ["demo"]);
+    assert.deepEqual((await eligibility(developer, changedServer)).modes, ["demo"]);
+    assert.equal((await request(changedServer, room + "/estado", { cookies: [paidSession] })).status, 403);
+    assert.equal((await request(changedServer, room + "/estado", { cookies: [free] })).status, 403);
   });
 });
 

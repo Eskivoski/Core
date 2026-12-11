@@ -37,7 +37,79 @@ Public demo mode ignores pilot references and premium grants. `GET /api/access` 
 
 The pilot re-reads the private store on each authorization check. To exercise revocation, set `revoked: true` on a reference entry or set the relevant subscription status to `revoked`. Publish updates to that store with an atomic replacement. Keep its ownership and filesystem permissions restricted to the operating account and the trusted identity service.
 
-When Supabase Auth is configured, Core accepts verified email accounts and provides their saved-game list to Website. Core associates a room with the provider's verified account ID. A future payments adapter can reconcile confirmed PayPal subscriptions and update entitlements. PayPal credentials, code that approves payments and email records belong outside the game process. Scenario data, client requests and game AI have no authority to issue references or approve subscriptions.
+When Supabase Auth is configured, Core accepts verified email accounts and provides their saved-game list to Website. Core associates a room with the provider's verified account ID. Scenario data, client requests and game AI have no authority to issue references or approve paid access.
+
+## P1 PayPal subscription access
+
+Test on a separate service, base path, save directory and Supabase project. Set
+MIDWAY_PUBLIC_DEMO_ONLY to 0 and MIDWAY_PILOT_LOGIN to 0. Point MIDWAY_PAYMENTS_FILE
+at the private version 2 configuration. The public demo uses its existing settings.
+
+```json
+{
+  "version": 2,
+  "environment": "sandbox",
+  "merchants": { "primary": { "credentialsFile": "/run/credentials/paypal-primary" } },
+  "plans": {
+    "monthly": { "merchant": "primary", "id": "P-MONTHLY01", "intervalUnit": "MONTH", "intervalCount": 1, "amount": "12.00", "currency": "EUR" },
+    "quarterly": { "merchant": "primary", "id": "P-QUARTER01", "intervalUnit": "MONTH", "intervalCount": 3, "amount": "30.00", "currency": "EUR" }
+  },
+  "subscriptions": {
+    "supabase:e49e5801-504e-4d60-bf93-d62b7a0747fe": { "plan": "quarterly", "id": "I-SUBSCRIPTION1" }
+  },
+  "developers": {
+    "supabase:a61a9042-e2b8-4b99-83f3-f0e111a08851": "developer@example.test"
+  }
+}
+```
+
+Use a PayPal Subscriptions plan with a fixed price, one regular cycle, a quantity of
+one, a zero setup fee and automatic collection of outstanding balances disabled.
+Use an operator or trusted enrollment service to set the verified Supabase account
+key as PayPal custom_id when creating the subscription. Record the subscription ID
+and plan against that same key. Checkout stays in the enrollment service.
+Supported interval units are DAY, WEEK, MONTH and YEAR. Calendar cycles use UTC
+and end on the final day of the destination month when needed.
+
+Core reads the subscription, plan and payment history using the configured merchant's
+app. The latest settled charge must be completed and match the configured plan amount
+and currency. Access lasts one plan interval from the completed payment. Renewal
+requires a new completed charge. Cancellation preserves time already paid. Refunds
+and reversals on the latest settled charge deny premium access. A pending or failed
+renewal leaves access available through any current paid period. Provider failures
+leave demo access available. Positive results are cached for at most 30 seconds.
+
+Keep the configuration outside the repository and web root, with one protected
+client_id:secret file per merchant app. Keep an existing merchant profile while its
+subscriptions need verification and use a separate profile for a new merchant.
+Restart after a configuration change. To migrate a version 1 developer-only file,
+retain developers, set version to 2, replace purchases with subscriptions, and add
+plans. Link only actual PayPal subscriptions.
+
+A developer entry requires an exact match between the configured account key and
+the provider-confirmed email for the current sign-in session. It grants the same
+game modes and skips PayPal calls. Sign in again after a restart to restore the
+grant. Remove the entry and restart to revoke access. P1 requires current access
+for the host. A guest needs a verified player profile and a valid invitation.
+Email verification creates the profile. Existing verified accounts keep their
+account IDs. The host can sponsor a guest for that game while the host's access
+remains active. An invitation used with the guest's own premium access does not
+use the host's quota.
+
+Set `MIDWAY_INVITATIONS_LIMIT` to change the default of three sponsored games per
+host per month. Each sponsored game in the period must use a different scenario.
+The period starts at the monthly UTC anniversary of the subscription's start
+time in PayPal. For developer-only access it starts at the monthly anniversary
+of the profile's creation. The first accepted invitation uses one slot. Reopening
+the game or retrying the same invitation does not use another slot.
+
+Core stores profile IDs, scenario IDs, room IDs and accepted invitation times in
+SQLite. It does not store emails or PayPal credentials there. By default the DB
+is `profiles-and-invitations.sqlite` in `DATA_DIR`. For multiple scenario services,
+set `MIDWAY_INVITATIONS_DB` to the same absolute path on a local disk for every
+service, with a private parent directory writable by those services. Include that
+database in backups. This P1 store requires Node.js 22.13 or later. Existing rooms
+keep their seats, and the quota counts invitations accepted with the new store.
 
 ## Legacy saves
 
