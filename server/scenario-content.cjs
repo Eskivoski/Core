@@ -5,12 +5,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const identifier = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
-const overrideFields = new Set(["speed", "sea", "air", "fuel", "service"]);
 const profilePath = "units/visual-profiles.json";
 const counterColor = /^#[0-9a-f]{6}$/i;
 const counterLabel = /^[^\s\p{C}](?:[^\p{C}]{0,22}[^\s\p{C}])?$/u;
 
-function loadScenario(library, id) {
+// Default for existing single-scenario callers. A content adapter supplies the
+// deployment layout, configurable fields and rendering assets, never file paths to open directly.
+function loadScenario(library, id, content = require("./adapters/midway-1942/content.cjs")) {
   assert.match(id, identifier);
   const root = fs.realpathSync(library);
   const scenarioDirectory = "scenarios/" + id + "/";
@@ -25,7 +26,9 @@ function loadScenario(library, id) {
   const manifest = parse(scenarioDirectory + "scenario.json");
   assert.equal(manifest.id, id);
   assert.equal(manifest.schemaVersion, 1);
-  assert.ok(Number.isInteger(manifest.version) && manifest.version > 0, "Invalid scenario version");
+  assert.ok(Number.isSafeInteger(manifest.version) && manifest.version > 0, "Invalid scenario version");
+  assert.match(manifest.ruleset, identifier, "Invalid ruleset");
+  assert.ok(Number.isSafeInteger(manifest.rulesVersion) && manifest.rulesVersion > 0, "Invalid rules version");
   const contentIds = new Set([id]);
   function register(contentId) {
     assert.match(contentId, identifier);
@@ -45,20 +48,6 @@ function loadScenario(library, id) {
   const balance = loadAsset(manifest.balance);
   const map = loadAsset(manifest.map);
   const objectives = loadAsset(manifest.objectives);
-  assert.ok([objectives.fullMinutes, objectives.demoMinutes].every(n => Number.isInteger(n) && n > 0) &&
-    objectives.demoMinutes <= objectives.fullMinutes, "Invalid scenario time limits");
-  assert.ok(deployment.surface.some(entry => entry.id === objectives.airfieldVictoryTarget &&
-    entry.side === "us" && entry.fixed), "Unknown victory objective target");
-  const dimensions = [map.width, map.height];
-  assert.ok(dimensions.every(n => Number.isFinite(n) && n > 0), "Invalid map dimensions");
-  assert.ok([map.anchor.x, map.anchor.y].every((n, i) => Number.isFinite(n) && n >= 0 && n <= dimensions[i]),
-    "Invalid map anchor");
-  for (const zone of Object.values(map.zones)) {
-    assert.ok([zone.axisDegrees, zone.halfDegrees, zone.inner, zone.outer].every(Number.isFinite) &&
-      zone.halfDegrees > 0 && zone.halfDegrees <= 180 && zone.inner >= 0 && zone.outer > zone.inner,
-    "Invalid deployment zone");
-  }
-  assert.deepEqual(Object.keys(map.zones).sort(), ["jp", "us"]);
 
   const registry = new Map();
   for (const category of fs.readdirSync(path.join(root, "units"), { withFileTypes: true })) {
@@ -94,7 +83,7 @@ function loadScenario(library, id) {
 
   const elements = new Map();
   const counters = new Map();
-  for (const entry of [...deployment.surface, ...deployment.groups]) {
+  for (const entry of content.instances(deployment)) {
     assert.match(entry.id, identifier);
     const traceId = id + ".instance." + entry.id;
     register(traceId);
@@ -118,22 +107,14 @@ function loadScenario(library, id) {
   for (const [typeId, fields] of Object.entries(overrides)) {
     assert.ok(usedTypes.has(typeId), "Override for unknown scenario unit: " + typeId);
     for (const [field, value] of Object.entries(fields)) {
-      assert.ok(overrideFields.has(field) && Object.hasOwn(registry.get(typeId), field) &&
+      assert.ok(content.overrideFields.has(field) && Object.hasOwn(registry.get(typeId), field) &&
         Number.isFinite(value) && value >= 0, "Invalid unit override: " + typeId + "." + field);
     }
   }
 
-  function art(file) {
-    const shape = read(file).match(/<path\b[^>]*\bd="([Mm][0-9A-Za-z.,\s-]+)"/)?.[1];
-    assert.ok(shape, "Missing canvas-compatible SVG path: " + file);
-    return shape;
-  }
-  const carrierSilhouette = "units/naval/silhouettes/carrier.svg";
-  const artwork = { carrier: art(fs.existsSync(path.join(root, carrierSilhouette))
-    ? carrierSilhouette : "assets/midway/carrier.svg") };
+  const artwork = content.loadArtwork([...usedTypes].map(typeId => registry.get(typeId)), read);
   const units = Object.fromEntries([...usedTypes].map(typeId => {
     const { silhouette, id: libraryId, schemaVersion, ...unit } = registry.get(typeId);
-    artwork[unit.kind === "island" ? "island" : unit.key] = art(silhouette);
     return [libraryId, { ...unit, ...overrides[typeId] }];
   }));
   return { manifest, deployment, balance, map, objectives, units, artwork, elements, counters };

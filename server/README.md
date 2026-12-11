@@ -129,6 +129,33 @@ service, with a private parent directory writable by those services. Include tha
 database in backups. This P1 store requires Node.js 22.13 or later. Existing rooms
 keep their seats, and the quota counts invitations accepted with the new store.
 
+## Room and replay versions
+
+The V8 room file, authorized state and finished replay share four fields.
+
+| Field | Current meaning |
+|---|---|
+| `scenario` | Manifest identity with `id`, `version`, `ruleset` and `rulesVersion`. |
+| `definition` | Schema version 1 and SHA-256 of the resolved manifest, deployment, map, objectives, balance, unit types, artwork and any resolved counters. |
+| `saveVersion` | Room container format 1, independent of the live room version and seat revision. |
+| `historyVersion` | Format 1 for the ordered snapshots, reports and audit. New captures include the group's original and assigned base. Older captures may only have the base at that instant. |
+
+This service loads one definition at startup. Keep matching Core and Library
+releases for existing rooms. Recovery checks the complete identity, format,
+state and history before the seven-day expiry policy applies. Incompatible
+files stay on disk, outside the active room list. Check the recovery log for
+the mismatch. An authorized participant requesting that room receives HTTP
+409 with `incompatible_room`. Other callers receive 404. To investigate,
+use a copy of the saves with the matching release and a separate data
+directory. Never run two writers against the same directory.
+
 ## Legacy saves
+
+Files without any format markers use the IC 004 / early pilot reader.
+It requires the original Midway definition, verified against Library
+`db385da` without later historical labels and counter styling. A pilot room
+with player bindings must also carry its original four-field scenario identity.
+After validation the server upgrades the room in memory and writes the new
+metadata on the next ordinary save. Partial version headers are rejected.
 
 A save from the previous server may have seat hashes but no verified account IDs. Before migrating live saves, an operator needs to establish the mapping from existing room and side to verified account through a trusted process. During the pilot that mapping can be supplied as `legacyRooms[roomId][side] = accountId` in the private store. The browser still needs the original seat cookie. A premium legacy room still requires the bound host's entitlement. An unbound room is preserved and access is denied. Retain the original room IDs, seat credentials and runtime group IDs. The offline AI 015 JSON format is outside this migration.

@@ -7,6 +7,7 @@ const path = require("node:path");
 const v8 = require("node:v8");
 const { performance } = require("node:perf_hooks");
 const { loadScenario } = require("./scenario-content.cjs");
+const { createRoomFormat, roomMetadata } = require("./room-format.cjs");
 const { cookieName, createPolicy } = require("./authorization/policy.cjs");
 const { createEmailLimiter, createSupabaseAuth } = require("./authorization/supabase.cjs");
 const { createPayments } = require("./authorization/paypal.cjs");
@@ -16,10 +17,9 @@ const { projectCounters } = require("./adapters/midway-1942/counters.cjs");
 
 const scenario = loadScenario(process.env.LIBRARY_DIR || path.join(__dirname, "../../Library"),
   process.env.SCENARIO_ID || "midway-1942");
-const { id: scenarioId, version: scenarioVersion, ruleset, rulesVersion } = scenario.manifest;
-if (ruleset !== "aeronaval.midway" || rulesVersion !== 1) throw new Error("Unsupported ruleset or version: " + ruleset);
-const scenarioRevision = { id: scenarioId, version: scenarioVersion, ruleset, rulesVersion };
-const { engine: M, clientScript } = createSimulation(scenario);
+const { id: scenarioId } = scenario.manifest;
+const { engine: M, clientScript, sides, modes, restore } = createSimulation(scenario);
+const format = createRoomFormat(scenario, restore);
 if (!process.env.MIDWAY_ACCESS_FILE) throw new Error("Set MIDWAY_ACCESS_FILE to a private authorization store");
 const modulePath = name => path.join(__dirname, "../engine/modules/aeronaval", name);
 const source = fs.readFileSync(modulePath("midway-engine.js"), "utf8").replace(/\r\n/g, "\n");
@@ -82,15 +82,12 @@ const chatLimit = 80;
 const chatLength = 240;
 const chatInterval = 750;
 const rooms = new Map();
+const unavailable = new Map();
 const creation = new Map();
 const token = () => randomBytes(24).toString("hex");
 const epoch = randomBytes(12).toString("hex");
 const hash = value => createHash("sha256").update(value).digest("hex");
 const speeds = [.5, 1, 2, 4];
-const sides = ["us", "jp"];
-const modes = scenario.manifest.modes;
-if (!Array.isArray(modes) || !modes.includes("demo") || new Set(modes).size !== modes.length ||
-    modes.some(mode => !["demo", "ai", "pvp"].includes(mode))) throw new Error("Invalid scenario modes");
 const assets = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/demo", ["index.html", "text/html; charset=utf-8"]],
@@ -107,8 +104,6 @@ const websiteTypes = new Map([
   [".svg", "image/svg+xml"], [".ico", "image/x-icon"], [".woff2", "font/woff2"]
 ]);
 
-const isRecord = value => Boolean(value && Object.getPrototypeOf(value) === Object.prototype);
-
 function canonicalIp(address) {
   if (typeof address !== "string") return undefined;
   const version = isIP(address);
@@ -123,46 +118,46 @@ function clientIp(req) {
   return proxyIp && peer === proxyIp ? canonicalIp(req.headers["x-midway-client-ip"]) ?? peer : peer;
 }
 
-function hasSavedGameState(state) {
-  return isRecord(state) && ["setup", "play", "end"].includes(state.phase) && Number.isFinite(state.time) &&
-    isRecord(state.bases) && isRecord(state.bases.midway) &&
-    Object.values(state.bases).every(base => isRecord(base) && isRecord(base.pos) && Array.isArray(base.route)) &&
-    isRecord(state.flights) && Object.keys(state.flights).length > 0 &&
-    Object.values(state.flights).every(group =>
-      isRecord(group) && Array.isArray(group.elements) && Object.hasOwn(state.bases, group.base)) &&
-    isRecord(state.midwayIntel) && isRecord(state.intel) && isRecord(state.events) &&
-    isRecord(state.airContactNumbers) && sides.every(side =>
-      isRecord(state.intel[side]) && Array.isArray(state.events[side]) && state.airContactNumbers[side] instanceof Map) &&
-    Array.isArray(state.engagements) && Array.isArray(state.reports) && Array.isArray(state.audit);
-}
-
 fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 const invitations = payments ? openInvitations(path.resolve(process.env.MIDWAY_INVITATIONS_DB ||
   path.join(dataDir, "profiles-and-invitations.sqlite")), Number(invitationsLimit)) : null;
 for (const name of fs.readdirSync(dataDir).filter(name => /^[a-f0-9]{24}\.bin$/.test(name))) {
   const file = path.join(dataDir, name);
+  const id = name.slice(0, -4);
+  let room;
   try {
-    const room = v8.deserialize(fs.readFileSync(file));
-    if (room?.id !== name.slice(0, -4) || !Number.isFinite(room.activeAt) ||
-        !hasSavedGameState(room.state)) {
-      throw new Error("Invalid room format");
-    }
+    room = v8.deserialize(fs.readFileSync(file));
+    format.recover(room, id);
+    // Retention applies only to files this process can actually recover.
     if (Date.now() - room.activeAt > lifetime) {
       fs.unlinkSync(file);
       continue;
     }
-    room.mode ??= "pvp";
-    if (room.scenario && Object.entries(scenarioRevision).some(([field, value]) => room.scenario[field] !== value)) {
-      throw new Error("Saved room requires a different scenario or rules version");
-    }
-    M.attachRandom(room.state);
     room.clock = 0;
     room.seen = {};
     if (room.state.phase === "play" && !room.paused) pauseForDisconnect(room);
     rooms.set(room.id, room);
   } catch (error) {
-    console.error("Midway could not recover room %s: %s", name, error.message);
+    console.error("Room %s preserved, recovery failed: %s", name, error.message);
+    if (room?.id === id && room.seats) {
+      const { hostSide, mode, players, seats, guestSponsored } = room;
+      unavailable.set(id, { id, hostSide, mode, players, seats, guestSponsored, scenarioId: room.scenario?.id });
+    }
   }
+}
+
+function missingRoom(req, res, id) {
+  const saved = unavailable.get(id);
+  if (saved) {
+    const account = supabase?.account(req);
+    const side = account ? sides.find(key => saved.seats[key] && saved.players?.[key] === account)
+      : playerSeat(req, saved)?.side;
+    if (side && access.room(req, saved.scenarioId ?? scenarioId, saved, side)) {
+      return json(res, 409, { error: "incompatible_room",
+        message: "Saved room preserved. A compatible scenario, rules and save reader are required." });
+    }
+  }
+  return json(res, 404, { error: "missing" });
 }
 
 function persist(room) {
@@ -281,9 +276,11 @@ function create(side, speed, mode, accountId) {
   const hostKey = token();
   const computerSide = mode !== "pvp" ? M.other(side) : null;
   const invitation = computerSide ? null : token();
+  let id;
+  do { id = randomBytes(12).toString("hex"); } while (fs.existsSync(path.join(dataDir, id + ".bin")));
   const room = {
-    id: randomBytes(12).toString("hex"), hostSide: side, secret: token(), invitation, mode,
-    players: { [side]: accountId }, scenario: scenarioRevision,
+    id, hostSide: side, secret: token(), invitation, mode,
+    players: { [side]: accountId }, ...format.metadata,
     seats: { [side]: seat(hostKey) }, ready: { us: false, jp: false },
     pauseVote: null, paused: false, pauseReason: null, speed, version: 0, clock: 0, activeAt: Date.now(),
     seen: { [side]: Date.now() }, history: [], state: M.create({ human: side, computerSide, demo: mode === "demo" })
@@ -299,7 +296,7 @@ function snapshot(room, side) {
   const starts = invitations && isHost && room.mode === "pvp"
     ? payments.invitationStart(hostAccount, invitations.createdAt(hostAccount)) : null;
   return {
-    game: visibleState(room, side), mode: room.mode, scenario: scenarioRevision,
+    game: visibleState(room, side), mode: room.mode, ...roomMetadata(room),
     epoch, version: room.version,
     revision: room.seats[side].revision, ready: room.ready,
     joined: room.mode !== "pvp" || Boolean(room.seats[M.other(side)]), rivalConnected: isPresent(room, M.other(side)),
@@ -446,7 +443,7 @@ async function dispatch(req, res) {
     if (req.method === "POST" && migration) {
       await body(req);
       const room = rooms.get(migration[1]);
-      if (!room) return json(res, 404, { error: "missing" });
+      if (!room) return missingRoom(req, res, migration[1]);
       const seat = playerSeat(req, room);
       if (!seat) return json(res, 401, { error: "seat" });
       if (payments && room.mode !== "demo") {
@@ -578,7 +575,7 @@ async function dispatch(req, res) {
 
   const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|orden|repeticion|chat)$/.exec(pathname);
   const room = match && rooms.get(match[1]);
-  if (!room) return json(res, 404, { error: "missing" });
+  if (!room) return missingRoom(req, res, match?.[1]);
   const endpoint = match[2];
   const signedAccount = supabase?.account(req);
   const seatedSide = () => signedAccount
@@ -631,7 +628,8 @@ async function dispatch(req, res) {
   if (endpoint === "estado" && req.method === "GET") return json(res, 200, snapshot(room, side));
   if (endpoint === "repeticion" && req.method === "GET") {
     if (room.state.phase !== "end") return json(res, 403, { error: "unfinished" });
-    return json(res, 200, { frames: room.history.map(replayCounters), reports: room.state.reports, audit: room.state.audit });
+    return json(res, 200, { ...roomMetadata(room),
+      frames: room.history.map(replayCounters), reports: room.state.reports, audit: room.state.audit });
   }
   if (endpoint === "chat" && req.method === "POST") {
     const input = await body(req);
