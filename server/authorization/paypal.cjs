@@ -47,6 +47,8 @@ function createPayments(configPath, fetchPayPal = fetch, { checkOnly = false } =
   }));
   const plans = new Map(Object.entries(config.plans).map(([name, plan]) => {
     if (!merchants.has(plan.merchant) || !paypalId.test(plan.id ?? "") || !plan.id.startsWith("P-") ||
+        (plan.productId !== undefined && !/^PROD-[A-Z0-9]{17}$/.test(plan.productId)) ||
+        (plan.totalCycles !== undefined && ![0, 1].includes(plan.totalCycles)) ||
         !Number.isInteger(plan.intervalCount) || plan.intervalCount < 1 ||
         !(plan.intervalCount <= intervalLimits.get(plan.intervalUnit)) ||
         typeof plan.amount !== "string" || !money.test(plan.amount) || Number(plan.amount) <= 0 ||
@@ -106,20 +108,27 @@ function createPayments(configPath, fetchPayPal = fetch, { checkOnly = false } =
 
   function matchingCycle(remotePlan, plan) {
     const cycles = remotePlan?.billing_cycles;
-    if (remotePlan?.id !== plan.id || cycles?.length !== 1) return null;
+    if (remotePlan?.id !== plan.id || cycles?.length !== 1 ||
+        (plan.productId !== undefined && remotePlan.product_id !== plan.productId)) return null;
     const [cycle] = cycles;
     return cycle.tenure_type === "REGULAR" && cycle.frequency?.interval_unit === plan.intervalUnit &&
       cycle.frequency?.interval_count === plan.intervalCount && matchesAmount(cycle.pricing_scheme?.fixed_price, plan) &&
+      (plan.totalCycles === undefined || cycle.total_cycles === plan.totalCycles) &&
       Number(remotePlan.payment_preferences?.setup_fee?.value ?? 0) === 0 &&
       remotePlan.payment_preferences?.auto_bill_outstanding === false ? cycle : null;
   }
 
-  async function validateSalePlan(plan) {
+  async function verifiedPlan(plan) {
     const remote = await request(plan.merchant, "/v1/billing/plans/" + plan.id);
-    if (remote?.status !== "ACTIVE" || matchingCycle(remote, plan)?.total_cycles !== 0 ||
-        (Number(remote.taxes?.percentage ?? 0) !== 0 && remote.taxes?.inclusive !== true)) {
+    if (matchingCycle(remote, plan)?.total_cycles !== (plan.totalCycles ?? 0) ||
+        (Number(remote?.taxes?.percentage ?? 0) !== 0 && remote.taxes?.inclusive !== true)) {
       throw new Error("The PayPal plan does not match the advertised offer");
     }
+    return remote;
+  }
+
+  async function validateSalePlan(plan) {
+    if ((await verifiedPlan(plan)).status !== "ACTIVE") throw new Error("The PayPal plan is not active");
   }
 
   async function verifyLiveOffer() {
@@ -127,10 +136,12 @@ function createPayments(configPath, fetchPayPal = fetch, { checkOnly = false } =
     if (config.environment !== "live" || config.welcomePack?.enabled !== false || !plan) {
       throw new Error("Use a Live payments configuration with a selected plan and Welcome Pack sales closed");
     }
-    await validateSalePlan(plan);
+    const remote = await verifiedPlan(plan);
+    if (!["CREATED", "ACTIVE", "INACTIVE"].includes(remote.status)) throw new Error("Unknown PayPal plan status");
     return {
-      environment: "live", checkoutEnabled: false, planId: plan.id, amount: plan.amount,
-      currency: plan.currency, intervalCount: plan.intervalCount, intervalUnit: plan.intervalUnit
+      environment: "live", checkoutEnabled: false, planId: plan.id, planStatus: remote.status,
+      productId: remote.product_id, amount: plan.amount, currency: plan.currency,
+      intervalCount: plan.intervalCount, intervalUnit: plan.intervalUnit, totalCycles: plan.totalCycles ?? 0
     };
   }
 
@@ -174,7 +185,12 @@ function createPayments(configPath, fetchPayPal = fetch, { checkOnly = false } =
     }
     if (latestPayment?.status !== "COMPLETED" || !paypalId.test(latestPayment.id ?? "") ||
         !matchesAmount(latestPayment.amount_with_breakdown?.gross_amount, plan)) {
-      return includeStatus ? { state: remote.status } : null;
+      if (!includeStatus) return null;
+      // PayPal may report the end of the last cycle before its charge appears in the transactions API.
+      if (plan.totalCycles === 1 && remote.status === "EXPIRED" && !latestPayment && cycleEnd(starts, plan) > now) {
+        return { state: "AWAITING_PAYMENT" };
+      }
+      return { state: remote.status };
     }
     return { paidThrough: cycleEnd(latestTime, plan), starts, state: remote.status };
   }

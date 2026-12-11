@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createPayments } = require("../server/authorization/paypal.cjs");
 
-test("the Welcome Pack enrolls once in the existing plan and only grants access after a settled charge", async t => {
+test("the Welcome Pack keeps access for one paid cycle and renews only with a new approval", async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "eskivoski-pack-"));
   const credentials = path.join(root, "merchant-token");
   fs.writeFileSync(credentials, "sandbox-client:sandbox-secret");
@@ -15,11 +15,13 @@ test("the Welcome Pack enrolls once in the existing plan and only grants access 
   const player = "supabase:e49e5801-504e-4d60-bf93-d62b7a0747fe";
   const existingPlayer = "supabase:a61a9042-e2b8-4b99-83f3-f0e111a08851";
   const planId = "P-ALREADYCONFIGURED";
+  const productId = "PROD-12345678901234567";
   const existingId = "I-ALREADYLINKED";
   const amount = { value: "30.00", currency_code: "EUR" };
   const config = {
     version: 2, environment: "sandbox", merchants: { shop: { credentialsFile: credentials } },
-    plans: { current: { merchant: "shop", id: planId, amount: "30.00", currency: "EUR", intervalUnit: "MONTH", intervalCount: 6 } },
+    plans: { current: { merchant: "shop", id: planId, productId, amount: "30.00", currency: "EUR",
+      intervalUnit: "MONTH", intervalCount: 6, totalCycles: 1 } },
     subscriptions: { [existingPlayer]: { plan: "current", id: existingId } }, developers: {},
     welcomePack: { enabled: true, plan: "current", databaseFile: path.join(root, "pack.sqlite"),
       scenarios: [{ id: "midway-1942", title: "Midway" }],
@@ -43,6 +45,8 @@ test("the Welcome Pack enrolls once in the existing plan and only grants access 
   const transactions = new Map();
   let loseApprovalResponse = false;
   let realPlanPrice = amount.value;
+  let realPlanCycles = 1;
+  let realPlanStatus = "ACTIVE";
 
   function subscription(id, account, status) {
     return { id, custom_id: account, plan_id: planId, status, start_time: new Date().toISOString(),
@@ -64,8 +68,8 @@ test("the Welcome Pack enrolls once in the existing plan and only grants access 
     if (route === "/v1/oauth2/token") return Response.json({ access_token: "mock", expires_in: 3600 });
     assert.equal(options.headers.Authorization, "Bearer mock");
     if (route === "/v1/billing/plans/" + planId) return Response.json({
-      id: planId, status: "ACTIVE", payment_preferences: { auto_bill_outstanding: false },
-      billing_cycles: [{ tenure_type: "REGULAR", total_cycles: 0,
+      id: planId, product_id: productId, status: realPlanStatus, payment_preferences: { auto_bill_outstanding: false },
+      billing_cycles: [{ tenure_type: "REGULAR", total_cycles: realPlanCycles,
         frequency: { interval_unit: "MONTH", interval_count: 6 },
         pricing_scheme: { fixed_price: { ...amount, value: realPlanPrice } } }]
     });
@@ -93,6 +97,7 @@ test("the Welcome Pack enrolls once in the existing plan and only grants access 
 
   let payments = openPayments();
   let pack = payments.welcomePack;
+  assert.equal(pack.offer.renewal, "manual");
   const offer = pack.offer.key;
   const firstTerm = Date.parse("2026-07-15T12:00:00Z");
   assert.equal((await pack.create(player, "wrong offer")).status, "offer-changed");
@@ -102,6 +107,14 @@ test("the Welcome Pack enrolls once in the existing plan and only grants access 
   await assert.rejects(pack.create(player, offer), /advertised offer/);
   assert.equal(requestIds.size, 0, "a price mismatch prevents PayPal checkout");
   realPlanPrice = "30.00";
+  realPlanCycles = 0;
+  await assert.rejects(pack.create(player, offer), /advertised offer/);
+  assert.equal(requestIds.size, 0, "the current offer rejects unlimited billing cycles");
+  realPlanCycles = 1;
+  realPlanStatus = "CREATED";
+  await assert.rejects(pack.create(player, offer), /not active/);
+  assert.equal(requestIds.size, 0, "a draft may be checked but cannot open checkout");
+  realPlanStatus = "ACTIVE";
   loseApprovalResponse = true;
   await assert.rejects(pack.create(player, offer), /response lost/);
 
@@ -121,19 +134,21 @@ test("the Welcome Pack enrolls once in the existing plan and only grants access 
   await payments.refresh(player);
   assert.equal((await pack.finish(player)).status, "pending");
   assert.equal(payments.allows(player, null, "midway-1942"), false);
+  subscriptions.get(newId).status = "EXPIRED";
+  assert.equal((await pack.create(player, offer)).status, "pending", "an unconfirmed first charge prevents a duplicate enrollment");
   completedCharge(newId);
   assert.deepEqual(await pack.finish(player), { status: "paid", paidThrough: firstTerm });
   await payments.refresh(player, null, true);
   assert.equal(payments.allows(player, null, "midway-1942"), true);
   assert.equal(payments.allows(player, null, "another-scenario"), false);
 
-  t.mock.timers.setTime(firstTerm);
-  completedCharge(newId);
-  subscriptions.get(newId).status = "CANCELLED";
-  assert.equal((await pack.create(player, offer)).status, "paid", "cancellation preserves the renewed paid period");
+  assert.equal((await pack.create(player, offer)).status, "paid", "PayPal expiry preserves the paid period");
   assert.equal(requestIds.size, 1);
-  t.mock.timers.setTime(Date.parse("2027-01-15T12:00:00Z"));
+  t.mock.timers.setTime(firstTerm);
   assert.equal((await pack.finish(player)).status, "ended");
+  await payments.refresh(player);
+  assert.equal(payments.allows(player, null, "midway-1942"), false);
+  assert.equal(requestIds.size, 1, "expiry does not initiate a new payment");
   assert.match((await pack.create(player, offer)).approvalUrl, /token=I-SUBSCRIPTION2$/);
 
   config.welcomePack.enabled = false;
@@ -152,14 +167,14 @@ test("the Welcome Pack enrolls once in the existing plan and only grants access 
     liveCalls.push([options.method, url.pathname]);
     if (url.pathname === "/v1/oauth2/token") return Response.json({ access_token: "mock", expires_in: 3600 });
     return Response.json({
-      id: planId, status: "ACTIVE", payment_preferences: { auto_bill_outstanding: false },
-      billing_cycles: [{ tenure_type: "REGULAR", total_cycles: 0,
+      id: planId, product_id: productId, status: "CREATED", payment_preferences: { auto_bill_outstanding: false },
+      billing_cycles: [{ tenure_type: "REGULAR", total_cycles: 1,
         frequency: { interval_unit: "MONTH", interval_count: 6 }, pricing_scheme: { fixed_price: amount } }]
     });
   }, { checkOnly: true });
   assert.deepEqual(await checker.verifyLiveOffer(), {
-    environment: "live", checkoutEnabled: false, planId, amount: "30.00",
-    currency: "EUR", intervalCount: 6, intervalUnit: "MONTH"
+    environment: "live", checkoutEnabled: false, planId, planStatus: "CREATED", productId, amount: "30.00",
+    currency: "EUR", intervalCount: 6, intervalUnit: "MONTH", totalCycles: 1
   });
   assert.deepEqual(liveCalls, [["POST", "/v1/oauth2/token"], ["GET", "/v1/billing/plans/" + planId]]);
   assert.equal(fs.existsSync(config.welcomePack.databaseFile), false);

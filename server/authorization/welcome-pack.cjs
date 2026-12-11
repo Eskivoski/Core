@@ -25,7 +25,8 @@ function openWelcomePack(config, environment, {
   const paypalHost = environment === "live" ? "https://www.paypal.com" : "https://www.sandbox.paypal.com";
   const scenarioIds = scenarios.map(item => item.id);
   const offerKey = createHash("sha256").update(JSON.stringify([
-    environment, plan.merchant, plan.id, plan.amount, plan.currency, plan.intervalCount, plan.intervalUnit, scenarioIds
+    environment, plan.merchant, plan.id, plan.amount, plan.currency, plan.intervalCount, plan.intervalUnit,
+    plan.totalCycles ?? 0, scenarioIds
   ])).digest("hex");
   const { DatabaseSync } = require("node:sqlite");
   fs.closeSync(fs.openSync(databaseFile, "a", 0o600));
@@ -75,7 +76,9 @@ function openWelcomePack(config, environment, {
     const status = await subscriptionEntitlement(account, subscription, { includeStatus: true });
     if (status?.paidThrough > Date.now()) return { status: "paid", paidThrough: status.paidThrough };
     if (status?.state === "APPROVAL_PENDING") return { status: "approval" };
-    if (status?.state === "CANCELLED" || status?.state === "EXPIRED") return { status: "ended" };
+    if (status?.state === "CANCELLED" || status?.state === "EXPIRED") {
+      return { status: "ended" };
+    }
     return { status: "pending" };
   }
 
@@ -136,7 +139,8 @@ function openWelcomePack(config, environment, {
   return {
     origin: page.origin,
     offer: enabled ? { amount: plan.amount, currency: plan.currency, intervalCount: plan.intervalCount,
-      intervalUnit: plan.intervalUnit, scenarios: scenarios.map(({ id, title }) => ({ id, title })),
+      intervalUnit: plan.intervalUnit, renewal: plan.totalCycles === 1 ? "manual" : "automatic",
+      scenarios: scenarios.map(({ id, title }) => ({ id, title })),
       seller: { name: seller.name, address: seller.address, email: seller.email }, key: offerKey } : null,
     create,
     binding,

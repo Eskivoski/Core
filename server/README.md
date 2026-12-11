@@ -41,7 +41,7 @@ When Supabase Auth is configured, Core accepts verified email accounts and provi
 
 ## Welcome Pack checkout
 
-The checkout uses the existing PayPal Subscriptions integration. The selected plan determines the price and billing interval. PayPal handles automatic renewal and cancellation. Core grants the signed-in player access only after a completed charge.
+The checkout uses the existing PayPal Subscriptions integration. The selected plan determines the price and paid period. A manual renewal plan has one regular cycle, and players approve a new subscription to renew after expiry. Core grants the signed-in player access only after a completed charge.
 
 Add a `welcomePack` object to the existing private payments configuration. For the public deployment use the verified seller’s Live merchant and app. Keep `enabled` set to `false` until the included scenarios are playable and the checkout, seller details and terms have been verified. This example leaves sales closed and uses Midway to illustrate the scenario format:
 
@@ -56,7 +56,7 @@ Add a `welcomePack` object to the existing private payments configuration. For t
 }
 ```
 
-Set `plan` to an existing key in `plans`. Core checks the configured price and interval against the active PayPal plan before opening checkout. Use one regular cycle definition with unlimited renewals, no setup fee and the same total the Website displays. Set `returnPage` to the Website URL on `PUBLIC_ORIGIN`. Specify the exact set of playable scenario IDs sold by the pack and use the same IDs in Website. New enrollments store the selected plan, merchant and scenario IDs. To offer different terms to new customers later, add a new plan entry and change the selected key. Keep earlier plan entries and merchant credentials while existing enrollments depend on them.
+Set `plan` to an existing key in `plans`. Set `totalCycles: 1` on that plan for manual renewal or `totalCycles: 0` for automatic renewal. A plan with no explicit `totalCycles` is validated as an automatically renewing offer. Set `productId` to verify the associated PayPal product. Core checks that the plan is active and matches the configured price, billing cycle, setup fee and total before opening checkout. Set `returnPage` to the Website URL on `PUBLIC_ORIGIN`. Specify the exact set of playable scenario IDs sold by the pack and use the same IDs in Website. New enrollments store the selected plan, merchant and scenario IDs. To offer different terms to new customers later, add a new plan entry and change the selected key. Keep earlier plan entries and merchant credentials while existing enrollments depend on them.
 
 Every included scenario service on the public host uses the same Supabase project, session secret and parent cookie path, for example `MIDWAY_SHARED_SESSION_PATH=/play` for routes below `/play/`. Share the payments configuration, checkout DB and invitation DB across those services. Keep the DB paths outside the web root on a local disk and include them in backups. A new shared login uses a separate cookie name. Existing players can sign in once with their original email to recover their account.
 
@@ -64,9 +64,10 @@ Website reads the offer from `GET /api/welcome-pack/offer`. Creating a subscript
 
 Before enabling sales, point `MIDWAY_PAYMENTS_FILE` at the private Live configuration with `welcomePack.enabled: false`
 and run `node scripts/verify-paypal-live.cjs`. This checks the merchant credentials and selected plan's status and
-terms in Live. The check leaves the running service and the enrollment database alone.
+terms in Live. It reports PayPal's plan status, including `CREATED` for a draft. The check leaves the running
+service and the enrollment database alone.
 
-Run a first charge, renewal, cancellation and refund in Sandbox with the launch configuration. Check that the signed-in
+Run a first charge, expiry, manual renewal and refund in Sandbox with the launch configuration. Check that the signed-in
 player can open each included scenario, a different player cannot use the enrollment, and paid access survives a restart.
 Confirm the final legal and seller copy before an authorized production test purchase.
 
