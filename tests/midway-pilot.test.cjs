@@ -213,11 +213,13 @@ test("Supabase account recovers its saved seat and cannot list or open another a
     fs.writeFileSync(configuration, JSON.stringify({
       version: 2, environment: "sandbox",
       merchants: { sandbox: { credentialsFile: credentials } },
-      plans: { monthly: { merchant: "sandbox", id: "P-MONTHLY01", intervalUnit: "MONTH", intervalCount: 1, amount: "12.00", currency: "EUR" } },
+      plans: {
+        monthly: { merchant: "sandbox", id: "P-MONTHLY01", intervalUnit: "MONTH", intervalCount: 1, amount: "12.00", currency: "EUR" },
+        pack: { merchant: "sandbox", id: "P-PACKPLAN1", intervalUnit: "MONTH", intervalCount: 6, amount: "30.00", currency: "EUR" }
+      },
       subscriptions: { ["supabase:" + firstUser]: { plan: "monthly", id: "I-SUBSCRIPTION1" } },
       developers: { ["supabase:" + developerId]: "dev@example.test" },
-      welcomePack: { enabled: false, merchant: "sandbox", merchantId: "MERCHANTID123",
-        amount: "30.00", currency: "EUR", months: 6, databaseFile: path.join(root, "welcome-pack.sqlite"),
+      welcomePack: { enabled: false, plan: "pack", databaseFile: path.join(root, "welcome-pack.sqlite"),
         scenarios: [{ id: scenarioId, title: "Midway" }],
         returnPage: "https://demo.example.test/", seller: { name: "Test Seller",
           address: "Test address", email: "seller@example.test" } }
@@ -226,7 +228,7 @@ test("Supabase account recovers its saved seat and cannot list or open another a
     fs.writeFileSync(preload, `
 const fs = require("node:fs");
 const fetchProvider = globalThis.fetch;
-let packOrder;
+let packSubscription;
 globalThis.fetch = async (target, options) => {
   const url = new URL(target);
   if (url.hostname === "127.0.0.1") return fetchProvider(target, options);
@@ -250,21 +252,26 @@ globalThis.fetch = async (target, options) => {
     transactions: [{ id: "SALE0000001", status: "COMPLETED", time,
       amount_with_breakdown: { gross_amount: { value: "12.00", currency_code: "EUR" } } }]
   });
-  if (url.pathname === "/v2/checkout/orders" && options.method === "POST") {
+  if (url.pathname === "/v1/billing/plans/P-PACKPLAN1") return Response.json({
+    id: "P-PACKPLAN1", status: "ACTIVE", payment_preferences: { auto_bill_outstanding: false },
+    billing_cycles: [{ tenure_type: "REGULAR", total_cycles: 0, frequency: { interval_unit: "MONTH", interval_count: 6 },
+      pricing_scheme: { fixed_price: { value: "30.00", currency_code: "EUR" } } }]
+  });
+  if (url.pathname === "/v1/billing/subscriptions" && options.method === "POST") {
     const data = JSON.parse(options.body);
-    if (data.purchase_units[0].amount.value !== "30.00") return new Response(null, { status: 400 });
-    packOrder = { id: "PACKORDER1", intent: "CAPTURE", status: "APPROVED",
-      purchase_units: [{ ...data.purchase_units[0], payee: { merchant_id: "MERCHANTID123" } }],
-      links: [{ rel: "payer-action", href: "https://www.sandbox.paypal.com/checkoutnow?token=PACKORDER1" }] };
-    return Response.json(packOrder);
+    if (data.plan_id !== "P-PACKPLAN1") return new Response(null, { status: 400 });
+    packSubscription = { id: "I-PACKSUBSCRIPTION", custom_id: data.custom_id, plan_id: data.plan_id,
+      start_time: new Date(Date.now() - 1000).toISOString(),
+      links: [{ rel: "approve", href: "https://www.sandbox.paypal.com/webapps/billing/subscriptions?token=I-PACKSUBSCRIPTION" }] };
+    return Response.json({ ...packSubscription, status: "APPROVAL_PENDING" });
   }
-  if (url.pathname === "/v2/checkout/orders/PACKORDER1") return Response.json(packOrder);
-  if (url.pathname === "/v2/checkout/orders/PACKORDER1/capture") {
-    packOrder.status = "COMPLETED";
-    packOrder.purchase_units[0].payments = { captures: [{ id: "PACKCAPTURE1", status: "COMPLETED",
-      amount: packOrder.purchase_units[0].amount, create_time: new Date().toISOString() }] };
-    return Response.json(packOrder);
+  if (url.pathname === "/v1/billing/subscriptions/I-PACKSUBSCRIPTION") {
+    return Response.json({ ...packSubscription, status: "ACTIVE" });
   }
+  if (url.pathname === "/v1/billing/subscriptions/I-PACKSUBSCRIPTION/transactions") return Response.json({
+    transactions: [{ id: "PACKCHARGE1", status: "COMPLETED", time,
+      amount_with_breakdown: { gross_amount: { value: "30.00", currency_code: "EUR" } } }]
+  });
   return new Response(null, { status: 404 });
 };
 `);
@@ -396,9 +403,9 @@ globalThis.fetch = async (target, options) => {
     const outdatedOffer = await request(shop, packPath + "create", { cookies: [buyer], data: { offer: "old quote" } });
     assert.deepEqual(await outdatedOffer.json(), { status: "offer-changed" });
     const orderResponse = await request(shop, packPath + "create", { cookies: [buyer], data: { offer: offer.key } });
-    assert.match((await orderResponse.json()).approvalUrl, /token=PACKORDER1$/);
+    assert.match((await orderResponse.json()).approvalUrl, /token=I-PACKSUBSCRIPTION$/);
     const another = await login("dev@example.test", shop);
-    const completed = { data: { orderId: "PACKORDER1" }, cookies: [buyer] };
+    const completed = { data: {}, cookies: [buyer] };
     assert.deepEqual(await (await request(shop, packPath + "complete", { ...completed, cookies: [another] })).json(),
       { status: "unavailable" });
     assert.equal((await (await request(shop, packPath + "complete", completed)).json()).status, "paid");

@@ -59,7 +59,7 @@ if (payments && (!/^\d+$/.test(invitationsLimit) || !Number.isSafeInteger(Number
   throw new Error("MIDWAY_INVITATIONS_LIMIT must be a non-negative integer");
 }
 const access = createPolicy(process.env.MIDWAY_ACCESS_FILE, supabase?.account, publicDemo, payments, supabase?.sessionKey);
-const refreshPlayerPayment = req => payments.refresh(supabase.account(req), supabase.sessionKey(req));
+const refreshPlayerPayment = (req, force) => payments.refresh(supabase.account(req), supabase.sessionKey(req), force);
 const allowEmail = publicDemo || payments ? createEmailLimiter() : null;
 const previousBases = process.env.PREVIOUS_BASE_PATHS ? process.env.PREVIOUS_BASE_PATHS.split(",") : [];
 const previousBasePaths = [...new Set(previousBases.map(entry => {
@@ -490,10 +490,9 @@ async function dispatch(req, res) {
       if (!welcomePack.offer) return json(res, 404, { error: "missing" });
       return json(res, 200, await welcomePack.create(account, input?.offer));
     }
-    if (typeof input?.orderId !== "string" || !/^[A-Z0-9]{1,36}$/.test(input.orderId)) {
-      return json(res, 400, { error: "order" });
-    }
-    return json(res, 200, await welcomePack.finish(account, input.orderId));
+    const result = await welcomePack.finish(account);
+    if (result.status === "paid") await refreshPlayerPayment(req, true);
+    return json(res, 200, result);
   }
   if (req.method === "GET" && pathname === "/api/access") {
     const requestedScenario = url.searchParams.get("scenarioId");

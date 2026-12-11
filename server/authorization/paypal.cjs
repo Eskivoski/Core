@@ -69,18 +69,9 @@ function createPayments(configPath, fetchPayPal = fetch) {
   if (new Set(developers.values()).size !== developers.size) throw new Error("Duplicate Midway developer email");
   const verifiedDevelopers = new Map();
   const checks = new Map();
-  if (config.welcomePack && !merchants.has(config.welcomePack.merchant)) {
-    throw new Error("Unknown Welcome Pack merchant");
-  }
-  const welcomePack = config.welcomePack && openWelcomePack(config.welcomePack, config.environment,
-    async (name, resource, data, requestId) => {
-      const merchant = merchants.get(name);
-      const headers = { Authorization: "Bearer " + await accessToken(merchant) };
-      if (data) Object.assign(headers, {
-        "Content-Type": "application/json", "PayPal-Request-Id": requestId, Prefer: "return=representation"
-      });
-      return json(merchant, resource, headers, AbortSignal.timeout(5000), data && JSON.stringify(data));
-    });
+  const welcomePack = config.welcomePack && openWelcomePack(config.welcomePack, config.environment, {
+    plans, configuredSubscriptions: subscriptions, request, validateSalePlan, subscriptionEntitlement
+  });
 
   async function json(merchant, path, headers, signal, body) {
     const response = await fetchPayPal(merchant.origin + path, {
@@ -103,7 +94,34 @@ function createPayments(configPath, fetchPayPal = fetch) {
     return merchant.pendingToken;
   }
 
-  async function subscriptionEntitlement(account, subscription) {
+  async function request(name, resource, data, requestId) {
+    const merchant = merchants.get(name);
+    const headers = { Authorization: "Bearer " + await accessToken(merchant) };
+    if (data) Object.assign(headers, {
+      "Content-Type": "application/json", "PayPal-Request-Id": requestId, Prefer: "return=representation"
+    });
+    return json(merchant, resource, headers, AbortSignal.timeout(5000), data && JSON.stringify(data));
+  }
+
+  function matchingCycle(remotePlan, plan) {
+    const cycles = remotePlan?.billing_cycles;
+    if (remotePlan?.id !== plan.id || cycles?.length !== 1) return null;
+    const [cycle] = cycles;
+    return cycle.tenure_type === "REGULAR" && cycle.frequency?.interval_unit === plan.intervalUnit &&
+      cycle.frequency?.interval_count === plan.intervalCount && matchesAmount(cycle.pricing_scheme?.fixed_price, plan) &&
+      Number(remotePlan.payment_preferences?.setup_fee?.value ?? 0) === 0 &&
+      remotePlan.payment_preferences?.auto_bill_outstanding === false ? cycle : null;
+  }
+
+  async function validateSalePlan(plan) {
+    const remote = await request(plan.merchant, "/v1/billing/plans/" + plan.id);
+    if (remote?.status !== "ACTIVE" || matchingCycle(remote, plan)?.total_cycles !== 0 ||
+        (Number(remote.taxes?.percentage ?? 0) !== 0 && remote.taxes?.inclusive !== true)) {
+      throw new Error("The PayPal plan does not match the advertised offer");
+    }
+  }
+
+  async function subscriptionEntitlement(account, subscription, { includeStatus = false } = {}) {
     const plan = plans.get(subscription.plan);
     const merchant = merchants.get(plan.merchant);
     const headers = { Authorization: "Bearer " + await accessToken(merchant) };
@@ -115,16 +133,11 @@ function createPayments(configPath, fetchPayPal = fetch) {
     ]);
     const now = Date.now();
     const starts = Date.parse(remote?.start_time);
-    const cycles = remotePlan?.billing_cycles;
     if (remote?.id !== subscription.id || remote.custom_id !== account || remote.plan_id !== plan.id ||
-        !eligibleStatuses.has(remote.status) || !Number.isFinite(starts) || starts > now ||
         remote.plan_overridden === true || (remote.quantity != null && Number(remote.quantity) !== 1) ||
-        remotePlan?.id !== plan.id || cycles?.length !== 1) return null;
-    const [cycle] = cycles;
-    if (cycle.tenure_type !== "REGULAR" || cycle.frequency?.interval_unit !== plan.intervalUnit ||
-        cycle.frequency?.interval_count !== plan.intervalCount || !matchesAmount(cycle.pricing_scheme?.fixed_price, plan) ||
-        Number(remotePlan.payment_preferences?.setup_fee?.value ?? 0) !== 0 ||
-        remotePlan.payment_preferences?.auto_bill_outstanding !== false) return null;
+        !matchingCycle(remotePlan, plan)) return null;
+    if (includeStatus && remote.status === "APPROVAL_PENDING") return { state: remote.status };
+    if (!eligibleStatuses.has(remote.status) || !Number.isFinite(starts) || starts > now) return null;
 
     // A settled payment older than a full cycle cannot confer current access.
     const longestDays = plan.intervalUnit === "DAY" ? plan.intervalCount :
@@ -147,8 +160,10 @@ function createPayments(configPath, fetchPayPal = fetch) {
       }
     }
     if (latestPayment?.status !== "COMPLETED" || !paypalId.test(latestPayment.id ?? "") ||
-        !matchesAmount(latestPayment.amount_with_breakdown?.gross_amount, plan)) return null;
-    return { paidThrough: cycleEnd(latestTime, plan), starts };
+        !matchesAmount(latestPayment.amount_with_breakdown?.gross_amount, plan)) {
+      return includeStatus ? { state: remote.status } : null;
+    }
+    return { paidThrough: cycleEnd(latestTime, plan), starts, state: remote.status };
   }
 
   function developer(id, key) {
@@ -163,19 +178,25 @@ function createPayments(configPath, fetchPayPal = fetch) {
     return key === undefined ? sessions.size > 0 : sessions.has(key);
   }
 
-  function paidAccess(id) {
+  function paidAccess(id, scenario) {
     const check = checks.get(id);
     const now = Date.now();
-    return check?.entitlement?.paidThrough > now && check.expiresAt > now ? check.entitlement : null;
+    return check?.entitlement?.paidThrough > now && check.expiresAt > now &&
+      (!check.scenarios || check.scenarios.includes(scenario)) ? check.entitlement : null;
   }
 
-  async function refreshSubscription(id) {
-    const subscription = subscriptions.get(id);
+  async function refreshSubscription(id, force) {
+    const subscription = subscriptions.get(id) ?? welcomePack?.binding(id);
     if (!subscription) return;
     const previous = checks.get(id);
-    if (previous?.pending) return previous.pending;
-    if (previous?.expiresAt > Date.now()) return;
-    const check = { expiresAt: 0 };
+    if (previous?.id === subscription.id) {
+      if (previous.pending) {
+        if (!force) return previous.pending;
+        await previous.pending;
+      }
+      if (!force && previous.expiresAt > Date.now()) return;
+    }
+    const check = { id: subscription.id, scenarios: subscription.scenarios, expiresAt: 0 };
     checks.set(id, check);
     check.pending = subscriptionEntitlement(id, subscription).catch(() => null).then(entitlement => {
       check.entitlement = entitlement;
@@ -200,15 +221,15 @@ function createPayments(configPath, fetchPayPal = fetch) {
     forgetSession(id, key) {
       verifiedDevelopers.get(id)?.delete(key);
     },
-    async refresh(id, key) {
+    async refresh(id, key, force = false) {
       if (developer(id, key)) return;
-      await Promise.all([welcomePack?.refresh(id), refreshSubscription(id)]);
+      await refreshSubscription(id, force);
     },
     allows(id, key, scenario) {
-      return developer(id, key) || Boolean(paidAccess(id) || welcomePack?.current(id, scenario));
+      return developer(id, key) || Boolean(paidAccess(id, scenario));
     },
     invitationStart(id, profileCreatedAt, scenario) {
-      return developer(id) ? profileCreatedAt : paidAccess(id)?.starts ?? welcomePack?.current(id, scenario)?.starts;
+      return developer(id) ? profileCreatedAt : paidAccess(id, scenario)?.starts;
     }
   };
 

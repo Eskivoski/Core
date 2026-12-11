@@ -39,20 +39,16 @@ The pilot re-reads the private store on each authorization check. To exercise re
 
 When Supabase Auth is configured, Core accepts verified email accounts and provides their saved-game list to Website. Core associates a room with the provider's verified account ID. Scenario data, client requests and game AI have no authority to issue references or approve paid access.
 
-## Welcome Pack with manual renewal
+## Welcome Pack checkout
 
-The public checkout uses PayPal Orders v2. Each completed payment grants a fixed access period to the signed-in player. Buying another period before expiry extends access from the end of the current period. The player starts every purchase.
+The checkout uses the existing PayPal Subscriptions integration. The selected plan determines the price and billing interval. PayPal handles automatic renewal and cancellation. Core grants the signed-in player access only after a completed charge.
 
 Add a `welcomePack` object to the existing private payments configuration. For the public deployment use the verified seller’s Live merchant and app. Keep `enabled` set to `false` until the included scenarios are playable and the checkout, seller details and terms have been verified. This example leaves sales closed and uses Midway to illustrate the scenario format:
 
 ```json
 {
   "enabled": false,
-  "merchant": "primary",
-  "merchantId": "REPLACEWITHMERCHANTID",
-  "amount": "30.00",
-  "currency": "EUR",
-  "months": 6,
+  "plan": "current",
   "databaseFile": "/var/lib/eskivoski/payments/welcome-pack.sqlite",
   "returnPage": "https://eskivoski.infotec.cc/",
   "scenarios": [{ "id": "midway-1942", "title": "Midway" }],
@@ -60,13 +56,13 @@ Add a `welcomePack` object to the existing private payments configuration. For t
 }
 ```
 
-Set `returnPage` to the URL of the Website on `PUBLIC_ORIGIN`. The amount is the total charged to the buyer. Specify the exact set of playable scenario IDs sold by the pack and use the same IDs in Website. The order stores that set, price and duration at checkout. Keep the merchant and its credentials available to reconcile existing purchases, including refunds. To run only manual renewals, leave `plans` and `subscriptions` empty.
+Set `plan` to an existing key in `plans`. Core checks the configured price and interval against the active PayPal plan before opening checkout. Use one regular cycle definition with unlimited renewals, no setup fee and the same total the Website displays. Set `returnPage` to the Website URL on `PUBLIC_ORIGIN`. Specify the exact set of playable scenario IDs sold by the pack and use the same IDs in Website. New enrollments store the selected plan, merchant and scenario IDs. To offer different terms to new customers later, add a new plan entry and change the selected key. Keep earlier plan entries and merchant credentials while existing enrollments depend on them.
 
 Every included scenario service on the public host uses the same Supabase project, session secret and parent cookie path, for example `MIDWAY_SHARED_SESSION_PATH=/play` for routes below `/play/`. Share the payments configuration, checkout DB and invitation DB across those services. Keep the DB paths outside the web root on a local disk and include them in backups. A new shared login uses a separate cookie name. Existing players can sign in once with their original email to recover their account.
 
-Website reads the offer from `GET /api/welcome-pack/offer`. Creating an order and confirming a PayPal return both require a verified account and a same-origin JSON POST. A completed payment for that account grants access only after Core verifies the PayPal order, merchant, amount and capture. With sales disabled, existing paid access can still be checked.
+Website reads the offer from `GET /api/welcome-pack/offer`. Creating a subscription and checking the PayPal return both require a verified account and a same-origin JSON POST. Core stores the enrollment against the verified account and reuses the same PayPal request ID on retries. An account with an operator-provisioned binding continues to use that subscription. If checkout reports an existing enrollment after a plan change or a long interruption, reconcile that enrollment in PayPal before provisioning another. With sales disabled, existing paid access can still be checked.
 
-Before enabling sales, run a purchase, early renewal and refund in Sandbox with the launch configuration. Check that the signed-in player can open each included scenario, a different player cannot use the order, and a captured purchase survives a restart. Confirm the final legal and seller copy before an authorized production smoke purchase.
+Before enabling sales, run a first charge, renewal, cancellation and refund in Sandbox with the launch configuration. Check that the signed-in player can open each included scenario, a different player cannot use the enrollment, and paid access survives a restart. Confirm the final legal and seller copy before an authorized production test purchase.
 
 ## P1 PayPal subscription access
 
