@@ -468,14 +468,16 @@ async function dispatch(req, res) {
   }
   if (req.method === "GET" && pathname === "/api/access") {
     const requestedScenario = url.searchParams.get("scenarioId");
-    if (payments && requestedScenario !== null && requestedScenario !== scenarioId) {
+    if ((publicDemo || payments) && requestedScenario !== null && requestedScenario !== scenarioId) {
       return json(res, 404, { error: "scenario" });
     }
     if (payments) await refreshPlayerPayment(req);
-    const accountEmail = payments ? supabase?.sessionEmail(req) : null;
-    return json(res, 200, { ...access.options(req, scenarioId, modes), pilotLogin,
+    const options = access.options(req, scenarioId, modes);
+    const accountEmail = options.signedIn && (publicDemo || payments) ? supabase?.sessionEmail(req) : null;
+    return json(res, 200, { ...options, pilotLogin,
       supabaseLogin: Boolean(supabase), accountSession: Boolean(supabase?.account(req)), publicDemo,
-      ...(payments ? { publicPayments: true, scenarioId } : {}),
+      ...(payments ? { publicPayments: true } : {}),
+      ...(publicDemo || payments ? { scenarioId } : {}),
       ...(accountEmail ? { accountEmail } : {}) });
   }
   if (supabase && req.method === "POST" && pathname.startsWith("/api/access/email/")) {
@@ -489,7 +491,9 @@ async function dispatch(req, res) {
       return json(res, 200, {});
     }
     if (operation === "verify") {
-      const session = await supabase.verify(email, token, Boolean(payments));
+      const session = await supabase.verify(email, token, {
+        bindDeveloperSession: Boolean(payments), includeEmail: publicDemo
+      });
       invitations?.register(session.account);
       if (payments) payments.recordVerifiedEmail(session.account, session.verifiedEmail, session.expiresAt, session.key);
       return json(res, 200, {}, { "Set-Cookie": session.cookie });
