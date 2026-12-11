@@ -6,7 +6,7 @@ const { createHash, createHmac, randomBytes, timingSafeEqual } = require("node:c
 const name = "eskivoski_player";
 const uuid = "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
 const userId = new RegExp("^" + uuid + "$");
-const sessionPattern = new RegExp("(?:^|;\\s*)" + name + "=(" + uuid + ")\\.([0-9]{1,12})(?:\\.([0-9a-f]{32}))?\\.([0-9a-f]{64})(?:;|$)");
+const sessionPattern = new RegExp("(?:^|;\\s*)" + name + "=(" + uuid + ")\\.([0-9]{1,12})(?:\\.([0-9a-f]{32})(?:\\.([A-Za-z0-9_-]{1,1360}))?)?\\.([0-9a-f]{64})(?:;|$)");
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const invalid = status => Object.assign(new Error("Supabase authentication failed"), { status });
 
@@ -67,11 +67,12 @@ function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDom
   function readSession(req) {
     const match = sessionPattern.exec(req.headers.cookie ?? "");
     if (!match) return null;
-    const [, id, expiry, key, mac] = match;
+    const [, id, expiry, key, encodedEmail, mac] = match;
     if (Number(expiry) <= Date.now() / 1000) return null;
-    const value = id + "." + expiry + (key ? "." + key : "");
+    const value = [id, expiry, key, encodedEmail].filter(Boolean).join(".");
     return timingSafeEqual(Buffer.from(mac, "hex"), Buffer.from(signature(value), "hex"))
-      ? { account: "supabase:" + id, key: key ?? null } : null;
+      ? { account: "supabase:" + id, key: key ?? null,
+        email: encodedEmail ? Buffer.from(encodedEmail, "base64url").toString("utf8") : null } : null;
   }
 
   return {
@@ -89,10 +90,11 @@ function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDom
       const maxAge = Math.min(3600, session.expires_in);
       const expiry = Math.floor(Date.now() / 1000) + maxAge;
       const key = bindDeveloperSession ? randomBytes(16).toString("hex") : null;
-      const value = session.user.id + "." + expiry + (key ? "." + key : "");
       const verifiedEmail = typeof session.user.email === "string" &&
         session.user.email.toLowerCase() === requestedEmail ? requestedEmail : null;
       if (bindDeveloperSession && !verifiedEmail) throw invalid(503);
+      const encodedEmail = key ? Buffer.from(verifiedEmail, "utf8").toString("base64url") : null;
+      const value = [session.user.id, expiry, key, encodedEmail].filter(Boolean).join(".");
       return { cookie: name + "=" + value + "." + signature(value) + attributes + "; Max-Age=" + maxAge,
         account: "supabase:" + session.user.id, verifiedEmail, expiresAt: expiry * 1000, key };
     },
@@ -101,6 +103,9 @@ function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDom
     },
     sessionKey(req) {
       return readSession(req)?.key ?? null;
+    },
+    sessionEmail(req) {
+      return readSession(req)?.email ?? null;
     },
     clear() { return name + "=" + attributes + "; Max-Age=0"; }
   };

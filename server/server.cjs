@@ -471,9 +471,11 @@ async function dispatch(req, res) {
       return json(res, 404, { error: "scenario" });
     }
     if (payments) await refreshPlayerPayment(req);
+    const accountEmail = payments ? supabase?.sessionEmail(req) : null;
     return json(res, 200, { ...access.options(req, scenarioId, modes), pilotLogin,
       supabaseLogin: Boolean(supabase), accountSession: Boolean(supabase?.account(req)), publicDemo,
-      ...(payments ? { publicPayments: true, scenarioId } : {}) });
+      ...(payments ? { publicPayments: true, scenarioId } : {}),
+      ...(accountEmail ? { accountEmail } : {}) });
   }
   if (supabase && req.method === "POST" && pathname.startsWith("/api/access/email/")) {
     const operation = pathname.slice("/api/access/email/".length);

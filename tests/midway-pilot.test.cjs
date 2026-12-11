@@ -270,7 +270,10 @@ globalThis.fetch = async (target, options) => {
     const oldDeveloper = await login("dev@example.test", server);
     const developer = await login("dev@example.test");
     assert.deepEqual((await eligibility(oldDeveloper)).modes, ["demo"]);
-    assert.deepEqual((await eligibility(developer)).modes, ["demo", "ai", "pvp"]);
+    assert.equal((await eligibility(oldDeveloper)).accountEmail, undefined);
+    const developerAccess = await eligibility(developer);
+    assert.deepEqual(developerAccess.modes, ["demo", "ai", "pvp"]);
+    assert.equal(developerAccess.accountEmail, "dev@example.test");
     assert.equal((await createRoom(paymentsServer, "ai", developer)).status, 201);
     assert.equal((await createRoom(paymentsServer, "pvp", developer)).status, 201);
     assert.equal(fs.existsSync(requests), false);
