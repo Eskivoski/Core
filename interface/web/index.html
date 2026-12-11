@@ -59,6 +59,25 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 .flight-button .group-name .wave-label{display:block;font-size:.69rem}
 .flight-button .flight-name{min-width:0;overflow-wrap:anywhere}
 .flight-button .state{overflow-wrap:anywhere}
+.unit-counter{
+  display:inline-grid;flex:none;width:4.15rem;min-height:3.85rem;box-sizing:border-box;
+  grid-template-rows:auto 1fr auto;justify-items:center;align-items:center;
+  padding:.18rem .22rem .2rem;margin-bottom:3px;background:var(--counter-face);color:var(--counter-ink);
+  border:1px solid #ffffff38;border-radius:.45rem;box-shadow:0 2px #3b3d3f,0 3px 2px #101416a8;
+  font:700 .8rem/1.05 Arial,Helvetica,sans-serif;text-align:center;
+}
+.counter-heading{display:flex;align-items:baseline;justify-content:center;gap:.18rem;width:100%;overflow-wrap:anywhere}
+.counter-part{flex:none;margin-left:auto;font-size:.67rem;font-variant-numeric:tabular-nums}
+.counter-assignment{max-width:100%;font-size:.72rem;font-weight:600;overflow-wrap:anywhere}
+.unit-counter .unit-icon{width:2.8rem;height:1.75rem;color:inherit}
+.fleet button:has(.unit-counter){
+  display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1fr 1fr;gap:.1rem .5rem;
+}
+.fleet button:has(.unit-counter) .unit-label{display:contents}
+.fleet .unit-counter{grid-row:1 / 3}
+.fleet .unit-counter ~ :is(.base-name,.flight-name){align-self:end;overflow-wrap:anywhere}
+.fleet button:has(.unit-counter) .state{align-self:start;max-width:none;text-align:left;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:849px){#selection-title:has(.unit-counter){display:grid;justify-items:start}}
 .map-head .small{flex:none}
 .chart-body{display:grid;grid-template-columns:minmax(0,1fr) min(44%,clamp(10rem,15vw,13rem));grid-template-rows:minmax(0,1fr);aspect-ratio:1.36;min-height:0}
 .map-viewport,.aircraft-guide-slot{position:relative;min-width:0;min-height:0}

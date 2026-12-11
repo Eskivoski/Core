@@ -12,6 +12,7 @@ const { createEmailLimiter, createSupabaseAuth } = require("./authorization/supa
 const { createPayments } = require("./authorization/paypal.cjs");
 const { openInvitations } = require("./authorization/invitations.cjs");
 const { createSimulation } = require("./adapters/midway-1942/simulation.cjs");
+const { projectCounters } = require("./adapters/midway-1942/counters.cjs");
 
 const scenario = loadScenario(process.env.LIBRARY_DIR || path.join(__dirname, "../../Library"),
   process.env.SCENARIO_ID || "midway-1942");
@@ -199,18 +200,22 @@ function visibleState(room, side) {
   const target = id => id == null || id === "midway" ||
     s.flights[id]?.side === side || s.bases[id]?.side === side ? id :
     Object.hasOwn(intel, id) ? contactId(room, side, id) : null;
-  const bases = Object.fromEntries(Object.values(s.bases).filter(b => b.side === side).map(b =>
-    [b.id, { ...b, ...deckOccupancy(s, b), followTarget: target(b.followTarget) }]));
+  const friendlyBases = Object.values(s.bases).filter(b => b.side === side);
+  const friendlyFlights = Object.values(s.flights).filter(g => g.side === side);
+  const counters = projectCounters(scenario, friendlyBases, friendlyFlights);
+  const bases = Object.fromEntries(friendlyBases.map(b =>
+    [b.id, { ...b, ...deckOccupancy(s, b), followTarget: target(b.followTarget), counter: counters.get(b.id) }]));
   if (side === "jp") {
     const b = s.bases.midway;
     // Midway is printed on the public map. Its damage is enemy intelligence.
     bases.midway = { id: b.id, name: b.name, side: b.side, kind: b.kind, island: true,
       pos: b.pos, route: [], hp: s.midwayIntel.destroyed ? 0 : 100 };
   }
-  const flights = Object.fromEntries(Object.values(s.flights).filter(g => g.side === side).map(g => [
+  const flights = Object.fromEntries(friendlyFlights.map(g => [
     g.id, {
       ...fields(g, ["id", "type", "name", "side", "base", "origin", "home", "count", "initial",
         "state", "until", "launchReadyAt", "spent", "armed", "sorties", "package", "opening", "firstLaunchAt", "searchPattern", "transferDestination", "lostPosition", "lostAt", "searchSorties"]),
+      counter: counters.get(g.id),
       order: g.order && { ...fields(g.order, ["kind", "route", "pos", "escortPackage"]),
         target: target(g.order.target) },
       elements: g.elements.map(e => ({
@@ -246,7 +251,7 @@ function capture(room) {
     pos: { ...b.pos }, heading: b.heading ?? 0, route: b.route.map(p => ({ ...p })), hp: b.hp, installations: b.installations, deck: b.deck, runways: b.runways?.slice(), disabledUntil: b.disabledUntil, lostAt: b.lostAt
   }));
   const flights = Object.values(game.flights).map(g => ({
-    id: g.id, side: g.side, name: g.name, type: g.type, base: g.base,
+    id: g.id, side: g.side, name: g.name, type: g.type, base: g.base, home: g.home, origin: g.origin,
     count: g.count, initial: g.initial, state: g.state,
     pos: g.state === "air" ? M.getPosition(g) : null,
     lostAt: g.lostAt, lostPosition: g.lostPosition,
@@ -261,6 +266,12 @@ function capture(room) {
     .filter(c => c.kind === "naval" || c.sunk || c.eliminated || game.time - c.seen < M.MEMORY)
     .map(c => ({ ...c, pos: { ...c.pos } }))]));
   room.history.push({ time: game.time, ships, flights, contacts, midwayIntel: { ...game.midwayIntel } });
+}
+
+function replayCounters(frame) {
+  const counters = projectCounters(scenario, frame.ships, frame.flights);
+  const withCounter = unit => ({ ...unit, counter: counters.get(unit.id) });
+  return { ...frame, ships: frame.ships.map(withCounter), flights: frame.flights.map(withCounter) };
 }
 
 function seat(secret) {
@@ -620,7 +631,7 @@ async function dispatch(req, res) {
   if (endpoint === "estado" && req.method === "GET") return json(res, 200, snapshot(room, side));
   if (endpoint === "repeticion" && req.method === "GET") {
     if (room.state.phase !== "end") return json(res, 403, { error: "unfinished" });
-    return json(res, 200, { frames: room.history, reports: room.state.reports, audit: room.state.audit });
+    return json(res, 200, { frames: room.history.map(replayCounters), reports: room.state.reports, audit: room.state.audit });
   }
   if (endpoint === "chat" && req.method === "POST") {
     const input = await body(req);
