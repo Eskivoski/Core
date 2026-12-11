@@ -21,6 +21,17 @@ Run `node --test tests/*.test.cjs` to check IDs, overrides, the authorization ma
 Set `MIDWAY_LEGACY_SERVER` to the absolute path of the original ZIP's `Server/server.cjs`
 to include the binary-save migration and simulation parity checks.
 
+The IC 004 regression baseline uses Node 24.24.0, Core `69535524aeaf1adedb35543068a12fa4b6bf33cc`
+and Library `db385dacc897f311608f9561144e351da6751307`. Set `LIBRARY_DIR` to that Library
+checkout and verify zero skipped tests. The historical comparison uses seed 1642
+for both perspectives in demo and AI, plus PvP.
+
+The Midway v1 adapter checks the full and demo deployments before the server listens.
+Each side needs a carrier for victory and scoring and at least one aircraft group.
+Groups inherit the side of their base. Only bases marked `demo` and groups with
+`demoCount` participate in the demo. Both deployments need the fixed US island
+`midway` as the airfield objective. These checks are specific to Midway.
+
 ## Public demo deployment
 
 Run a separate service bound to loopback with `PUBLIC_ORIGIN=https://eskivoski.infotec.cc`, `PUBLIC_BASE_PATH=/play/midway`, `MIDWAY_PUBLIC_DEMO_ONLY=1` and `MIDWAY_PILOT_LOGIN=0`. Use a separate `DATA_DIR` and set `MIDWAY_ACCESS_FILE` to an authorization store with schema version 1 and empty `accounts` and `references`.

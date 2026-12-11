@@ -5,6 +5,29 @@ const createMidwayEngine = require("../../../engine/modules/aeronaval/midway-eng
 const flightOperations = require("../../../engine/modules/aeronaval/flight-operations.js");
 const computerFactory = require("./computer.cjs");
 
+// Match the two rosters selected by engine.create. Victory and scoring both
+// require nonempty carrier fleets, even when the opponent is a human.
+function validateRoster(deployment, units, surface, demo) {
+  const mode = demo ? "demo" : "full (AI/PvP)";
+  const fleet = deployment.surface.filter(entry => !demo || entry.demo);
+  const midway = surface.get("midway");
+  assert.ok(fleet.includes(midway) && midway.side === "us" && midway.fixed &&
+    units[midway.typeId].kind === "island",
+    `Midway ${mode} requires the fixed US island 'midway'`);
+  for (const entry of fleet) {
+    const position = entry.fixed
+      ? [entry.fixed.x, entry.fixed.y]
+      : [entry.start?.fraction, demo ? entry.demo.range : entry.start?.range];
+    assert.ok(position.every(Number.isFinite), `Invalid Midway ${mode} position for ${entry.id}`);
+  }
+  for (const side of ["jp", "us"]) {
+    assert.ok(fleet.some(entry => entry.side === side && units[entry.typeId].kind === "carrier"),
+      `Midway ${mode} requires a carrier for ${side}`);
+    assert.ok(deployment.groups.some(group => (!demo || group.demoCount !== undefined) &&
+      surface.get(group.base).side === side), `Midway ${mode} requires an aircraft group for ${side}`);
+  }
+}
+
 function createSimulation({ units, deployment, balance, map, objectives }) {
 
   assert.equal(deployment.schemaVersion, 1, "Unsupported Midway deployment schema");
@@ -16,6 +39,7 @@ function createSimulation({ units, deployment, balance, map, objectives }) {
     "Duplicate Midway aircraft group ID");
   for (const entry of deployment.surface) {
     const type = units[entry.typeId];
+    assert.ok(["us", "jp"].includes(entry.side), "Invalid Midway side for " + entry.id);
     assert.ok(type && type.kind !== "aircraft", "Invalid surface type for " + entry.id);
     if (type.kind === "carrier") {
       const capacity = balance.surface.carrierCapacity[entry.id];
@@ -31,6 +55,12 @@ function createSimulation({ units, deployment, balance, map, objectives }) {
         "Invalid demo base or count for " + entry.id);
     }
   }
+
+  assert.equal(objectives.airfieldVictoryTarget, "midway", "Midway airfield victory target must be 'midway'");
+  assert.ok(Number.isFinite(balance.surface.initialHull) && balance.surface.initialHull > 0,
+    "Midway requires positive initial hull points");
+  validateRoster(deployment, units, surface, false);
+  validateRoster(deployment, units, surface, true);
 
   const serverTypes = {};
   const clientTypes = {};
