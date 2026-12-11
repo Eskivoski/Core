@@ -563,6 +563,9 @@ test("three modes use isolated access rules, and saved seats survive restart and
   const legacy = v8.deserialize(fs.readFileSync(legacyFile));
   delete legacy.players;
   delete legacy.scenario;
+  delete legacy.definition;
+  delete legacy.saveVersion;
+  delete legacy.historyVersion;
   fs.writeFileSync(legacyFile, v8.serialize(legacy));
   server = await start(file, dataDir, "/play", "/");
   const legacyAccess = await request(server, rooms.demo.api + "/migrar", {
