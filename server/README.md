@@ -32,6 +32,13 @@ Groups inherit the side of their base. Only bases marked `demo` and groups with
 `demoCount` participate in the demo. Both deployments need the fixed US island
 `midway` as the airfield objective. These checks are specific to Midway.
 
+The optional Library counter catalog and each entry's historical reference
+resolve at startup. Core adds counters to the friendly roster and the finished
+replay. Aircraft counters keep the original affiliation and designation while
+using the aircraft group's assigned home after recovery. Contact reports use
+their existing intelligence fields. Legacy Library releases use the existing
+icons, and legacy saves can resolve counters from their original instance IDs.
+
 ## Public demo deployment
 
 Run a separate service bound to loopback with `PUBLIC_ORIGIN=https://eskivoski.infotec.cc`, `PUBLIC_BASE_PATH=/play/midway`, `MIDWAY_PUBLIC_DEMO_ONLY=1` and `MIDWAY_PILOT_LOGIN=0`. Use a separate `DATA_DIR` and set `MIDWAY_ACCESS_FILE` to an authorization store with schema version 1 and empty `accounts` and `references`.
