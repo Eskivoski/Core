@@ -2,6 +2,7 @@
 
 const fs = require("node:fs");
 const { anniversary } = require("./invitations.cjs");
+const { openWelcomePack } = require("./welcome-pack.cjs");
 const accountId = /^supabase:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const paypalId = /^[A-Z0-9-]{8,50}$/;
 const emailAddress = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -68,6 +69,18 @@ function createPayments(configPath, fetchPayPal = fetch) {
   if (new Set(developers.values()).size !== developers.size) throw new Error("Duplicate Midway developer email");
   const verifiedDevelopers = new Map();
   const checks = new Map();
+  if (config.welcomePack && !merchants.has(config.welcomePack.merchant)) {
+    throw new Error("Unknown Welcome Pack merchant");
+  }
+  const welcomePack = config.welcomePack && openWelcomePack(config.welcomePack, config.environment,
+    async (name, resource, data, requestId) => {
+      const merchant = merchants.get(name);
+      const headers = { Authorization: "Bearer " + await accessToken(merchant) };
+      if (data) Object.assign(headers, {
+        "Content-Type": "application/json", "PayPal-Request-Id": requestId, Prefer: "return=representation"
+      });
+      return json(merchant, resource, headers, AbortSignal.timeout(5000), data && JSON.stringify(data));
+    });
 
   async function json(merchant, path, headers, signal, body) {
     const response = await fetchPayPal(merchant.origin + path, {
@@ -156,7 +169,23 @@ function createPayments(configPath, fetchPayPal = fetch) {
     return check?.entitlement?.paidThrough > now && check.expiresAt > now ? check.entitlement : null;
   }
 
+  async function refreshSubscription(id) {
+    const subscription = subscriptions.get(id);
+    if (!subscription) return;
+    const previous = checks.get(id);
+    if (previous?.pending) return previous.pending;
+    if (previous?.expiresAt > Date.now()) return;
+    const check = { expiresAt: 0 };
+    checks.set(id, check);
+    check.pending = subscriptionEntitlement(id, subscription).catch(() => null).then(entitlement => {
+      check.entitlement = entitlement;
+      check.expiresAt = Date.now() + (entitlement?.paidThrough > Date.now() ? recheckMs : 5_000);
+    }).finally(() => { delete check.pending; });
+    return check.pending;
+  }
+
   return {
+    welcomePack,
     recordVerifiedEmail(id, email, expiresAt, key) {
       if (!developers.has(id) || !key) return;
       if (developers.get(id) !== email) {
@@ -172,26 +201,17 @@ function createPayments(configPath, fetchPayPal = fetch) {
       verifiedDevelopers.get(id)?.delete(key);
     },
     async refresh(id, key) {
-      const subscription = subscriptions.get(id);
-      if (developer(id, key) || !subscription) return;
-      const previous = checks.get(id);
-      if (previous?.pending) return previous.pending;
-      if (previous?.expiresAt > Date.now()) return;
-      const check = { expiresAt: 0 };
-      checks.set(id, check);
-      check.pending = subscriptionEntitlement(id, subscription).catch(() => null).then(entitlement => {
-        check.entitlement = entitlement;
-        check.expiresAt = Date.now() + (entitlement?.paidThrough > Date.now() ? recheckMs : 5_000);
-      }).finally(() => { delete check.pending; });
-      return check.pending;
+      if (developer(id, key)) return;
+      await Promise.all([welcomePack?.refresh(id), refreshSubscription(id)]);
     },
-    allows(id, key) {
-      return developer(id, key) || Boolean(paidAccess(id));
+    allows(id, key, scenario) {
+      return developer(id, key) || Boolean(paidAccess(id) || welcomePack?.current(id, scenario));
     },
-    invitationStart(id, profileCreatedAt) {
-      return developer(id) ? profileCreatedAt : paidAccess(id)?.starts;
+    invitationStart(id, profileCreatedAt, scenario) {
+      return developer(id) ? profileCreatedAt : paidAccess(id)?.starts ?? welcomePack?.current(id, scenario)?.starts;
     }
   };
+
 }
 
 module.exports = { createPayments };

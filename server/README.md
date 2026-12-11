@@ -39,6 +39,35 @@ The pilot re-reads the private store on each authorization check. To exercise re
 
 When Supabase Auth is configured, Core accepts verified email accounts and provides their saved-game list to Website. Core associates a room with the provider's verified account ID. Scenario data, client requests and game AI have no authority to issue references or approve paid access.
 
+## Welcome Pack with manual renewal
+
+The public checkout uses PayPal Orders v2. Each completed payment grants a fixed access period to the signed-in player. Buying another period before expiry extends access from the end of the current period. The player starts every purchase.
+
+Add a `welcomePack` object to the existing private payments configuration. For the public deployment use the verified seller’s Live merchant and app. Keep `enabled` set to `false` until the included scenarios are playable and the checkout, seller details and terms have been verified. This example leaves sales closed and uses Midway to illustrate the scenario format:
+
+```json
+{
+  "enabled": false,
+  "merchant": "primary",
+  "merchantId": "REPLACEWITHMERCHANTID",
+  "amount": "30.00",
+  "currency": "EUR",
+  "months": 6,
+  "databaseFile": "/var/lib/eskivoski/payments/welcome-pack.sqlite",
+  "returnPage": "https://eskivoski.infotec.cc/",
+  "scenarios": [{ "id": "midway-1942", "title": "Midway" }],
+  "seller": { "name": "", "address": "", "email": "" }
+}
+```
+
+Set `returnPage` to the URL of the Website on `PUBLIC_ORIGIN`. The amount is the total charged to the buyer. Specify the exact set of playable scenario IDs sold by the pack and use the same IDs in Website. The order stores that set, price and duration at checkout. Keep the merchant and its credentials available to reconcile existing purchases, including refunds. To run only manual renewals, leave `plans` and `subscriptions` empty.
+
+Every included scenario service on the public host uses the same Supabase project, session secret and parent cookie path, for example `MIDWAY_SHARED_SESSION_PATH=/play` for routes below `/play/`. Share the payments configuration, checkout DB and invitation DB across those services. Keep the DB paths outside the web root on a local disk and include them in backups. A new shared login uses a separate cookie name. Existing players can sign in once with their original email to recover their account.
+
+Website reads the offer from `GET /api/welcome-pack/offer`. Creating an order and confirming a PayPal return both require a verified account and a same-origin JSON POST. A completed payment for that account grants access only after Core verifies the PayPal order, merchant, amount and capture. With sales disabled, existing paid access can still be checked.
+
+Before enabling sales, run a purchase, early renewal and refund in Sandbox with the launch configuration. Check that the signed-in player can open each included scenario, a different player cannot use the order, and a captured purchase survives a restart. Confirm the final legal and seller copy before an authorized production smoke purchase.
+
 ## P1 PayPal subscription access
 
 Test on a separate service, base path, save directory and Supabase project. Set

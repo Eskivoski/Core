@@ -215,12 +215,18 @@ test("Supabase account recovers its saved seat and cannot list or open another a
       merchants: { sandbox: { credentialsFile: credentials } },
       plans: { monthly: { merchant: "sandbox", id: "P-MONTHLY01", intervalUnit: "MONTH", intervalCount: 1, amount: "12.00", currency: "EUR" } },
       subscriptions: { ["supabase:" + firstUser]: { plan: "monthly", id: "I-SUBSCRIPTION1" } },
-      developers: { ["supabase:" + developerId]: "dev@example.test" }
+      developers: { ["supabase:" + developerId]: "dev@example.test" },
+      welcomePack: { enabled: false, merchant: "sandbox", merchantId: "MERCHANTID123",
+        amount: "30.00", currency: "EUR", months: 6, databaseFile: path.join(root, "welcome-pack.sqlite"),
+        scenarios: [{ id: scenarioId, title: "Midway" }],
+        returnPage: "https://demo.example.test/", seller: { name: "Test Seller",
+          address: "Test address", email: "seller@example.test" } }
     }));
     const requests = path.join(root, "paypal-requests");
     fs.writeFileSync(preload, `
 const fs = require("node:fs");
 const fetchProvider = globalThis.fetch;
+let packOrder;
 globalThis.fetch = async (target, options) => {
   const url = new URL(target);
   if (url.hostname === "127.0.0.1") return fetchProvider(target, options);
@@ -244,21 +250,38 @@ globalThis.fetch = async (target, options) => {
     transactions: [{ id: "SALE0000001", status: "COMPLETED", time,
       amount_with_breakdown: { gross_amount: { value: "12.00", currency_code: "EUR" } } }]
   });
+  if (url.pathname === "/v2/checkout/orders" && options.method === "POST") {
+    const data = JSON.parse(options.body);
+    if (data.purchase_units[0].amount.value !== "30.00") return new Response(null, { status: 400 });
+    packOrder = { id: "PACKORDER1", intent: "CAPTURE", status: "APPROVED",
+      purchase_units: [{ ...data.purchase_units[0], payee: { merchant_id: "MERCHANTID123" } }],
+      links: [{ rel: "payer-action", href: "https://www.sandbox.paypal.com/checkoutnow?token=PACKORDER1" }] };
+    return Response.json(packOrder);
+  }
+  if (url.pathname === "/v2/checkout/orders/PACKORDER1") return Response.json(packOrder);
+  if (url.pathname === "/v2/checkout/orders/PACKORDER1/capture") {
+    packOrder.status = "COMPLETED";
+    packOrder.purchase_units[0].payments = { captures: [{ id: "PACKCAPTURE1", status: "COMPLETED",
+      amount: packOrder.purchase_units[0].amount, create_time: new Date().toISOString() }] };
+    return Response.json(packOrder);
+  }
   return new Response(null, { status: 404 });
 };
 `);
     users.set("dev@example.test", developerId);
-    const makePaymentsServer = async () => {
+    const makePaymentsServer = async (extraEnv = {}) => {
       const instance = await start(store, path.join(root, "payments-saves"), "/play/midway", "", undefined, {
         PUBLIC_ORIGIN: "https://demo.example.test", MIDWAY_PILOT_LOGIN: "0", MIDWAY_PUBLIC_DEMO_ONLY: "0",
         MIDWAY_PAYMENTS_FILE: configuration,
         MIDWAY_SUPABASE_AUTH_URL: `http://127.0.0.1:${port}/auth/v1`,
-        MIDWAY_SUPABASE_PUBLISHABLE_KEY: "test-key", MIDWAY_SESSION_SECRET_FILE: secret
+        MIDWAY_SUPABASE_PUBLISHABLE_KEY: "test-key", MIDWAY_SESSION_SECRET_FILE: secret,
+        ...extraEnv
       }, ["--require", preload]);
       t.after(() => instance.stop());
       return instance;
     };
     const paymentsServer = await makePaymentsServer();
+    assert.equal((await request(paymentsServer, "/api/welcome-pack/offer")).status, 404);
     const login = async (email, server = paymentsServer) => {
       assert.equal((await request(server, "/api/access/email/send", { data: { email } })).status, 200);
       const verified = await request(server, "/api/access/email/verify", { data: { email, token: "123456" } });
@@ -359,6 +382,28 @@ globalThis.fetch = async (target, options) => {
     assert.deepEqual((await eligibility(developer, changedServer)).modes, ["demo"]);
     assert.equal((await request(changedServer, room + "/estado", { cookies: [paidSession] })).status, 403);
     assert.equal((await request(changedServer, room + "/estado", { cookies: [free] })).status, 403);
+    await changedServer.stop();
+    changed.welcomePack.enabled = true;
+    fs.writeFileSync(configuration, JSON.stringify(changed));
+    const shop = await makePaymentsServer({ MIDWAY_SHARED_SESSION_PATH: "/play" });
+    const offer = await (await request(shop, "/api/welcome-pack/offer")).json();
+    assert.equal(offer.amount, "30.00");
+    const buyer = await login("guest@example.test", shop);
+    const packPath = "/api/welcome-pack/";
+    assert.match(buyer, /^eskivoski_player_shared=/);
+    assert.deepEqual((await eligibility(buyer, shop)).modes, ["demo"]);
+    assert.equal((await request(shop, packPath + "create", { data: { offer: offer.key } })).status, 401);
+    const outdatedOffer = await request(shop, packPath + "create", { cookies: [buyer], data: { offer: "old quote" } });
+    assert.deepEqual(await outdatedOffer.json(), { status: "offer-changed" });
+    const orderResponse = await request(shop, packPath + "create", { cookies: [buyer], data: { offer: offer.key } });
+    assert.match((await orderResponse.json()).approvalUrl, /token=PACKORDER1$/);
+    const another = await login("dev@example.test", shop);
+    const completed = { data: { orderId: "PACKORDER1" }, cookies: [buyer] };
+    assert.deepEqual(await (await request(shop, packPath + "complete", { ...completed, cookies: [another] })).json(),
+      { status: "unavailable" });
+    assert.equal((await (await request(shop, packPath + "complete", completed)).json()).status, "paid");
+    assert.deepEqual((await eligibility(buyer, shop)).modes, ["demo", "ai", "pvp"]);
+    assert.deepEqual((await eligibility(another, shop)).modes, ["demo"]);
   });
 });
 

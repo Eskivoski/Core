@@ -3,12 +3,9 @@
 const fs = require("node:fs");
 const { createHash, createHmac, randomBytes, timingSafeEqual } = require("node:crypto");
 
-const name = "eskivoski_player";
 const uuid = "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
 const userId = new RegExp("^" + uuid + "$");
 const encodedAddress = "[A-Za-z0-9_-]{1,1360}";
-const sessionPattern = new RegExp("(?:^|;\\s*)" + name + "=((" + uuid + ")\\.([0-9]{1,12})" +
-  "(?:\\.([0-9a-f]{32})(?:\\.(" + encodedAddress + "))?|\\.e(" + encodedAddress + "))?)\\.([0-9a-f]{64})(?:;|$)");
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const invalid = status => Object.assign(new Error("Supabase authentication failed"), { status });
 
@@ -33,7 +30,7 @@ function createEmailLimiter() {
   };
 }
 
-function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDomain }) {
+function createSupabaseAuth({ url, key, secretFile, cookiePath, sharedScope, secure, emailDomain }) {
   const endpoint = new URL(url);
   if ((endpoint.protocol !== "https:" && !(endpoint.protocol === "http:" && endpoint.hostname === "127.0.0.1")) ||
       endpoint.username || endpoint.password || endpoint.search || endpoint.hash || !key || !secretFile) {
@@ -42,9 +39,12 @@ function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDom
   const secret = fs.readFileSync(secretFile, "utf8").trim();
   if (!/^[0-9a-f]{64}$/.test(secret)) throw new Error("Use a private 32-byte Supabase session secret");
   const base = endpoint.toString().replace(/\/+$/, "");
+  const name = sharedScope ? "eskivoski_player_shared" : "eskivoski_player";
+  const sessionPattern = new RegExp("(?:^|;\\s*)" + name + "=((" + uuid + ")\\.([0-9]{1,12})" +
+    "(?:\\.([0-9a-f]{32})(?:\\.(" + encodedAddress + "))?|\\.e(" + encodedAddress + "))?)\\.([0-9a-f]{64})(?:;|$)");
   const attributes = "; Path=" + cookiePath + "; HttpOnly; SameSite=Lax" + (secure ? "; Secure" : "");
   const signature = value => createHmac("sha256", Buffer.from(secret, "hex"))
-    .update(base + "\n" + value).digest("hex");
+    .update(base + "\n" + (sharedScope ? cookiePath + "\n" : "") + value).digest("hex");
 
   async function post(route, data) {
     let response;

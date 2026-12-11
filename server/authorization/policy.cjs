@@ -22,7 +22,8 @@ function createPolicy(storePath, verifiedAccount = () => null, publicDemo = fals
 
   function hasSubscription(data, id, scenarioId, key) {
     if (publicDemo) return false;
-    if (payments) return Boolean(id && (!Object.hasOwn(data.accounts, id) || account(data, id)) && payments.allows(id, key));
+    if (payments) return Boolean(id && (!Object.hasOwn(data.accounts, id) || account(data, id)) &&
+      payments.allows(id, key, scenarioId));
     const entitlement = account(data, id)?.subscriptions?.[scenarioId];
     return entitlement?.status === "approved" && Number.isFinite(entitlement.expiresAt) &&
       entitlement.expiresAt > Date.now();

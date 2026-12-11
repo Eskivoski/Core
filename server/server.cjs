@@ -36,6 +36,10 @@ const secure = origin?.startsWith("https://") ?? false;
 const basePathPattern = /^(?:\/[a-zA-Z0-9_-]+)+$/;
 const basePath = process.env.PUBLIC_BASE_PATH || "";
 if (basePath && !basePathPattern.test(basePath)) throw new Error("Invalid PUBLIC_BASE_PATH");
+const sharedSessionPath = process.env.MIDWAY_SHARED_SESSION_PATH;
+if (sharedSessionPath && (!basePathPattern.test(sharedSessionPath) || !basePath.startsWith(sharedSessionPath + "/"))) {
+  throw new Error("MIDWAY_SHARED_SESSION_PATH must be a parent of PUBLIC_BASE_PATH");
+}
 const publicDemo = process.env.MIDWAY_PUBLIC_DEMO_ONLY === "1";
 const supabaseSettings = {
   url: process.env.MIDWAY_SUPABASE_AUTH_URL,
@@ -43,10 +47,13 @@ const supabaseSettings = {
   secretFile: process.env.MIDWAY_SESSION_SECRET_FILE
 };
 const supabase = Object.values(supabaseSettings).some(Boolean)
-  ? createSupabaseAuth({ ...supabaseSettings, cookiePath: basePath || "/", secure,
+  ? createSupabaseAuth({ ...supabaseSettings, cookiePath: sharedSessionPath || basePath || "/",
+    sharedScope: Boolean(sharedSessionPath), secure,
     emailDomain: process.env.MIDWAY_AUTH_EMAIL_DOMAIN }) : null;
 const paymentsFile = process.env.MIDWAY_PAYMENTS_FILE;
 const payments = paymentsFile ? createPayments(paymentsFile) : null;
+const welcomePack = payments?.welcomePack;
+if (welcomePack && welcomePack.origin !== origin) throw new Error("Welcome Pack must return to PUBLIC_ORIGIN");
 const invitationsLimit = process.env.MIDWAY_INVITATIONS_LIMIT ?? "3";
 if (payments && (!/^\d+$/.test(invitationsLimit) || !Number.isSafeInteger(Number(invitationsLimit)))) {
   throw new Error("MIDWAY_INVITATIONS_LIMIT must be a non-negative integer");
@@ -286,7 +293,7 @@ function snapshot(room, side) {
   const isHost = side === room.hostSide;
   const hostAccount = room.players?.[room.hostSide];
   const starts = invitations && isHost && room.mode === "pvp"
-    ? payments.invitationStart(hostAccount, invitations.createdAt(hostAccount)) : null;
+    ? payments.invitationStart(hostAccount, invitations.createdAt(hostAccount), scenarioId) : null;
   return {
     game: visibleState(room, side), mode: room.mode, scenario: scenarioRevision,
     epoch, version: room.version,
@@ -468,6 +475,26 @@ async function dispatch(req, res) {
     res.writeHead(200, { "Content-Type": type });
     return res.end(fs.readFileSync(file));
   }
+  if (welcomePack && pathname.startsWith("/api/welcome-pack/")) {
+    const operation = pathname.slice("/api/welcome-pack/".length);
+    if (req.method === "GET" && operation === "offer" && welcomePack.offer) {
+      return json(res, 200, welcomePack.offer);
+    }
+    if (req.method !== "POST" || !["create", "complete"].includes(operation)) {
+      return json(res, 404, { error: "missing" });
+    }
+    const input = await body(req);
+    if (!access.options(req, scenarioId, modes).signedIn) return json(res, 401, { error: "sign-in" });
+    const account = supabase.account(req);
+    if (operation === "create") {
+      if (!welcomePack.offer) return json(res, 404, { error: "missing" });
+      return json(res, 200, await welcomePack.create(account, input?.offer));
+    }
+    if (typeof input?.orderId !== "string" || !/^[A-Z0-9]{1,36}$/.test(input.orderId)) {
+      return json(res, 400, { error: "order" });
+    }
+    return json(res, 200, await welcomePack.finish(account, input.orderId));
+  }
   if (req.method === "GET" && pathname === "/api/access") {
     const requestedScenario = url.searchParams.get("scenarioId");
     if ((publicDemo || payments) && requestedScenario !== null && requestedScenario !== scenarioId) {
@@ -494,7 +521,7 @@ async function dispatch(req, res) {
     }
     if (operation === "verify") {
       const session = await supabase.verify(email, token, {
-        bindDeveloperSession: Boolean(payments), includeEmail: publicDemo
+        bindDeveloperSession: Boolean(payments), includeEmail: publicDemo || Boolean(welcomePack)
       });
       invitations?.register(session.account);
       if (payments) payments.recordVerifiedEmail(session.account, session.verifiedEmail, session.expiresAt, session.key);
@@ -594,7 +621,7 @@ async function dispatch(req, res) {
       invitations.register(accountId);
       invitations.register(hostAccount);
       const sponsored = !access.hasOwnSubscription(req, scenarioId);
-      const start = payments.invitationStart(hostAccount, invitations.createdAt(hostAccount));
+      const start = payments.invitationStart(hostAccount, invitations.createdAt(hostAccount), scenarioId);
       if (sponsored && !Number.isFinite(start)) return json(res, 403, { error: "access" });
       const claim = invitations.accept({ room: room.id, host: hostAccount, guest: accountId, scenario: scenarioId, start, sponsored });
       if (claim.error) return json(res, claim.error === "invite" ? 403 : 409, { error: claim.error });
