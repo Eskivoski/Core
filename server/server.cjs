@@ -416,11 +416,13 @@ async function body(req) {
   catch { throw Object.assign(new Error(), { status: 400 }); }
 }
 
+const contentSecurityPolicy = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors ";
+
 async function dispatch(req, res) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "no-referrer");
-  res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  res.setHeader("Content-Security-Policy", contentSecurityPolicy + "'none'");
   const url = new URL(req.url, "http://localhost");
   for (const previous of previousBasePaths) {
     if (!url.pathname.startsWith(previous + "/")) continue;
@@ -535,6 +537,9 @@ async function dispatch(req, res) {
   }
   const asset = assets.get(/^\/partida\/[a-f0-9]{24}$/.test(pathname) ? "/" : pathname);
   if (req.method === "GET" && asset) {
+    if (asset[0] === "index.html" && origin && basePath) {
+      res.setHeader("Content-Security-Policy", contentSecurityPolicy + "'self'");
+    }
     res.writeHead(200, { "Content-Type": asset[1] });
     const file = path.join(__dirname, "../interface/web", asset[0]);
     return res.end(asset[0] === "index.html"

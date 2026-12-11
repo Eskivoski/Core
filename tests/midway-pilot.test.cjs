@@ -166,7 +166,10 @@ test("Supabase account recovers its saved seat and cannot list or open another a
     });
     t.after(() => publicServer.stop());
 
-    const anonymous = await (await request(publicServer, "/api/access")).json();
+    const publicAccess = await request(publicServer, "/api/access");
+    const anonymous = await publicAccess.json();
+    assert.match(publicAccess.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+    assert.match((await request(publicServer, "/demo")).headers.get("content-security-policy"), /frame-ancestors 'self'/);
     assert.deepEqual(anonymous, { signedIn: false, modes: [], pilotLogin: false,
       supabaseLogin: true, accountSession: false, publicDemo: true, scenarioId });
     assert.equal((await request(publicServer, "/api/access?scenarioId=other-scenario")).status, 404);
