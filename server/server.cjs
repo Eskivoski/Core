@@ -416,11 +416,13 @@ async function body(req) {
   catch { throw Object.assign(new Error(), { status: 400 }); }
 }
 
+const contentSecurityPolicy = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors ";
+
 async function dispatch(req, res) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "no-referrer");
-  res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  res.setHeader("Content-Security-Policy", contentSecurityPolicy + "'none'");
   const url = new URL(req.url, "http://localhost");
   for (const previous of previousBasePaths) {
     if (!url.pathname.startsWith(previous + "/")) continue;
@@ -468,14 +470,16 @@ async function dispatch(req, res) {
   }
   if (req.method === "GET" && pathname === "/api/access") {
     const requestedScenario = url.searchParams.get("scenarioId");
-    if (payments && requestedScenario !== null && requestedScenario !== scenarioId) {
+    if ((publicDemo || payments) && requestedScenario !== null && requestedScenario !== scenarioId) {
       return json(res, 404, { error: "scenario" });
     }
     if (payments) await refreshPlayerPayment(req);
-    const accountEmail = payments ? supabase?.sessionEmail(req) : null;
-    return json(res, 200, { ...access.options(req, scenarioId, modes), pilotLogin,
+    const options = access.options(req, scenarioId, modes);
+    const accountEmail = options.signedIn && (publicDemo || payments) ? supabase?.sessionEmail(req) : null;
+    return json(res, 200, { ...options, pilotLogin,
       supabaseLogin: Boolean(supabase), accountSession: Boolean(supabase?.account(req)), publicDemo,
-      ...(payments ? { publicPayments: true, scenarioId } : {}),
+      ...(payments ? { publicPayments: true } : {}),
+      ...(publicDemo || payments ? { scenarioId } : {}),
       ...(accountEmail ? { accountEmail } : {}) });
   }
   if (supabase && req.method === "POST" && pathname.startsWith("/api/access/email/")) {
@@ -489,7 +493,9 @@ async function dispatch(req, res) {
       return json(res, 200, {});
     }
     if (operation === "verify") {
-      const session = await supabase.verify(email, token, Boolean(payments));
+      const session = await supabase.verify(email, token, {
+        bindDeveloperSession: Boolean(payments), includeEmail: publicDemo
+      });
       invitations?.register(session.account);
       if (payments) payments.recordVerifiedEmail(session.account, session.verifiedEmail, session.expiresAt, session.key);
       return json(res, 200, {}, { "Set-Cookie": session.cookie });
@@ -531,6 +537,9 @@ async function dispatch(req, res) {
   }
   const asset = assets.get(/^\/partida\/[a-f0-9]{24}$/.test(pathname) ? "/" : pathname);
   if (req.method === "GET" && asset) {
+    if (asset[0] === "index.html" && origin && basePath) {
+      res.setHeader("Content-Security-Policy", contentSecurityPolicy + "'self'");
+    }
     res.writeHead(200, { "Content-Type": asset[1] });
     const file = path.join(__dirname, "../interface/web", asset[0]);
     return res.end(asset[0] === "index.html"

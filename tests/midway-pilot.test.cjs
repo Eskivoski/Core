@@ -166,9 +166,13 @@ test("Supabase account recovers its saved seat and cannot list or open another a
     });
     t.after(() => publicServer.stop());
 
-    const anonymous = await (await request(publicServer, "/api/access")).json();
+    const publicAccess = await request(publicServer, "/api/access");
+    const anonymous = await publicAccess.json();
+    assert.match(publicAccess.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+    assert.match((await request(publicServer, "/demo")).headers.get("content-security-policy"), /frame-ancestors 'self'/);
     assert.deepEqual(anonymous, { signedIn: false, modes: [], pilotLogin: false,
-      supabaseLogin: true, accountSession: false, publicDemo: true });
+      supabaseLogin: true, accountSession: false, publicDemo: true, scenarioId });
+    assert.equal((await request(publicServer, "/api/access?scenarioId=other-scenario")).status, 404);
     assert.equal((await request(publicServer, "/api/access/session", { data: { reference: hostReference } })).status, 404);
     const sessions = [];
     for (const email of users.keys()) {
@@ -181,9 +185,11 @@ test("Supabase account recovers its saved seat and cannot list or open another a
     }
 
     const [entitled, free] = sessions;
-    for (const session of sessions) {
+    for (const [index, email] of [...users.keys()].entries()) {
+      const session = sessions[index];
       const eligibility = await (await request(publicServer, "/api/access", { cookies: [session] })).json();
       assert.deepEqual(eligibility.modes, ["demo"]);
+      assert.equal(eligibility.accountEmail, email);
       assert.equal((await createRoom(publicServer, "ai", session)).status, 403);
       assert.equal((await createRoom(publicServer, "pvp", session)).status, 403);
     }

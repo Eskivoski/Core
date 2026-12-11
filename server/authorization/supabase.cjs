@@ -6,7 +6,9 @@ const { createHash, createHmac, randomBytes, timingSafeEqual } = require("node:c
 const name = "eskivoski_player";
 const uuid = "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
 const userId = new RegExp("^" + uuid + "$");
-const sessionPattern = new RegExp("(?:^|;\\s*)" + name + "=(" + uuid + ")\\.([0-9]{1,12})(?:\\.([0-9a-f]{32})(?:\\.([A-Za-z0-9_-]{1,1360}))?)?\\.([0-9a-f]{64})(?:;|$)");
+const encodedAddress = "[A-Za-z0-9_-]{1,1360}";
+const sessionPattern = new RegExp("(?:^|;\\s*)" + name + "=((" + uuid + ")\\.([0-9]{1,12})" +
+  "(?:\\.([0-9a-f]{32})(?:\\.(" + encodedAddress + "))?|\\.e(" + encodedAddress + "))?)\\.([0-9a-f]{64})(?:;|$)");
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const invalid = status => Object.assign(new Error("Supabase authentication failed"), { status });
 
@@ -67,9 +69,9 @@ function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDom
   function readSession(req) {
     const match = sessionPattern.exec(req.headers.cookie ?? "");
     if (!match) return null;
-    const [, id, expiry, key, encodedEmail, mac] = match;
+    const [, value, id, expiry, key, developerEmail, publicEmail, mac] = match;
     if (Number(expiry) <= Date.now() / 1000) return null;
-    const value = [id, expiry, key, encodedEmail].filter(Boolean).join(".");
+    const encodedEmail = developerEmail ?? publicEmail;
     return timingSafeEqual(Buffer.from(mac, "hex"), Buffer.from(signature(value), "hex"))
       ? { account: "supabase:" + id, key: key ?? null,
         email: encodedEmail ? Buffer.from(encodedEmail, "base64url").toString("utf8") : null } : null;
@@ -79,7 +81,7 @@ function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDom
     async send(email) {
       await post("/otp", { email: emailOf(email), create_user: true });
     },
-    async verify(email, token, bindDeveloperSession = false) {
+    async verify(email, token, { bindDeveloperSession = false, includeEmail = false } = {}) {
       if (typeof token !== "string" || !/^\d{6,10}$/.test(token)) throw invalid(400);
       const requestedEmail = emailOf(email);
       const session = await post("/verify", { email: requestedEmail, token, type: "email" });
@@ -93,8 +95,10 @@ function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDom
       const verifiedEmail = typeof session.user.email === "string" &&
         session.user.email.toLowerCase() === requestedEmail ? requestedEmail : null;
       if (bindDeveloperSession && !verifiedEmail) throw invalid(503);
-      const encodedEmail = key ? Buffer.from(verifiedEmail, "utf8").toString("base64url") : null;
-      const value = [session.user.id, expiry, key, encodedEmail].filter(Boolean).join(".");
+      const encodedEmail = verifiedEmail && (key || includeEmail)
+        ? Buffer.from(verifiedEmail, "utf8").toString("base64url") : null;
+      const emailField = !key && encodedEmail ? "e" + encodedEmail : encodedEmail;
+      const value = [session.user.id, expiry, key, emailField].filter(Boolean).join(".");
       return { cookie: name + "=" + value + "." + signature(value) + attributes + "; Max-Age=" + maxAge,
         account: "supabase:" + session.user.id, verifiedEmail, expiresAt: expiry * 1000, key };
     },
