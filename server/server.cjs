@@ -102,7 +102,7 @@ const websitePreview = process.env.MIDWAY_WEBSITE_PREVIEW_DIR
   ? fs.realpathSync(process.env.MIDWAY_WEBSITE_PREVIEW_DIR) : null;
 const websiteTypes = new Map([
   [".html", "text/html; charset=utf-8"], [".css", "text/css; charset=utf-8"],
-  [".js", "text/javascript; charset=utf-8"], [".png", "image/png"], [".webp", "image/webp"],
+  [".js", "text/javascript; charset=utf-8"], [".png", "image/png"], [".webp", "image/webp"], [".jpg", "image/jpeg"],
   [".svg", "image/svg+xml"], [".ico", "image/x-icon"], [".woff2", "font/woff2"]
 ]);
 
