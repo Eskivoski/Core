@@ -334,8 +334,13 @@ globalThis.fetch = async (target, options) => {
     assert.equal(fs.readFileSync(requests, "utf8").trim().split(/\r?\n/).length, 4);
 
     await paymentsServer.stop();
+    const savedRoomFile = path.join(root, "payments-saves", id + ".bin");
+    const legacyRoom = v8.deserialize(fs.readFileSync(savedRoomFile));
+    delete legacyRoom.guestSponsored;
+    fs.writeFileSync(savedRoomFile, v8.serialize(legacyRoom));
     const restarted = await makePaymentsServer();
     assert.equal((await request(restarted, room + "/estado", { cookies: [free] })).status, 200);
+    assert.equal((await request(restarted, secondRoom + "/estado", { cookies: [developer] })).status, 403);
     const restored = await (await request(restarted, room + "/estado", { cookies: [paidSession] })).json();
     assert.equal(restored.invitationQuota.used, 1);
     await restarted.stop();

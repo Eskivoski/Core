@@ -51,9 +51,9 @@ function createPolicy(storePath, verifiedAccount = () => null, publicDemo = fals
     if (room.mode === "demo") return true;
     const key = sessionKey(req);
     if (!hasSubscription(data, host, scenarioId, id === host ? key : undefined)) return false;
-    // An accepted sponsored seat keeps its grant for this game, even after the monthly counter resets.
+    // Older saves granted existing guests access through the host before sponsorship was recorded.
     const guest = players?.[Object.keys(room.seats).find(side => side !== room.hostSide)];
-    return !payments || id !== guest || room.guestSponsored === true || hasSubscription(data, id, scenarioId, key);
+    return !payments || id !== guest || room.guestSponsored !== false || hasSubscription(data, id, scenarioId, key);
   }
 
   current();
