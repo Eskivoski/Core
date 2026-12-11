@@ -6,6 +6,9 @@ const path = require("node:path");
 
 const identifier = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 const overrideFields = new Set(["speed", "sea", "air", "fuel", "service"]);
+const profilePath = "units/visual-profiles.json";
+const counterColor = /^#[0-9a-f]{6}$/i;
+const counterLabel = /^[^\s\p{C}](?:[^\p{C}]{0,22}[^\s\p{C}])?$/u;
 
 function loadScenario(library, id) {
   assert.match(id, identifier);
@@ -70,12 +73,45 @@ function loadScenario(library, id) {
     }
   }
 
+  // Profiles live beside the unit directories and have their own schema.
+  const visual = fs.existsSync(path.join(root, profilePath)) ? parse(profilePath) : null;
+  const profiles = new Map();
+  const defaults = new Map();
+  if (visual) {
+    assert.equal(visual.schemaVersion, 1, "Unsupported visual profile schema");
+    for (const [profileId, { face, ink }] of Object.entries(visual.profiles)) {
+      assert.match(profileId, identifier);
+      assert.match(face, counterColor, "Invalid counter face color: " + profileId);
+      assert.match(ink, counterColor, "Invalid counter ink color: " + profileId);
+      profiles.set(profileId, { id: profileId, face, ink });
+    }
+    for (const [affiliation, profileId] of Object.entries(visual.defaults)) {
+      assert.match(affiliation, identifier);
+      assert.ok(profiles.has(profileId), "Unknown default visual profile: " + profileId);
+      defaults.set(affiliation, profileId);
+    }
+  }
+
   const elements = new Map();
+  const counters = new Map();
   for (const entry of [...deployment.surface, ...deployment.groups]) {
+    assert.match(entry.id, identifier);
     const traceId = id + ".instance." + entry.id;
     register(traceId);
     assert.ok(registry.has(entry.typeId), "Unknown unit ID: " + entry.typeId);
     elements.set(traceId, entry.typeId);
+    if (entry.historical !== undefined) {
+      const { affiliation, designation, formation, profileId = defaults.get(affiliation) } = entry.historical;
+      assert.ok(defaults.has(affiliation), "Unknown counter affiliation: " + affiliation);
+      assert.ok(profiles.has(profileId), "Unknown visual profile: " + profileId);
+      assert.match(designation, counterLabel, "Invalid historical designation: " + entry.id);
+      if (formation !== undefined) {
+        assert.ok(!entry.base, "An aircraft group takes its assignment from its base: " + entry.id);
+        assert.match(formation, counterLabel, "Invalid historical formation: " + entry.id);
+      }
+      counters.set(entry.id, { typeId: entry.typeId, key: registry.get(entry.typeId).key,
+        origin: entry.base, affiliation, designation, formation, profile: profiles.get(profileId) });
+    }
   }
   const usedTypes = new Set(elements.values());
   const overrides = deployment.unitOverrides ?? {};
@@ -100,7 +136,7 @@ function loadScenario(library, id) {
     artwork[unit.kind === "island" ? "island" : unit.key] = art(silhouette);
     return [libraryId, { ...unit, ...overrides[typeId] }];
   }));
-  return { manifest, deployment, balance, map, objectives, units, artwork, elements };
+  return { manifest, deployment, balance, map, objectives, units, artwork, elements, counters };
 }
 
 module.exports = { loadScenario };

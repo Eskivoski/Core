@@ -44,6 +44,7 @@
   }
   let game, selection, mode, draft, marked, notice, paused, lastFrame, lastPanel, riskConfirmed, expanded;
   let sprites = [], hoverPoint = null;
+  let counterLabels = new Map();
   let searchAim = null;
   let history = [], replayIndex = null, replayCursor = null, replayView = "all";
   const ignoredScouts = new Set();
@@ -69,16 +70,17 @@
   const reconMark = { x: 14.5, y: -14.5, radius: 2.5 };
   const profileFor = type => type === "sbdScout" ? "sbd" : type === "kateScout" ? "kate" : type;
 
-  function iconMarkup(type, cssClass = "") {
-    const shape = profileFor(type);
+  function iconMarkup(type, cssClass = "", counter = false) {
+    const shape = counter ? type : profileFor(type);
     const profile = profiles[shape];
     const drawing = profile ? '<path fill="currentColor" d="' + profile + '"/>' +
-      (deckDetails[shape] ? '<path class="icon-detail" d="' + deckDetails[shape] + '"/>' : "") :
+      (!counter && deckDetails[shape] ? '<path class="icon-detail" d="' + deckDetails[shape] + '"/>' : "") :
       '<circle r="7" fill="none" stroke="currentColor" stroke-width="2"/><circle r="2" fill="currentColor"/>';
     const marker = M.TYPES[type]?.scout
       ? '<circle cx="' + reconMark.x + '" cy="' + reconMark.y + '" r="' + reconMark.radius + '" fill="none" stroke="currentColor" stroke-width="1.9"/>'
       : "";
-    return '<svg class="unit-icon ' + cssClass + '" viewBox="-18 -18 36 36" aria-hidden="true" focusable="false">' + drawing + marker + '</svg>';
+    const viewBox = counter && !M.TYPES[type] && type !== "island" ? "-18 -9 36 18" : "-18 -18 36 36";
+    return '<svg class="unit-icon ' + cssClass + '" viewBox="' + viewBox + '" aria-hidden="true" focusable="false">' + drawing + marker + '</svg>';
   }
 
   function aircraftReferenceLabel(type) {
@@ -91,6 +93,33 @@
 
   function aircraftReferenceMarkup(type, wrapper = "span") {
     return '<' + wrapper + ' class="legend-unit">' + iconMarkup(type) + esc(aircraftReferenceLabel(type)) + '</' + wrapper + '>';
+  }
+
+  function displayedBase(id) {
+    const replay = replayFrame();
+    return replay ? replay.ships.find(base => base.id === id) : game.bases[id];
+  }
+
+  function counterText(counter) {
+    return {
+      name: unitName(counter.designation),
+      assignment: unitName(displayedBase(counter.assignmentId)?.name) || counter.formation || "",
+      part: counter.part ? counter.part.index + "/" + counter.part.total : ""
+    };
+  }
+
+  function counterMarkup(unit, type) {
+    const counter = unit.counter;
+    if (!counter) return iconMarkup(type);
+    const { name, assignment, part } = counterText(counter);
+    const label = [name, part && tr("counterPart", counter.part.index, counter.part.total),
+      assignment && tr("counterAssignment", assignment)].filter(Boolean).join(" · ");
+    const { face, ink } = counter.profile;
+    return '<span class="unit-counter" role="img" aria-label="' + esc(label) +
+      '" style="--counter-face:' + esc(face) + ';--counter-ink:' + esc(ink) + '">' +
+      '<span class="counter-heading"><b>' + esc(name) + '</b>' +
+      (part ? '<span class="counter-part">' + esc(part) + '</span>' : "") + '</span>' +
+      iconMarkup(counter.silhouetteKey, "", true) + '<span class="counter-assignment">' + esc(assignment) + '</span></span>';
   }
 
   const aircraftBySide = {
@@ -339,7 +368,8 @@
           b.island ? tr("openRunways", M.runwayCount(b)) + (b.installations <= 0 ? " · " + tr("serviceBlocked") : "") : tr(b.kind);
       const show = expanded.has(b.id);
       fleetMarkup += '<div class="base-row"' + (replay ? "" : ' draggable="true" data-base="' + esc(b.id) + '"') + '><button type="button" class="base-button' + (b.island ? " land-marker" : "") + '" data-faction="' + b.side + '" data-key="' + esc(b.id) + '" aria-pressed="' + selection.has(b.id) +
-        '"><span class="unit-label">' + iconMarkup(shipIcon(b.kind, b.id)) + esc(unitName(b.name)) + '</span><span class="state' + (b.hp <= 0 ? ' danger' : '') + '">' + desc + '</span></button>';
+        '"><span class="unit-label">' + counterMarkup(b, shipIcon(b.kind, b.id)) + '<span class="base-name">' +
+        esc(unitName(b.name)) + '</span></span><span class="state' + (b.hp <= 0 ? ' danger' : '') + '">' + desc + '</span></button>';
       fleetMarkup += '<button type="button" data-key="expand-' + esc(b.id) + '" class="base-toggle" aria-expanded="' + show +
         '" aria-label="' + esc(tr(show ? "collapseGroups" : "expandGroups", b.name)) + '">' + list.length + (show ? " −" : " +") + '</button></div>';
       if (!show) continue;
@@ -351,7 +381,7 @@
             tr("escortWaveLabel", g.order.escortPackage) : "";
         const waveLabel = wave ? ' <small class="wave-label">' + esc(wave) + '</small>' : "";
         fleetMarkup += '<button type="button" class="flight-button" data-faction="' + g.side + '" data-key="' + esc(g.id) + '" aria-pressed="' + selection.has(g.id) +
-          '"><span class="group-name unit-label">' + iconMarkup(g.type) + '<span class="flight-name">' + esc(groupName(g.name)) + waveLabel + '</span></span><span class="state' +
+          '"><span class="group-name unit-label">' + counterMarkup(g, g.type) + '<span class="flight-name">' + esc(groupName(g.name)) + waveLabel + '</span></span><span class="state' +
           (state === tr("returnCritical") || state === tr("noRecoveryBase") || g.state === "lost" ? " danger" : "") + '">' + g.count + "/" + g.initial + " · " + esc(state) + "</span></button>";
       }
     }
@@ -569,13 +599,13 @@
         commands.push(action("route"));
         if (g.order) commands.push(action("cancel"));
       } else {
-        title = unitName(selected?.name) || tr("deployment");
+        title = g ? groupName(g.name) : unitName(selected?.name) || tr("deployment");
         detail = tr(game.human === "us" ? "sectorEast" : "sectorWest", zone.inner, zone.outer);
       }
       addSearchControls();
       if (mode) commands.push(action("back"));
       renderSelectionTitle(title, selection.size === 1 ? (groups[0] ?? selected) : null);
-      showSelectionDetail(detail);
+      showSelectionDetail(detail, g, !g?.opening);
       updateHTML($("actions"), commands.join(""));
       return;
     }
@@ -652,13 +682,17 @@
   function renderSelectionTitle(title, unit) {
     const type = unit?.type ?? shipIcon(unit?.kind, unit?.id);
     const colorClass = unit?.island ? "land-marker" : "silhouette-" + unit?.side;
-    updateHTML($("selection-title"), (type ? iconMarkup(type, colorClass) : "") + esc(title));
+    const icon = unit?.counter ? counterMarkup(unit, type) : type ? iconMarkup(type, colorClass) : "";
+    updateHTML($("selection-title"), icon + esc(title));
   }
 
-  function showSelectionDetail(detail, flight) {
-    const count = flight ? '<strong class="aircraft-count">' +
+  function showSelectionDetail(detail, flight, includeCount = true) {
+    const count = flight && includeCount ? '<strong class="aircraft-count">' +
       esc(tr("aircraftCount", flight.count, flight.initial)) + '</strong> · ' : "";
-    updateHTML($("selection-detail"), count + (Array.isArray(detail) ? detail.map(esc).join(" · ") : esc(detail)));
+    const origin = flight?.counter && displayedBase(flight.counter.originId);
+    const lines = [detail].flat();
+    if (origin) lines.push(tr("counterOrigin", origin.name));
+    updateHTML($("selection-detail"), count + lines.map(esc).join(" · "));
   }
 
   function groupDetail(g) {
@@ -826,7 +860,7 @@
     const color = b.island ? landColor : factionColor[b.side];
     const iconScale = b.island ? atollScale(t, scale) : scale;
     const radius = 18 * iconScale;
-    let labelBounds;
+    let labelBounds, heading;
     if (selected) ring(b.pos, t, (radius + 1) / t.scale, selectionColor);
     if (b.hp <= 0) ring(b.pos, t, (radius + 4) / t.scale, color, [3, 3]);
     if (b.island) {
@@ -838,7 +872,7 @@
       }
     } else {
       const next = b.route[0];
-      const heading = b.heading ?? (next ? Math.atan2(next.y - b.pos.y, next.x - b.pos.x) : 0);
+      heading = b.heading ?? (next ? Math.atan2(next.y - b.pos.y, next.x - b.pos.x) : 0);
       paintIcon(shipIcon(b.kind, b.id), p, heading, color, iconScale);
       const label = unitName(b.name);
       const labelPosition = { x: p.x + 14 * iconScale, y: p.y - 11 * iconScale };
@@ -852,7 +886,9 @@
     }
     if (replayFrame() || b.side === game.human || b.island) {
       const view = replayFrame() ? replayView : game.human;
-      sprites.push({ p, radius, labelBounds, kind: b.island && view === "jp" ? "enemy" : "own", id: b.id, type: b.kind });
+      const sprite = { p, radius, labelBounds, kind: b.island && view === "jp" ? "enemy" : "own", id: b.id, type: b.kind };
+      sprites.push(sprite);
+      if (!b.island) offerCounter(b, sprite, heading);
     }
   }
 
@@ -880,8 +916,92 @@
     if (selected) ring(pos, t, 16 * marker / t.scale, selectionColor);
     if (engaged) ring(pos, t, 19 * marker / t.scale, "#ff716d", [2, 3]);
     paintIcon(g.type, p, heading ?? 0, color, airIconScale(g.type) * marker);
-    sprites.push({ p, radius: 14 * marker, kind: "own", id: g.id, type: g.type });
+    const sprite = { p, radius: 14 * marker, kind: "own", id: g.id, type: g.type };
+    sprites.push(sprite);
+    offerCounter(g, sprite, heading);
     if (label) caption(unitName(M.TYPES[g.type].label), { x: p.x + 14 * marker, y: p.y - 9 * marker }, color, 11);
+  }
+
+  function offerCounter(unit, sprite, heading) {
+    if (!unit.counter || (camera.zoom < 3 && !selection.has(unit.id)) || counterLabels.has(unit.id)) return;
+    counterLabels.set(unit.id, { unit, sprite, heading });
+  }
+
+  function paintCounterLabels() {
+    const width = 68, height = 62;
+    const placed = [];
+    const markers = sprites.map(({ p, radius }) => ({
+      x: p.x - radius, y: p.y - radius, width: radius * 2, height: radius * 2
+    }));
+    const overlaps = (a, b) => a.x < b.x + b.width && a.y < b.y + b.height &&
+      a.x + a.width > b.x && a.y + a.height > b.y;
+    const ordered = [...counterLabels.values()].sort((a, b) =>
+      Number(selection.has(b.unit.id)) - Number(selection.has(a.unit.id)));
+    for (const { unit, sprite, heading } of ordered) {
+      const { p, radius } = sprite;
+      if (p.x < 0 || p.y < 0 || p.x > canvas.width || p.y > canvas.height) continue;
+      const gap = radius + 7;
+      const box = [
+        { x: p.x - gap - width, y: p.y - height / 2 },
+        { x: p.x - width / 2, y: p.y + gap },
+        { x: p.x + gap, y: p.y + 6 },
+        { x: p.x - width / 2, y: p.y - gap - height }
+      ].map(position => ({ ...position, width, height })).find(candidate =>
+        candidate.x >= 4 && candidate.y >= 4 && candidate.x + width <= canvas.width - 4 &&
+        candidate.y + height <= canvas.height - 4 &&
+        !markers.some(marker => overlaps(candidate, marker)) && !placed.some(other => overlaps(candidate, other)));
+      if (!box) continue;
+      placed.push(box);
+      sprite.counterBounds = box;
+      const { x, y } = box;
+      const { name, assignment, part } = counterText(unit.counter);
+      const { face, ink } = unit.counter.profile;
+      const selected = selection.has(unit.id);
+      const silhouette = paths[unit.counter.silhouetteKey];
+      ctx.save();
+      ctx.strokeStyle = selected ? selectionColor : "#3b3d3f";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(Math.max(x, Math.min(p.x, x + width)), Math.max(y, Math.min(p.y, y + height)));
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.roundRect(x, y + 3, width, height, 7);
+      ctx.fillStyle = "#3b3d3f";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.roundRect(x, y, width, height, 7);
+      ctx.fillStyle = face;
+      ctx.fill();
+      ctx.strokeStyle = selected ? selectionColor : "#ffffff54";
+      ctx.stroke();
+      ctx.fillStyle = ink;
+      ctx.textBaseline = "middle";
+      ctx.textAlign = part ? "left" : "center";
+      ctx.font = "bold 13px Arial";
+      ctx.fillText(name, part ? x + 5 : x + width / 2, y + 10, part ? 36 : width - 10);
+      if (part) {
+        ctx.textAlign = "right";
+        ctx.font = "bold 11px Arial";
+        ctx.fillText(part, x + width - 5, y + 10, 23);
+      }
+      ctx.textAlign = "center";
+      ctx.font = "12px Arial";
+      if (assignment) ctx.fillText(assignment, x + width / 2, y + height - 10, width - 10);
+      if (silhouette) {
+        ctx.translate(x + width / 2, y + height / 2);
+        ctx.rotate(heading ?? 0);
+        ctx.scale(.80, .80);
+        ctx.fill(silhouette);
+      }
+      ctx.restore();
+    }
+  }
+
+  function onCounter(sprite, point) {
+    const box = sprite.counterBounds;
+    return box && point.x >= box.x && point.x <= box.x + box.width &&
+      point.y >= box.y && point.y <= box.y + box.height;
   }
 
   function distinctContacts(sightings) {
@@ -991,6 +1111,7 @@
     ctx.fillStyle = oceanColor;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     sprites = [];
+    counterLabels = new Map();
     paintChartFrame(t);
     const island = game.bases.midway;
     if (game.phase === "setup") {
@@ -1041,6 +1162,7 @@
         paintContactLoss(t, viewContacts.find(c => c.id === marked));
       }
       paintMeasure(t);
+      paintCounterLabels();
       paintHoverLabel();
       return;
     }
@@ -1058,14 +1180,11 @@
       for (const g of roster().filter(g => g.opening)) {
         const preview = deploymentDrag?.unit.id === g.id && deploymentDrag.moved && deploymentDrag.valid;
         const { pos, aim, heading } = M.patrolStart(preview ? deploymentDrag.preview : g);
-        const p = t.to(pos);
         const color = factionColor[g.side];
         if (selection.has(g.id)) {
           line([pos, aim], t, color, true);
-          ring(pos, t, 16 * marker / t.scale, selectionColor);
         }
-        paintIcon(g.type, p, heading, color, airIconScale(g.type) * marker);
-        sprites.push({ p, radius: 17 * marker, kind: "own", id: g.id, type: g.type });
+        paintFlight(g, pos, heading, t, marker, selection.has(g.id), false, false);
       }
       const scout = game.flights[first()];
       if (scout?.firstLaunchAt && scout.order?.kind === "search" && !searchMode()) {
@@ -1115,7 +1234,6 @@
         continue;
       }
       for (const e of airborne) {
-        const p = t.to(e.pos);
         const color = factionColor[g.side];
         if (selected) {
           if (e.returning && e.landing) {
@@ -1126,13 +1244,7 @@
             line([e.pos, e.last], t, "#765436", true);
           }
         }
-        if (selected) ring(e.pos, t, 16 * marker / t.scale, selectionColor);
-        if (e.engagement) ring(e.pos, t, 19 * marker / t.scale, "#ff716d", [2, 3]);
-        paintIcon(g.type, p, e.heading ?? 0, color, airIconScale(g.type) * marker);
-        sprites.push({ p, radius: 14 * marker, kind: "own", id: g.id, type: g.type });
-        if (selected && airborne.length === 1) {
-          caption(unitName(M.TYPES[g.type].label), { x: p.x + 14 * marker, y: p.y - 9 * marker }, color, 11);
-        }
+        paintFlight(g, e.pos, e.heading, t, marker, selected, Boolean(e.engagement), selected && airborne.length === 1);
       }
     }
     paintContacts(t, marker, game.human,
@@ -1165,6 +1277,7 @@
       paintIcon(unit.type ?? shipIcon(unit.kind, unit.id), t.to(pos), unit.opening?.heading ?? unit.heading ?? 0, "#a13d2f", scale);
       ctx.restore();
     }
+    paintCounterLabels();
     paintHoverLabel();
     mapNotes.paint(t);
   }
@@ -1382,8 +1495,8 @@
         nearestDistance = distance;
       }
       const label = sprite.labelBounds;
-      if (label && cursor.x >= label.x && cursor.x <= label.x + label.width &&
-          cursor.y >= label.y - 14 && cursor.y <= label.y + 3) labelUnit = unit;
+      if (onCounter(sprite, cursor) || (label && cursor.x >= label.x && cursor.x <= label.x + label.width &&
+          cursor.y >= label.y - 14 && cursor.y <= label.y + 3)) labelUnit = unit;
     }
     return nearestUnit ?? labelUnit;
   }
@@ -1535,7 +1648,7 @@
       return;
     }
     if (replayFrame()) {
-      const hit = sprites.filter(item => M.distance(item.p, click) <= item.radius)
+      const hit = sprites.filter(item => M.distance(item.p, click) <= item.radius || onCounter(item, click))
         .sort((a, b) => M.distance(a.p, click) - M.distance(b.p, click))[0];
       if (hit?.kind === "enemy") contactAction(hit.id);
       else if (hit) select(hit.id, false);
@@ -1546,7 +1659,8 @@
       if (!draft.length || M.distance(draft.at(-1), world) > .1) draft.push(world);
       notice = null; riskConfirmed = false; renderPanels(); return;
     }
-    const hits = sprites.filter(s => M.distance(s.p, click) <= s.radius).sort((a, b) => M.distance(a.p, click) - M.distance(b.p, click));
+    const hits = sprites.filter(s => M.distance(s.p, click) <= s.radius || onCounter(s, click))
+      .sort((a, b) => M.distance(a.p, click) - M.distance(b.p, click));
     const attackMode = ["attack", "retarget", "intercept", "follow", "shadow"].includes(mode);
     const hit = attackMode ? hits.find(i => i.kind === "enemy") :
       mode === "transfer" ? hits.find(i => game.bases[i.id]?.side === game.human) : hits[0];

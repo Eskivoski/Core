@@ -14,6 +14,7 @@ const { test } = require("node:test");
 const { digest } = require("../server/authorization/policy.cjs");
 const { loadScenario } = require("../server/scenario-content.cjs");
 const { createSimulation } = require("../server/adapters/midway-1942/simulation.cjs");
+const { projectCounters } = require("../server/adapters/midway-1942/counters.cjs");
 
 const library = process.env.LIBRARY_DIR || path.resolve(__dirname, "../../Library");
 const scenarioId = "midway-1942";
@@ -366,6 +367,7 @@ test("Midway resolves unique content IDs, constrains overrides and keeps balance
   const scenario = loadScenario(library, scenarioId);
   assert.equal(scenario.manifest.id, scenarioId);
   assert.equal(scenario.elements.size, 67);
+  assert.equal(Object.keys(scenario.units).length, 26);
   assert.equal(scenario.elements.get("midway-1942.instance.tone-e13a-2"), "ww2-pacific.e13a");
   assert.equal(scenario.deployment.groups.find(group => group.id === "tone-e13a-2").firstLaunchAt, 30);
   const { engine, clientScript } = createSimulation(scenario);
@@ -375,6 +377,7 @@ test("Midway resolves unique content IDs, constrains overrides and keeps balance
   assert.match(scenario.artwork.carrier, /^M/i);
   assert.match(scenario.artwork.e13a, /^M/i);
   assert.doesNotMatch(clientScript, /"defense"|tone-e13a-2/);
+  assert.doesNotMatch(clientScript, /yorktown-wildcat-1|VF-3|us-naval-air/);
 
   const copy = fs.mkdtempSync(path.join(os.tmpdir(), "midway-library-"));
   t.after(() => fs.rmSync(copy, { recursive: true, force: true }));
@@ -386,6 +389,21 @@ test("Midway resolves unique content IDs, constrains overrides and keeps balance
   const deploymentFile = path.join(copy, "scenarios/midway-1942/deployment/units.json");
   const deployment = JSON.parse(fs.readFileSync(deploymentFile));
   const rewrite = () => fs.writeFileSync(deploymentFile, JSON.stringify(deployment));
+  if (scenario.counters.size) {
+    const historical = deployment.groups[0].historical;
+    historical.profileId = "us-army-air";
+    rewrite();
+    assert.equal(loadScenario(copy, scenarioId).counters.get(deployment.groups[0].id).profile.id, "us-army-air");
+    historical.profileId = "unknown";
+    rewrite();
+    assert.throws(() => loadScenario(copy, scenarioId), /Unknown visual profile/);
+    delete historical.profileId;
+    const typeId = deployment.groups[0].typeId;
+    deployment.groups[0].typeId = "jp-naval-air";
+    rewrite();
+    assert.throws(() => loadScenario(copy, scenarioId), /Unknown unit ID/);
+    deployment.groups[0].typeId = typeId;
+  }
   deployment.unitOverrides = { "ww2-pacific.e13a": { fuel: 290 } };
   rewrite();
   assert.equal(createSimulation(loadScenario(copy, scenarioId)).engine.TYPES.e13a.fuel, 290);
@@ -402,6 +420,52 @@ test("Midway resolves unique content IDs, constrains overrides and keeps balance
   rewrite();
   assert.throws(() => loadScenario(copy, scenarioId), /Unknown unit ID/);
 });
+
+test("Midway counters preserve separate Wildcat IDs through landing and number real diversions",
+  { skip: !fs.existsSync(path.join(library, "units", "visual-profiles.json")) }, () => {
+    const scenario = loadScenario(library, scenarioId);
+    const { engine } = createSimulation(scenario);
+    const game = engine.create({ human: "us", rng: () => 0.5 });
+    const first = game.flights["yorktown-wildcat-1"];
+    const second = game.flights["yorktown-wildcat-2"];
+    const counters = () => projectCounters(scenario, Object.values(game.bases), Object.values(game.flights));
+    const before = counters();
+    const original = before.get(first.id);
+    assert.equal(original.scenarioId, scenarioId);
+    assert.equal(original.typeId, before.get(second.id).typeId);
+    assert.equal(original.entryId, first.id);
+    assert.notEqual(original.instanceId, before.get(second.id).instanceId);
+    assert.equal(original.designation, "VF-3");
+    assert.equal(original.profile.id, "us-naval-air");
+    assert.equal(original.part, undefined);
+    assert.equal(before.get(second.id).part, undefined);
+    assert.equal(before.get("midway-wildcat-1").affiliation, "us-marine-air");
+    assert.equal(before.get("midway-fortress-1").profile.id, "us-army-air");
+    assert.equal(before.get("akagi").formation, "CarDiv 1");
+
+    assert.equal(engine.start(game), true);
+    assert.ok(engine.order(game, "us", [first.id], { kind: "transfer", target: "hornet" }));
+    assert.equal(counters().get(first.id).assignmentId, "yorktown");
+    for (let tick = 0; tick < 240 && first.home !== "hornet"; tick++) engine.tick(game);
+    assert.deepEqual(counters().get(first.id), { ...original, assignmentId: "hornet" });
+    assert.deepEqual(counters().get(second.id), before.get(second.id));
+
+    // Let the engine close a dispersed group after its elements recover at two bases.
+    second.state = "air";
+    second.elements = ["yorktown", "enterprise"].map(landing => ({
+      status: "landed", count: second.count / 2, landing, serviceRemaining: 25, landedAt: game.time
+    }));
+    engine.tick(game);
+    const detached = Object.values(game.flights).find(group => group.name.diverted);
+    const parts = counters();
+    assert.deepEqual(parts.get(second.id).part, { index: 1, total: 2 });
+    assert.deepEqual(parts.get(detached.id).part, { index: 2, total: 2 });
+    assert.equal(parts.get(detached.id).entryId, second.id);
+    assert.equal(parts.get(detached.id).originId, "yorktown");
+    assert.equal(parts.get(detached.id).assignmentId, "enterprise");
+    assert.equal(parts.get(detached.id).profile.id, original.profile.id);
+    assert.equal(parts.get(first.id).part, undefined);
+  });
 
 test("the IC 004 ZIP's actual binary saves resume with their original seat and a verified account binding",
   { skip: !process.env.MIDWAY_LEGACY_SERVER, timeout: 15000 }, async t => {
@@ -547,6 +611,14 @@ test("three modes use isolated access rules, and saved seats survive restart and
       assert.equal(join.status, 200);
       const guestSeat = [guest, cookie(join)];
       const guestState = await join.json();
+      const historical = loadScenario(library, scenarioId).counters;
+      if (historical.size) {
+        assert.equal(state.game.flights["yorktown-wildcat-1"].counter.designation, "VF-3");
+        assert.equal(guestState.game.flights["akagi-zero-1"].counter.designation, "A6M2");
+        assert.equal(guestState.game.bases.midway.counter, undefined);
+        assert.doesNotMatch(JSON.stringify(guestState.game), /VF-3|yorktown-wildcat|TF 17/);
+        assert.doesNotMatch(JSON.stringify(state.game), /akagi-zero|CarDiv 1/);
+      }
       const started = await action(server, api, guestSeat, guestState, { kind: "ready" });
       assert.equal(started.status, 200);
       assert.equal((await started.json()).game.phase, "play");
