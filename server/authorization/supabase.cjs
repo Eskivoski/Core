@@ -73,7 +73,7 @@ function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDom
     if (Number(expiry) <= Date.now() / 1000) return null;
     const encodedEmail = developerEmail ?? publicEmail;
     return timingSafeEqual(Buffer.from(mac, "hex"), Buffer.from(signature(value), "hex"))
-      ? { account: "supabase:" + id, key: key ?? null,
+      ? { account: "supabase:" + id, key: key ?? null, mac,
         email: encodedEmail ? Buffer.from(encodedEmail, "base64url").toString("utf8") : null } : null;
   }
 
@@ -107,6 +107,12 @@ function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDom
     },
     sessionKey(req) {
       return readSession(req)?.key ?? null;
+    },
+    // A view can detect a replaced cookie without learning a session secret,
+    // account ID or email. This tag alone never establishes a session.
+    viewTag(req) {
+      const session = readSession(req);
+      return session ? signature("view:" + session.mac).slice(0, 32) : null;
     },
     sessionEmail(req) {
       return readSession(req)?.email ?? null;

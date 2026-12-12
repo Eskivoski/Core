@@ -51,6 +51,12 @@ function createPolicy(storePath, verifiedAccount = () => null, publicDemo = fals
     return publicDemo || payments ? null : subject(data, requestReference(req));
   }
 
+  // Legacy account bindings stay in the private store. Never copy them into
+  // room.players, which would let an email session replace the original seat.
+  function playersFor(room, data) {
+    return room.players ?? (data ?? current()).legacyRooms?.[room.id];
+  }
+
   function entitled(data, req, id, room, players) {
     const scenarioId = room.scenario.id;
     const host = players?.[room.hostSide];
@@ -64,6 +70,7 @@ function createPolicy(storePath, verifiedAccount = () => null, publicDemo = fals
 
   current();
   return {
+    hostAccount: room => playersFor(room)?.[room.hostSide],
     accept: reference => !payments && Boolean(subject(current(), reference)),
     hasOwnSubscription(req, scenarioId) {
       const data = current();
@@ -84,7 +91,7 @@ function createPolicy(storePath, verifiedAccount = () => null, publicDemo = fals
       const data = current();
       const id = identify(data, req);
       if (!id) return null;
-      const players = room.players ?? data.legacyRooms?.[room.id];
+      const players = playersFor(room, data);
       const host = players?.[room.hostSide];
       if (!entitled(data, req, id, room, players)) return null;
       if (side) return players?.[side] === id ? id : null;

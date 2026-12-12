@@ -56,7 +56,7 @@ function temporary(t) {
   return root;
 }
 
-async function fixture(t, { website, payments = false, pilot = false } = {}) {
+async function fixture(t, { website, payments = false, pilot = false, legacy = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "t04b-server-"));
   const file = path.join(root, "access.json");
   const saves = path.join(root, "saves");
@@ -87,7 +87,7 @@ async function fixture(t, { website, payments = false, pilot = false } = {}) {
     res.end(JSON.stringify(req.url === "/otp" ? {} : { access_token: "local", expires_in: 3600,
       user: { id: users[email], email, email_confirmed_at: new Date().toISOString() } }));
   });
-  let child, origin;
+  let child, origin, logs;
   async function stop() {
     if (!child || child.exitCode !== null || child.signalCode !== null) return;
     const closed = once(child, "close");
@@ -124,7 +124,7 @@ async function fixture(t, { website, payments = false, pilot = false } = {}) {
         ...(website ? { MIDWAY_WEBSITE_PREVIEW_DIR: website } : {}) },
       stdio: ["ignore", "pipe", "pipe"]
     });
-    let logs = "";
+    logs = "";
     child.stderr.on("data", data => { logs += data; });
     await new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error("Start failed " + logs)), 8000);
@@ -142,7 +142,7 @@ async function fixture(t, { website, payments = false, pilot = false } = {}) {
       body: JSON.stringify(body)
     });
     const data = res.headers.get("content-type").includes("application/json") ? await res.json() : await res.text();
-    assert.equal(res.status, status, url + " " + res.status + " " + (data?.error ?? ""));
+    assert.equal(res.status, status, url + " " + res.status + " " + (data?.error ?? "") + (res.status >= 500 ? logs : ""));
     return { data, cookie: res.headers.get("set-cookie") };
   }
   async function login(name, scenario = midway) {
@@ -151,7 +151,7 @@ async function fixture(t, { website, payments = false, pilot = false } = {}) {
     assert.match(result.cookie, /Path=\/pilot;/);
     return result.cookie.split(";")[0];
   }
-  await start({ legacy: pilot });
+  await start({ legacy });
   return { root, saves, original, hostId, host, store, users, saveStore, login, request, start, stop,
     get origin() { return origin; } };
 }

@@ -67,7 +67,30 @@ definition. Restored rooms select an exact fingerprint from the active and
 archived definitions and pass the T03 reader. IC 004 uses the first compatible
 original Midway definition, checking the active one first.
 
-One verified session covers all child routes. The account endpoint
+One verified session covers all child routes. An explicit scenario ID in
+a sign-in or logout request must match the route. Embedded links back to a
+lobby update Website's Play bookmark. A sponsored guest with demo access can
+start a demo. The first denied state poll hides the previous view. A direct
+room link keeps the room URL for sign-in after the session expires. Revoking
+the room permission returns that player to the scenario lobby. Transient
+network errors keep the retry behavior.
+
+With email sign-in, `GET api/access` returns an opaque `X-Midway-View`
+response header for a signed-in player. Core echoes it to the current
+base to detect a changed or expired session before an old tab can issue
+requests as a different player. A mismatch returns HTTP 401. The header
+is optional for older clients and never grants access. The lobby checks
+the session, modes and game list on returning to a tab. Signing in or out
+inside the Play or original Midway lobby also refreshes the Website account.
+
+Two windows can stay visible when the player signs out in one of them.
+A visible, signed-in email lobby checks its current view every two seconds
+with `GET api/access/view`. A matching view returns an empty JSON object.
+The check skips payment refreshes and game listings. A changed or expired
+session closes the old view. An interrupted request retries on the next
+check. Hidden lobbies skip this request and active rooms use their state poll.
+
+The account endpoint
 `GET api/partidas` returns the authorized rows with their scenario identities.
 Configuration and art for a room go through its seat-scoped API. While waiting
 for login or invitation acceptance, the HTML requests a public lobby preview.
@@ -81,7 +104,8 @@ To exercise Website #22 against Core, also run
 `node --test tests/scenario-website.cjs` with Playwright available,
 `CHROME_BIN` set to Chrome and Website next to Core (or set `WEBSITE_DIR`).
 Set `MIDWAY_LEGACY_SERVER` as above for the browser migration check.
-The browser test injects only pilot settings and two temporary card definitions.
+Browser integration uses test pilot settings and two temporary card definitions.
+The connectivity test also drops one poll and simulates a non-JSON denial.
 It uses loopback authentication, a test developer account and no merchant.
 
 ## Public demo deployment
@@ -204,3 +228,15 @@ After validation the server upgrades the room in memory and writes the new
 metadata on the next ordinary save. Partial version headers are rejected.
 
 A save from the previous server may have seat hashes but no verified account IDs. Before migrating live saves, an operator needs to establish the mapping from existing room and side to verified account through a trusted process. During the pilot that mapping can be supplied as `legacyRooms[roomId][side] = accountId` in the private store. The browser still needs the original seat cookie. A premium legacy room still requires the bound host's entitlement. An unbound room is preserved and access is denied. Retain the original room IDs, seat credentials and runtime group IDs. The offline AI 015 JSON format is outside this migration.
+
+When moving an IC 004 room between base paths, keep the old path listed in
+`PREVIOUS_BASE_PATHS`. The reference pilot can migrate in one request. For
+email sign-in the original seat and verified session have distinct cookie
+paths. The old path issues a single-use random code in an HttpOnly cookie
+scoped to the new room's migration endpoint. Only the server holds the
+pending seat key. It keeps one pending code per seat for at most 60 seconds.
+Restarting or requesting a fresh code invalidates the previous one. An
+authenticated confirmation consumes the code even if the private seat
+binding or entitlement check fails. Only a successful check issues the
+usual seat cookie. The account cookie stays on the current base. P1 uses
+the same private host binding for quotas.
