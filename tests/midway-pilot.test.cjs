@@ -219,6 +219,7 @@ test("Supabase account recovers its saved seat and cannot list or open another a
       developers: { ["supabase:" + developerId]: "dev@example.test" }
     }));
     const requests = path.join(root, "paypal-requests");
+    const subscriptionStart = new Date(Date.now() - 1000).toISOString();
     fs.writeFileSync(preload, `
 const fs = require("node:fs");
 const fetchProvider = globalThis.fetch;
@@ -235,7 +236,7 @@ globalThis.fetch = async (target, options) => {
   const time = new Date(Date.now() - 10).toISOString();
   if (url.pathname === "/v1/billing/subscriptions/I-SUBSCRIPTION1") return Response.json({
     id: "I-SUBSCRIPTION1", plan_id: "P-MONTHLY01", custom_id: "supabase:" + ${JSON.stringify(firstUser)},
-    status: "ACTIVE", start_time: new Date(Date.now() - 1000).toISOString()
+    status: "ACTIVE", start_time: ${JSON.stringify(subscriptionStart)}
   });
   if (url.pathname === "/v1/billing/plans/P-MONTHLY01") return Response.json({
     id: "P-MONTHLY01", payment_preferences: { auto_bill_outstanding: false }, billing_cycles: [{ tenure_type: "REGULAR", frequency: { interval_unit: "MONTH", interval_count: 1 },
