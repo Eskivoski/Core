@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "t05a-circuit",
+  "version": 1,
+  "ruleset": "test.air-navigation",
+  "rulesVersion": 1,
+  "modes": ["local"],
+  "deployment": { "id": "t05a-circuit.deployment", "file": "deployment.json" },
+  "balance": { "id": "t05a-circuit.balance", "file": "balance.json" },
+  "map": { "id": "t05a-circuit.map", "file": "map.json" },
+  "objectives": { "id": "t05a-circuit.objectives", "file": "objectives.json" }
+}

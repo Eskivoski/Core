@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "id": "t05a-circuit.map",
+  "beacons": ["nube", "arco"]
+}
