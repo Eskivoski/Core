@@ -211,6 +211,9 @@ test("Midway coordinates clear operational marks and follow the grid through zoo
         const unit = dense ? "hornet" : "yorktown";
         await page.locator('#fleet button[data-key="' + unit + '"]').press("Enter");
         await page.waitForFunction(unit => window.sample().selected[0] === unit, unit);
+        // Focusing the fleet list can scroll the map off a narrow screen.
+        // Restore it before zoom and drag even when screenshots are disabled.
+        await map.scrollIntoViewIfNeeded();
         for (const target of [2.99, 3.01, near - .01, near + .01]) {
           await map.evaluate((canvas, target) => {
             const r = canvas.getBoundingClientRect();
@@ -226,6 +229,8 @@ test("Midway coordinates clear operational marks and follow the grid through zoo
         const start = await page.evaluate(() => window.sample());
         const rect = await map.boundingBox();
         const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+        assert(await map.evaluate((canvas, { x, y }) => document.elementFromPoint(x, y) === canvas, { x, y }),
+          `Map must receive the drag at (${x}, ${y}) in the ${width}px ${replay ? "replay" : "game"}`);
         await page.mouse.move(x, y);
         await page.mouse.down();
         await page.mouse.move(x + 54, y - 41, { steps: 4 });
