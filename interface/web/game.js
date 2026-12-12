@@ -829,6 +829,33 @@
     return width;
   }
 
+  function islandLabelBounds(p, radius, label) {
+    const width = captionWidth(label, 14), height = 22;
+    const gap = radius + 3;
+    const x = Math.max(markerInset, Math.min(p.x - width / 2, canvas.width - markerInset - width));
+    const y = Math.max(markerInset, Math.min(p.y - height, canvas.height - markerInset - height));
+    return [
+      { x: p.x + gap, y, width, height },
+      { x: p.x - gap - width, y, width, height },
+      { x, y: p.y + gap, width, height },
+      { x, y: p.y - gap - height, width, height }
+    ].find(withinMap);
+  }
+
+  function paintChart(t) {
+    const bounds = chart.paint(ctx, t, getLanguage());
+    if (bounds !== undefined) return bounds;
+
+    // B01 predates the bounds contract and always draws Midway above and to the right.
+    const p = t.to(MidwayUnitConfiguration.map.anchor);
+    const offset = t.scale * 6.4 >= 30 ? 3.1 * t.scale + 5 : 7;
+    ctx.save();
+    ctx.font = "bold 14px Arial";
+    const width = ctx.measureText("Midway").width + 4;
+    ctx.restore();
+    return { x: p.x + 7, y: p.y - offset - 15, width, height: 21 };
+  }
+
   function paintCompass() {
     ctx.save();
     ctx.translate(24, 36);
@@ -888,8 +915,7 @@
       const view = replayFrame() ? replayView : game.human;
       const fixedRadius = chart && !selected && b.hp > 0 ? 6 : radius + 4;
       const label = unitName(b.name);
-      const at = { x: p.x + 17 * iconScale, y: p.y - 5 * iconScale };
-      const fixedLabel = chart ? null : { x: at.x - 2, y: at.y - 16, width: captionWidth(label, 14), height: 22 };
+      const fixedLabel = chart ? null : islandLabelBounds(p, fixedRadius, label);
       sprites.push({ p, radius, fixed: true, fixedRadius, fixedLabel, kind: view === "jp" ? "enemy" : "own", id: b.id, type: b.kind,
         draw: () => {
           if (selected) ring(p, screen, radius + 1, selectionColor);
@@ -897,7 +923,7 @@
           if (chart) ring(p, screen, 4, color);
           else {
             paintIcon(b.kind, p, 0, color, iconScale);
-            caption(label, at, color, 14);
+            if (fixedLabel) caption(label, { x: fixedLabel.x + 2, y: fixedLabel.y + 16 }, color, 14);
           }
         } });
       return;
@@ -1208,14 +1234,8 @@
     sprites = [];
     const furniture = [{ x: 9, y: 7, width: 30, height: 45 }];
     if (chart) {
-      chart.paint(ctx, t, getLanguage());
-      // Match the MidwayChart toponym in interface.js while that layer owns its drawing.
-      const p = t.to(MidwayUnitConfiguration.map.anchor);
-      const offset = t.scale * 6.4 >= 30 ? 3.1 * t.scale + 5 : 7;
-      ctx.save();
-      ctx.font = "bold 14px Arial";
-      furniture.push({ x: p.x + 7, y: p.y - offset - 15, width: ctx.measureText("Midway").width + 4, height: 21 });
-      ctx.restore();
+      const label = paintChart(t);
+      if (label) furniture.push(label);
     } else paintChartFrame(t);
     const island = game.bases.midway;
     if (game.phase === "setup") {

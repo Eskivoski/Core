@@ -88,7 +88,8 @@ function observeCanvas() {
   const fillText = prototype.fillText;
   const roundRect = prototype.roundRect;
   prototype.fillText = function (text, x, y, ...args) {
-    if (this.canvas.id === "map" && window.mapDraw && (/^600 \d+px system-ui$/.test(this.font) || text === "Midway")) {
+    if (this.canvas.id === "map" && window.mapDraw && (/^600 \d+px system-ui$/.test(this.font) ||
+        ["Midway", "Carta de prueba"].includes(text))) {
       const { actualBoundingBoxLeft: left, actualBoundingBoxRight: right,
         actualBoundingBoxAscent: top, actualBoundingBoxDescent: bottom } = this.measureText(text);
       window.mapDraw.labels.push({ text, x: x - left - 2, y: y - top - 2, width: left + right + 4, height: top + bottom + 4 });
@@ -114,6 +115,7 @@ function instrument(source) {
       window.mapDraw.icons.push({ ...box, x: box.x + p.x, y: box.y + p.y });
     }`)
     .replace("function renderMap() {", "$&\n    window.mapDraw = { icons: [], labels: [], cards: [] };")
+    .replace("function paintOperationalMarkers(furniture) {", "$&\n    window.mapDraw.furniture = [...furniture];")
     .replace("  localizePage();\n  connect();", `  window.iconBoxes = {};
   window.measureIcon = (silhouette, heading, scale, scout) => {
     const probe = new OffscreenCanvas(80, 80).getContext("2d", { willReadFrequently: true });
@@ -143,6 +145,32 @@ function instrument(source) {
   window.readMap = () => ({ ...window.mapDraw, zoom: camera.zoom, replayView,
       width: canvas.width, height: canvas.height, selected: [...selection], marked,
       sprites: sprites.map(({ id, p, bounds, onAnchor, fixed, kind }) => ({ id, p, bounds, onAnchor, fixed, kind, world: mapPosition(p) })) });
+  let originalChart;
+  window.setChartProbe = mode => {
+    if (originalChart === undefined) originalChart = chart;
+    if (mode === "common") chart = null;
+    else if (mode === "none") chart = { paint: () => null };
+    else if (mode === "named") chart = {
+      paint(ctx, t) {
+        const label = "Carta de prueba";
+        const p = t.to(MidwayUnitConfiguration.map.anchor);
+        const y = p.y + 36;
+        ctx.save();
+        ctx.font = "bold 14px Arial";
+        ctx.textAlign = "center";
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = oceanColor;
+        ctx.strokeText(label, p.x, y);
+        ctx.fillText(label, p.x, y);
+        const { actualBoundingBoxLeft: left, actualBoundingBoxRight: right,
+          actualBoundingBoxAscent: top, actualBoundingBoxDescent: bottom } = ctx.measureText(label);
+        ctx.restore();
+        return { x: p.x - left - 2, y: y - top - 2, width: left + right + 4, height: top + bottom + 4 };
+      }
+    };
+    else chart = originalChart;
+    renderMap();
+  };
   localizePage();
   connect();`);
 }
@@ -164,6 +192,35 @@ function measure(frame) {
     clippedMarks: clipped(marks), clippedLabels: clipped(labels),
     rendered: baseline ? null : frame.sprites.filter(sprite => sprite.bounds || sprite.fixed).length,
     anchors: frame.sprites.filter(({ p }) => p.x >= 0 && p.y >= 0 && p.x <= frame.width && p.y <= frame.height).length };
+}
+
+function assertMidwayAndAkagi(frame) {
+  const midway = frame.labels.find(label => label.text === "Midway");
+  const akagi = frame.labels.find(label => label.text === "Akagi");
+  assert(midway && akagi, "the overview draws both Midway and Akagi");
+  assert(!overlap(midway, akagi), "Akagi must not cover the Midway toponym");
+}
+
+async function checkChartContract(page) {
+  const setChart = async mode => {
+    await page.evaluate(mode => window.setChartProbe(mode), mode);
+    return read(page);
+  };
+  const named = await setChart("named");
+  const caption = named.labels.find(label => label.text === "Carta de prueba");
+  assert(caption);
+  const { text, ...bounds } = caption;
+  assert(named.furniture.some(box => Object.keys(bounds).every(key => box[key] === bounds[key])));
+  assert(![...named.icons, ...named.cards, ...named.labels.filter(label => label !== caption)].some(box => overlap(box, bounds)));
+
+  const empty = await setChart("none");
+  assert.deepEqual(empty.furniture, named.furniture.filter(box => !overlap(box, bounds)));
+  assert(!empty.labels.some(label => ["Midway", text].includes(label.text)));
+
+  const common = await setChart("common");
+  assertMidwayAndAkagi(common);
+  assert.equal(measure(common).markLabelPairs, 0, "the common-frame island must stay clear of its own caption");
+  await setChart("restore");
 }
 
 async function clickSprite(page, id, touch, useLabel = false) {
@@ -294,6 +351,11 @@ test("dense Midway map stays legible and selectable in play and replay", { skip:
           await screenshot(page, "detalle", width);
         } else {
           assert(initial.sprites.some(s => s.id === "akagi"));
+          if (width === 320) {
+            assertMidwayAndAkagi(initial);
+            await checkChartContract(page);
+            assert.deepEqual((await read(page)).sprites, initial.sprites);
+          }
           const track = page.locator("#replay-position");
           await track.press("End");
           assert.notDeepEqual((await read(page)).sprites, initial.sprites);
