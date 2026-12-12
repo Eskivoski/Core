@@ -102,7 +102,7 @@ async function supervise(t) {
     data.accounts[accountId] ??= { enabled: true, subscriptions: Object.fromEntries(
       entries.map(({ id }) => [id, { status: "approved", expiresAt }])) };
 
-    async function send(room, input, expected, options = {}) {
+    async function request(room, input, options = {}) {
       const writing = input !== undefined;
       const key = seats.get(options.asSeatOf ?? accountId)?.get((options.keyFrom ?? room).id);
       const url = options.path ?? room.path + (writing ? "/orders" : "");
@@ -116,17 +116,23 @@ async function supervise(t) {
       assert.ok(!privateValues.some(value => wire.includes(value)), "Private value in HTTP response");
       assert.ok(!response.headers.has("set-cookie"));
       assert.equal(response.headers.get("cache-control"), "no-store");
-      assert.equal(response.status, expected);
       const result = JSON.parse(body);
-      if (expected !== 200) {
+      if (response.status !== 200) {
         assert.ok(isDeepStrictEqual(result, { error: "denied" }), "Unexpected error payload");
-        return;
+        return { status: response.status };
       }
       checkView(result, room, accountId, wire);
-      return result;
+      return { status: response.status, view: result };
+    }
+
+    async function send(room, input, expected, options) {
+      const { status, view } = await request(room, input, options);
+      assert.equal(status, expected);
+      return view;
     }
 
     return {
+      request: (room, input) => request(room, input),
       open: (room, status = 200, options) => send(room, undefined, status, options),
       submit: (room, input, status = 200, options) => send(room, input, status, options),
       invalidate() {

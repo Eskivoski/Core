@@ -1,0 +1,18 @@
+#view { --accent: #244b64; }
+.columns { display: grid; gap: 1rem; align-items: start; }
+.readiness { background: #e2ebef; border-top: 5px solid var(--accent); }
+.readiness h2 { font-size: 1.65rem; }
+.readiness button { width: 100%; margin-top: 1.4rem; }
+.readiness strong { display: block; font-size: 1.75rem; }
+.roster h2 { font-size: 1.55rem; }
+.roster p { white-space: pre-wrap; }
+table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+th, td { padding: .8rem .35rem; text-align: left; }
+tr { border-bottom: 1px solid var(--line); }
+thead th { font-size: .85rem; color: var(--muted); }
+td, tr th:last-child { text-align: right; }
+th span { color: var(--muted); font-size: .88rem; font-weight: normal; margin-left: .75rem; }
+@media (min-width: 46rem) {
+  .roster { grid-area: 1 / 1; }
+  .columns { grid-template-columns: 2fr minmax(16rem, 1fr); }
+}
