@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glider Circuit</title>
+  <link rel="stylesheet" href="/circuit.css">
+  <script type="module" src="/circuit.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="frame heading-row">
+      <div>
+        <p class="mode" id="mode"></p>
+        <h1 id="title">Glider Circuit</h1>
+      </div>
+      <label class="locale" for="language">
+        <span id="language-label">Language</span>
+        <select id="language">
+          <option value="en" lang="en">English</option>
+          <option value="es" lang="es">Español</option>
+          <option value="de" lang="de">Deutsch</option>
+          <option value="zh" lang="zh">简体中文</option>
+          <option value="pt" lang="pt">Português</option>
+        </select>
+      </label>
+    </div>
+  </header>
+  <main class="frame">
+    <div class="status-row">
+      <div class="turn">
+        <p id="round"></p>
+        <h2 id="turn" tabindex="-1" aria-live="polite"></h2>
+      </div>
+      <div id="score-slot" class="score-slot"></div>
+    </div>
+    <div id="result-slot"></div>
+    <p id="feedback" role="alert"></p>
+    <button id="retry" type="button" hidden></button>
+    <div id="workspace" class="workspace"></div>
+    <button id="reset" class="reset" type="button" hidden></button>
+    <dialog id="reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-question">
+      <h2 id="reset-title"></h2>
+      <p id="reset-question"></p>
+      <form method="dialog" class="dialog-actions">
+        <button id="cancel" value="cancel" autofocus></button>
+        <button id="confirm" value="reset" class="primary"></button>
+      </form>
+    </dialog>
+  </main>
+</body>
+</html>
