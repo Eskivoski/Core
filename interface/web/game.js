@@ -2503,6 +2503,16 @@
   document.addEventListener("visibilitychange", resumeLobby);
   window.addEventListener("pageshow", event => { if (event.persisted) resumeLobby(); });
 
+  // Two windows may stay visible while the session changes in one of them.
+  // Reuse request's session check and retry transient failures without
+  // reloading the lobby or its saved games.
+  const lobbyCheckMs = 2000;
+  async function checkLobbySession() {
+    if (leaving || !viewTag || roomId) return;
+    if (!document.hidden) await request(MidwayBasePath + "/api/access/view").catch(() => null);
+    if (!leaving) setTimeout(checkLobbySession, lobbyCheckMs);
+  }
+
   async function connect() {
     renderLobby();
     const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
@@ -2520,7 +2530,10 @@
       if (!allowed.modes.includes(mode.value)) mode.value = allowed.modes[0] ?? "";
       if (mode.value) labelSpeeds($("speed"), mode.value);
       if (!allowed.signedIn && !allowed.supabaseLogin) accessMessage = "Sign in to play Midway.";
-      if (!roomId && allowed.accountSession && allowed.signedIn) await loadGames();
+      if (!roomId && allowed.accountSession && allowed.signedIn) {
+        await loadGames();
+        if (viewTag && !leaving) setTimeout(checkLobbySession, lobbyCheckMs);
+      }
       if (!roomId || !allowed.signedIn) return renderLobby();
       let result = await request(api + "/estado");
       if (result.status === 401) {

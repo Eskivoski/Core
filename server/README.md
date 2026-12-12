@@ -83,6 +83,13 @@ is optional for older clients and never grants access. The lobby checks
 the session, modes and game list on returning to a tab. Signing in or out
 inside the Play or original Midway lobby also refreshes the Website account.
 
+Two windows can stay visible when the player signs out in one of them.
+A visible, signed-in email lobby checks its current view every two seconds
+with `GET api/access/view`. A matching view returns an empty JSON object.
+The check skips payment refreshes and game listings. A changed or expired
+session closes the old view. An interrupted request retries on the next
+check. Hidden lobbies skip this request and active rooms use their state poll.
+
 The account endpoint
 `GET api/partidas` returns the authorized rows with their scenario identities.
 Configuration and art for a room go through its seat-scoped API. While waiting

@@ -261,6 +261,46 @@ for (const reason of ["logout", "revocation"]) {
   });
 }
 
+test("the lobby retries a dropped session check without fetching the game list again", async t => {
+  const { page, lobby } = await startPlaying(t);
+  const game = frame(page);
+  await game.locator(".new-game-link").click();
+  await game.locator("#my-games-list a").waitFor();
+  let listRequests = 0;
+  page.on("request", req => {
+    if (new URL(req.url()).pathname.endsWith("/api/partidas")) listRequests++;
+  });
+  const isCheck = req => new URL(req.url()).pathname.endsWith("/api/access/view");
+  const dropped = page.waitForEvent("requestfailed", isCheck);
+  await page.route("**/api/access/view?*", route => route.abort(), { times: 1 });
+  await dropped;
+  const next = await page.waitForResponse(r => isCheck(r.request()) && r.ok());
+  assert.deepEqual(await next.json(), {});
+  assert.equal(listRequests, 0);
+  assert.equal(new URL(page.url()).hash, lobby);
+  assert.ok(await game.locator("#my-games-list a").isVisible());
+});
+
+test("a visible lobby clears its list after logout in another Website tab without a focus event", async t => {
+  const { p, page } = await startPlaying(t);
+  const lobby = frame(page);
+  await lobby.locator(".new-game-link").click();
+  await lobby.locator("#my-games-list a").waitFor();
+
+  const other = await page.context().newPage();
+  await other.goto(p.origin + "/pilot/web/#my-games");
+  await other.locator("[data-pilot-logout]").waitFor();
+  // Keep the lobby in front. Signing out in the other tab must not depend
+  // on the lobby subsequently receiving a visibilitychange or focus event.
+  await page.bringToFront();
+  await other.locator("[data-pilot-logout]").evaluate(button => button.click());
+  await other.locator("[data-pilot-login]").first().waitFor();
+  await page.locator("[data-play-login]").waitFor({ timeout: 5000 });
+  assert.equal(await page.locator("[data-games-list] a").count(), 0);
+  assert.equal(await page.locator("[data-demo-frame]").getAttribute("src"), null);
+  await page.locator("[data-pilot-logout]").waitFor({ state: "hidden" });
+});
+
 test("a direct room keeps its URL for reauthentication when the session ends", async t => {
   const { p, page, post, bookmark } = await startPlaying(t);
   const room = p.origin + decodeURIComponent(bookmark.slice("#play=".length));

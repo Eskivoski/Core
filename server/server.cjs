@@ -558,6 +558,9 @@ async function dispatch(req, res) {
     if (expectedView !== currentView) {
       return json(res, 401, { error: currentView ? "session_changed" : "session_expired" });
     }
+    // Visible lobbies need only compare the session, without loading rooms
+    // or refreshing subscription data on every check.
+    if (req.method === "GET" && pathname === "/api/access/view") return json(res, 200, {});
   }
   if (pathname === "" && req.method === "GET") {
     res.writeHead(308, { Location: route.base + "/" + url.search });
