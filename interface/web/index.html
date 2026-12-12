@@ -191,9 +191,14 @@ canvas.placing-note{cursor:crosshair}
 }
 #replay-controls{display:flex;align-items:center;gap:.6rem;padding:.5rem .7rem;background:var(--panel)}
 #map.panning{cursor:grabbing}
+#map.zoomed{touch-action:none}
 .sunk-contact .state{color:var(--red)}
 #replay-position{flex:1;min-width:0;accent-color:var(--teal)}
 #replay-time{font-variant-numeric:tabular-nums;min-width:3.1rem;text-align:right}
+@media(max-width:600px){
+  #replay-controls{flex-wrap:wrap}
+  #replay-position{flex-basis:7rem}
+}
 .reference-dialog{width:min(44rem,calc(100% - 2rem));max-height:85vh;overflow:auto;
   padding:1rem 1.25rem;border:1px solid var(--border);border-radius:.5rem;background:#152329}
 .reference-dialog::backdrop{background:#081317ab}
