@@ -188,15 +188,22 @@ test("Mobile touch, map zoom and a Spanish draw retain a usable layout", { timeo
   await audit(page);
   await capture(page, "03-mobile-opening");
   const zoom = page.getByRole("button", { name: "Ampliar mapa" });
-  await zoom.tap();
   const viewport = page.locator(".viewport");
+  const viewportAttributes = () => viewport.evaluate(node =>
+    Object.fromEntries(Array.from(node.attributes, ({ name, value }) => [name, value])));
+  const normalAttributes = await viewportAttributes();
+  assert.deepEqual(normalAttributes, { class: "viewport" });
+  await zoom.tap();
   assert.equal(await zoom.getAttribute("aria-pressed"), "true");
+  assert.equal(await page.getByRole("region", { name: "Ampliar mapa", exact: true }).count(), 1);
   assert.equal(await viewport.evaluate(node => node.scrollWidth > node.clientWidth), true);
   await noOverflow(page);
   await page.getByRole("button", { name: "Sol en Salida" }).tap();
   assert.equal(await page.getByRole("button", { name: "Sol en Salida" }).getAttribute("aria-pressed"), "true");
   await page.getByRole("button", { name: "Luna en Salida" }).tap();
   await zoom.tap();
+  assert.equal(await zoom.getAttribute("aria-pressed"), "false");
+  assert.deepEqual(await viewportAttributes(), normalAttributes);
   for (const box of await page.getByRole("button").evaluateAll(nodes =>
     nodes.map(node => ({ width: node.offsetWidth, height: node.offsetHeight })))) {
     assert.ok(box.width >= 44 && box.height >= 44, JSON.stringify(box));

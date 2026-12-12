@@ -92,7 +92,7 @@ function renderMap() {
     } else {
       viewport.removeAttribute("tabindex");
       viewport.removeAttribute("role");
-      viewport.removeAttribute("aria-labelledby");
+      viewport.removeAttribute("aria-label");
       viewport.scrollLeft = 0;
     }
   }
