@@ -335,9 +335,33 @@ const MidwayChart = (() => {
     const points = outlines.flatMap(outline => outline.points);
     const xs = points.map(([x]) => x);
     const span = illustration ? Math.max(...xs) - Math.min(...xs) : 0;
-    const top = Math.min(0, ...points.map(([, y]) => y));
+    const ys = points.map(([, y]) => y);
+    const top = Math.min(0, ...ys), south = Math.max(0, ...ys);
+    const west = Math.min(0, ...xs), east = Math.max(0, ...xs);
 
-    function prepare(ctx, t, language) {
+    function fitName(box, bounds, p, scale, accepts) {
+      const { width, height } = box;
+      const fits = b => b.x >= bounds.left + 1 && b.y >= bounds.top + 1 &&
+        b.x + width <= bounds.right - 1 && b.y + height <= bounds.bottom - 1 && accepts(b);
+      if (fits(box)) return box;
+      const left = p.x + west * scale, right = p.x + east * scale;
+      const above = p.y + top * scale, below = p.y + south * scale;
+      if (right < bounds.left || left > bounds.right || below < bounds.top || above > bounds.bottom) return null;
+
+      // Slide above or below the illustration first, then try either side.
+      // Move only the baseline, keeping the projected anchor and scale fixed.
+      const x = Math.max(bounds.left + 4, Math.min(box.x, bounds.right - width - 4));
+      const y = Math.max(bounds.top + 4, Math.min(p.y - height / 2, bounds.bottom - height - 4));
+      return [
+        { x, y: box.y },
+        { x, y: above - height - 8 },
+        { x, y: below + 8 },
+        { x: left - width - 8, y },
+        { x: right + 8, y }
+      ].map(pos => ({ ...pos, width, height })).find(fits) ?? null;
+    }
+
+    function prepare(ctx, t, language, acceptsName) {
       const { width, height } = ctx.canvas;
       const right = t.x + dimensions.width * t.scale;
       const bottom = t.y + dimensions.height * t.scale;
@@ -351,9 +375,17 @@ const MidwayChart = (() => {
       const y = p.y + (compact ? 36 : detail ? top * t.scale - 5 : -7);
       ctx.save();
       nameStyle(ctx, compact);
-      const nameBox = clippedBox(bounds, textBox(ctx, label, x, y));
+      const ink = textBox(ctx, label, x, y);
       ctx.restore();
-      return { nameBox, draw: blocked => draw(ctx, t, language, bounds, detail, { x, y, compact, nameBox }, blocked) };
+      // Standalone paint reports clipped ink. Interactive layout requires a
+      // complete label, including its halo, or reserves no space for it.
+      const nameBox = acceptsName ? fitName(ink, bounds, p, detail ? t.scale : 0, acceptsName) : clippedBox(bounds, ink);
+      const name = { x, y, compact, nameBox };
+      if (acceptsName && nameBox) {
+        name.x += nameBox.x - ink.x;
+        name.y += nameBox.y - ink.y;
+      }
+      return { nameBox, draw: blocked => draw(ctx, t, language, bounds, detail, name, blocked) };
     }
 
     function draw(ctx, t, language, bounds, detail, name, blocked) {

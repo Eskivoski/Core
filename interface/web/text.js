@@ -356,7 +356,7 @@ const MidwayText = (() => {
     "replayClose": ["Volver al resultado", "Back to results", "Zurück zum Ergebnis", "返回战果", "Voltar ao resultado"],
     "replayPlay": ["Reproducir", "Play replay", "Wiedergabe", "播放回放", "Reproduzir"],
     "replayTimeline": ["Línea de tiempo", "Replay timeline", "Zeitleiste", "回放时间轴", "Linha do tempo da reprodução"],
-    "replayMap": ["Repaso · Ambos bandos", "Replay · Both sides", "Wiedergabe · Beide Seiten", "回放 · 双方", "Reprodução · Ambos os lados"],
+    "replayMap": ["Repaso · {0}", "Replay · {0}", "Wiedergabe · {0}", "回放 · {0}", "Reprodução · {0}"],
     "replayOnBase": ["En base", "At base", "Am Stützpunkt", "在基地", "Na base"],
     "shadow": ["Mantener contacto", "Maintain contact", "Kontakt halten", "保持接触", "Manter contato"],
     "mapShadow": ["Selecciona un contacto naval que el crucero tenga a la vista", "Select a naval contact within the cruiser’s sight", "Wähle einen Schiffskontakt im Sichtbereich des Kreuzers", "选择巡洋舰能目视的海上目标", "Selecione um contato naval à vista do cruzador"],

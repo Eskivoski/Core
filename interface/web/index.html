@@ -203,6 +203,8 @@ canvas.placing-note{cursor:crosshair}
 }
 @media(max-width:849px){
   .map-head{padding-inline:.25rem;gap:.15rem}
+  /* Let the perspective wrap inside the control row without shifting the map. */
+  .map-shell:has(#replay-controls:not([hidden])) #map-mode{flex:1 0 9rem}
   .map-zoom{flex:auto;flex-wrap:wrap}
   .map-zoom button{flex:auto}
   .map-directions{flex:1 0 100%;margin-top:-.15rem;padding-top:4px;flex-wrap:wrap}

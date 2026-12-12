@@ -62,11 +62,23 @@ async function rooms(t) {
 
 // Observe the real camera, projected anchors and pending orders without moving focus or scrolling.
 function observe(source) {
-  return source.replace("function renderMap() {", `$&
+  return source.replace("function renderMap() {", `
+  const fillText = ctx.fillText;
+  ctx.fillText = function (text, x, y, ...args) {
+    if (text === "Midway" && this.font === "bold 14px Arial") {
+      const m = this.measureText(text), halo = this.lineWidth / 2;
+      window.nameInk = { left: x - m.actualBoundingBoxLeft - halo, right: x + m.actualBoundingBoxRight + halo,
+        top: y - m.actualBoundingBoxAscent - halo, bottom: y + m.actualBoundingBoxDescent + halo };
+    }
+    return fillText.call(this, text, x, y, ...args);
+  };
+  $&
+    window.nameInk = null;
     window.snapshot = () => ({
+      nameInk: window.nameInk, heading: $("map-mode").textContent,
       camera: { ...camera }, width: canvas.width, height: canvas.height, scale: projection().scale,
       bounds: viewport.cameraBounds(projection().scale), selected: [...selection], mode, draft,
-      marks: sprites.map(({ id, kind, p }) => ({ id, kind, p })),
+      marks: sprites.map(({ id, kind, p, bounds }) => ({ id, kind, p, bounds })),
       center: mapPosition({ x: canvas.width / 2, y: canvas.height / 2 }),
       top: canvas.getBoundingClientRect().top, bottom: canvas.getBoundingClientRect().bottom
     });`);
@@ -96,6 +108,36 @@ async function edit(page, field) {
   assert.equal(await input.inputValue(), "axbcd");
   assert.deepEqual((await read(page)).camera, before.camera);
   await input.press("Escape");
+}
+
+async function perspectives(page) {
+  const failures = [];
+  for (const [lang, prefix] of Object.entries({ en: "Replay", de: "Wiedergabe", "zh-CN": "回放", "pt-BR": "Reprodução", es: "Repaso" })) {
+    await page.locator("#language").selectOption(lang);
+    for (const side of ["all", "jp", "us"]) {
+      await page.locator("#replay-view").selectOption(side);
+      const { heading, marks } = await read(page);
+      const title = await page.locator("#replay-view option:checked").textContent();
+      if (heading !== prefix + " · " + title) failures.push({ lang, side, title, heading });
+      assert.equal(marks.some(m => m.id === "yorktown"), side !== "jp");
+      assert.equal(marks.some(m => m.id === "akagi"), side !== "us");
+    }
+  }
+  assert.deepEqual(failures, []);
+}
+
+function checkName(view, required = false) {
+  const { nameInk: box, width, height, marks, center, scale } = view;
+  if (required) assert(box, "the atoll has room for a complete name");
+  if (!box) return;
+  const island = marks.find(m => m.id === "midway");
+  close(island.p.x, width / 2 + (137.5 - center.x) * scale);
+  close(island.p.y, height / 2 + (100 - center.y) * scale);
+  assert(box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= height, JSON.stringify(box));
+  for (const { id, bounds: b } of marks) {
+    if (b && b.height >= 67) assert(box.right <= b.x || box.left >= b.x + b.width ||
+      box.bottom <= b.y || box.top >= b.y + b.height, "chart name overlaps " + id);
+  }
 }
 
 async function languages(page) {
@@ -128,7 +170,7 @@ test("Midway keyboard and touch navigation preserve selection, orders, zoom and 
     const { urls, server, cookie } = await rooms(t);
     const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
     t.after(() => browser.close());
-    const errors = [], orders = [], metrics = [];
+    const errors = [], orders = [], metrics = [], moves = [];
     if (output) fs.mkdirSync(output, { recursive: true });
     for (const [width, height] of [[320, 740], [390, 844], [1440, 900]]) {
       const touch = width < 600;
@@ -159,6 +201,8 @@ test("Midway keyboard and touch navigation preserve selection, orders, zoom and 
         if (phase === "replay") {
           await page.locator("#replay-toggle").click();
           await page.locator("#replay-view").selectOption("us");
+          if (width === 390) await t.test("the replay heading follows the filtered perspective in five locales",
+            () => perspectives(page));
         }
         await row(page, "yorktown").press("Enter");
         await languages(page);
@@ -182,12 +226,14 @@ test("Midway keyboard and touch navigation preserve selection, orders, zoom and 
         close(start.camera.zoom, zoom);
         assert(!start.marks.some(s => s.id === "akagi"));
         await capture("center");
+        moves.push({ view: start, required: true });
         for (const [key, x, y] of [["ArrowRight", 1, 0], ["ArrowDown", 0, 1], ["ArrowLeft", -1, 0], ["ArrowUp", 0, -1]]) {
           for (const keyboard of [true, false]) {
             const before = await read(page);
             if (keyboard) await page.keyboard.press(key);
             else await activate(page.locator('[data-pan="' + key + '"]'));
             const after = await read(page);
+            moves.push({ view: after });
             close((after.center.x - before.center.x) * after.scale, x * after.width / 4);
             close((after.center.y - before.center.y) * after.scale, y * after.height / 4);
             assert.deepEqual(after.selected, start.selected);
@@ -198,6 +244,17 @@ test("Midway keyboard and touch navigation preserve selection, orders, zoom and 
         await capture("pan");
         await activate(center);
         centered(await read(page), "yorktown", 125, 94);
+        if (width === 320) {
+          // Approach the top and left edges, then move the atoll fully out of view.
+          for (const key of ["ArrowDown", "ArrowDown", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight"]) {
+            await map.press(key);
+            const view = await read(page);
+            const { x, y } = view.marks.find(m => m.id === "midway").p;
+            moves.push({ view, required: x >= 0 && y >= 0 && x < view.width && y < view.height });
+          }
+          moves.at(-1).offscreen = true;
+          await activate(center);
+        }
         await activate(row(page, flight));
         await activate(back);
         centered(await read(page), flight, 149, 106);
@@ -275,4 +332,10 @@ test("Midway keyboard and touch navigation preserve selection, orders, zoom and 
     assert.deepEqual(orders, []);
     assert.deepEqual(errors, []);
     if (output) fs.writeFileSync(path.join(output, "navigation.json"), JSON.stringify({ chrome: browser.version(), metrics }, null, 2));
+    await t.test("the chart name stays whole when returning to Yorktown and panning", () => {
+      for (const { view, required, offscreen } of moves) {
+        checkName(view, required);
+        if (offscreen) assert.equal(view.nameInk, null);
+      }
+    });
   });

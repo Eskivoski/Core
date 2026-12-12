@@ -404,8 +404,8 @@
     };
     const selectedName = unitName(game.bases[first()]?.name) || groupName(game.flights[first()]?.name) || tr(game.human);
     $("map-mode").textContent = game.phase === "setup" ? (mode ? tr(instructions[mode]) : tr("mapSetup", selectedName)) :
-      finalFrame ? tr("finalInspection", tr(replayView === "all" ? "fullReplay" : replayView)) :
-      replay ? tr("replayMap") : game.phase === "end" ? tr("mapEnd") : mode ? tr(instructions[mode]) :
+      replay ? tr(finalFrame ? "finalInspection" : "replayMap", tr(replayView === "all" ? "fullReplay" : replayView)) :
+      game.phase === "end" ? tr("mapEnd") : mode ? tr(instructions[mode]) :
       paused ? tr("mapPaused") : tr("mapPlay", tr(game.human));
     const visibleSide = unit => replayView === "all" || unit.side === replayView;
     const active = replay ? replay.flights.filter(visibleSide) : roster();
@@ -1396,11 +1396,7 @@
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     sprites = [];
     const furniture = [{ x: 9, y: 7, width: 30, height: 45 }];
-    const layer = chart?.prepare?.(ctx, t, getLanguage());
-    if (chart) {
-      const label = layer ? layer.nameBox : paintChart(t);
-      if (label) furniture.push(label);
-    } else paintChartFrame(t);
+    if (!chart) paintChartFrame(t);
     // Keep the existing paint order, but let operational layout finish
     // before the chart chooses any marginal labels.
     const overlays = [];
@@ -1426,6 +1422,12 @@
     }
 
     function paintLayers() {
+      // Reserve the complete name before placing counters. The compass, scale
+      // and measurement boxes are already known even near the viewport edges.
+      const layer = chart?.prepare?.(ctx, t, getLanguage(), box => withinMap(box) &&
+        !furniture.some(other => overlaps(box, other)));
+      const label = layer ? layer.nameBox : chart && paintChart(t);
+      if (label) furniture.splice(1, 0, label);
       const markers = paintOperationalMarkers(furniture);
       updateMapNavigation();
       const hover = hoverLabel(markers.occupied);
