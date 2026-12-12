@@ -1,62 +1,62 @@
-# T06B · Recuperación y repetición del linaje
+# T06B · Lineage recovery and replay
 
-12 de diciembre de 2026 · Ensayo local de Core sobre [b32354a](https://github.com/Eskivoski/Core/commit/b32354a5666b0bea8c7ed1031dfd7e59220664e7), con [Library e908087](https://github.com/Eskivoski/Library/commit/e908087c1b9ee622bcddb69b2dbc612216d1e383) y [Website e19f8ae](https://github.com/Eskivoski/Website/commit/e19f8aebec6da2062a932d391a1867b5c5b309f7) para la regresión.
+12 December 2026 · Local Core test based on [b32354a](https://github.com/Eskivoski/Core/commit/b32354a5666b0bea8c7ed1031dfd7e59220664e7), with [Library e908087](https://github.com/Eskivoski/Library/commit/e908087c1b9ee622bcddb69b2dbc612216d1e383) and [Website e19f8ae](https://github.com/Eskivoski/Website/commit/e19f8aebec6da2062a932d391a1867b5c5b309f7) for regression testing.
 
-**Resultado.** Tras cerrar el proceso con una reasignación pendiente, el siguiente proceso conserva la asignación anterior y acepta la confirmación correspondiente una sola vez. La parte de Iris que pasa de 3/3 a 2/2 conserva su identidad al reunirse con el resto y al volver a dividirse. En cada reinicio coinciden las fichas actuales y todos los fotogramas autorizados de las dos perspectivas.
+**Result.** When the process stops with a reassignment pending, the next process preserves the previous assignment and accepts the matching confirmation only once. The part of Iris that goes from 3/3 to 2/2 retains its identity when it rejoins the rest and when it splits again. After each restart, the current counters and every authorized frame match for both perspectives.
 
-## Cómo repetir el ensayo
+## Reproducing the test
 
-Desde la raíz de Core con Node 24, sin red ni dependencias externas para T06B
+Run from the Core root with Node 24. T06B needs no network access or external dependencies.
 
 ```powershell
 node --test tests/t06b-*.test.cjs
 ```
 
-La [prueba](../tests/t06b-recovery.test.cjs) crea directorios temporales y los retira al terminar. Usa exclusivamente [Paper Sky](../tests/fixtures/t06a/scenario.json) de [Core #14](https://github.com/Eskivoski/Core/pull/14). Las dos salas parten del mismo despliegue. En una, Ada separa el elemento `b` y se conserva el binario. En la otra, Ada y Bea intercalan los cambios siguientes. A, B, C y D abrevian las instancias de la entrada `iris`.
+The [test](../tests/t06b-recovery.test.cjs) creates temporary directories and removes them when it finishes. It uses only [Paper Sky](../tests/fixtures/t06a/scenario.json) from [Core #14](https://github.com/Eskivoski/Core/pull/14). Both rooms start from the same deployment. In one room, Ada splits off element `b` and the test keeps the binary save. In the other, Ada and Bea interleave the following changes. A, B, C, and D stand for the instances of the `iris` entry.
 
-| Tiempo ficticio | Cambios en orden de ejecución | Resultado visible |
+| Simulated time | Changes in execution order | Visible result |
 | --- | --- | --- |
-| 0 | Despliegue | Iris sin fracción. La segunda Iris y Elm son independientes. Bea solo ve Fern. |
-| 1 | Ada separa d, e y f de A para crear B | A 1/2 y B 2/2 en orchard. |
-| 2 | Ada solicita harbour para B. Bea separa el elemento `y` de Fern. | B sigue en orchard. Solo Bea ve la división de Fern. |
-| 3 | Se confirma el cambio de B. B separa f para crear C. | Primero B en harbour. Después C 3/3 en harbour. |
-| 4 | B transfiere e a C y luego se reúne con C. | C contiene f y e, después f, e y d. Pasa a 2/2. B queda retirada. |
-| 5 | Ada solicita harbour para A. Bea solicita spring para su parte nueva y se confirma el cambio de Bea. | A sigue en orchard. Solo Bea ve el cambio a spring. |
-| 6 | Se confirma el cambio de A. A se reúne con C. | C conserva los seis elementos, la entrada iris, su progenitora B y el origen orchard. Desaparece la fracción. |
-| 7 | C separa c y f después de recuperar la reunión total. | C 1/2 y D 2/2 en harbour. D recibe un ID nuevo. |
+| 0 | Deployment | Iris has no fraction. The second Iris and Elm are independent. Bea sees only Fern. |
+| 1 | Ada splits d, e, and f from A to create B. | A is 1/2 and B is 2/2 in `orchard`. |
+| 2 | Ada requests `harbour` for B. Bea splits element `y` from Fern. | B remains in `orchard`. Only Bea sees Fern split. |
+| 3 | B's reassignment is confirmed. B splits off f to create C. | B first moves to `harbour`. C then appears as 3/3 in `harbour`. |
+| 4 | B transfers e to C and then merges into C. | C contains f and e, then f, e, and d. C becomes 2/2. B is retired. |
+| 5 | Ada requests `harbour` for A. Bea requests `spring` for her new part and Bea's reassignment is confirmed. | A remains in `orchard`. Only Bea sees the change to `spring`. |
+| 6 | A's reassignment is confirmed. A merges into C. | C retains all six elements, the `iris` entry, parent B, and origin `orchard`. The fraction disappears. |
+| 7 | After recovery from the full merge, C splits off c and f. | C is 1/2 and D is 2/2 in `harbour`. D receives a new ID. |
 
-Cada creación, cada paso y cada lectura final se ejecutan en [un proceso de Node nuevo](../tests/fixtures/t06b/process.cjs). El supervisor compara la lectura inicial con la salida anterior antes de avanzar. Construye el historial esperado con las órdenes enviadas, las confirmaciones y los identificadores observados en vivo. Verifica los datos privados en disco y reconstruye por separado las dos secuencias visibles a partir de las fichas en vivo. Se comprueban sala, escenario, tipo, instancia, entrada, progenitora, designación, adscripción, escala, origen, asignación, numeración y conservación exacta de los elementos por entrada. Se rechazan referencias cruzadas, retiradas y ajenas. El binario de la otra sala sigue idéntico byte por byte.
+Each creation, each step, and each final read runs in a [fresh Node process](../tests/fixtures/t06b/process.cjs). The test supervisor compares the initial read with the previous output before advancing. It constructs the expected history from the submitted orders, confirmations, and IDs observed during execution. It verifies private data on disk and independently reconstructs both visible sequences from the live counters. It checks room, scenario, type, instance, entry, parent, designation, affiliation, scale, origin, assignment, numbering, and exact preservation of elements per entry. It checks that cross-room, retired, and unauthorized references are rejected. The other room's binary save stays byte-for-byte identical.
 
-## Qué se guarda y qué puede ver cada participante
+## Saved data and participant views
 
-El [adaptador de ensayo](../tests/fixtures/t06b/room.cjs) utiliza [createRoomFormat de T03](../server/room-format.cjs) y [openRoom de T06A](../tests/fixtures/t06a/lineage.cjs) sin alterar ninguno. La cabecera lleva `paper-sky` v1, reglas ficticias `test.lineage` v1 y los valores de T03 para `saveVersion` e `historyVersion` (ambos 1). La huella de definición incluye manifiesto, tipos, despliegue, participantes, asignaciones y permiso de reasignación. Su SHA-256 en esta revisión es `38079125d4f3bb1975778fa321aea86b1a4b94b5cf5fb38acf1d26f40a49ef04`.
+The [test adapter](../tests/fixtures/t06b/room.cjs) uses [T03's `createRoomFormat`](../server/room-format.cjs) and [T06A's `openRoom`](../tests/fixtures/t06a/lineage.cjs) as provided. The header includes `paper-sky` v1, the fictional rules `test.lineage` v1, and T03's `saveVersion` and `historyVersion` (both 1). The definition fingerprint includes the manifest, types, deployment, participants, assignments, and permission to reassign. Its SHA-256 at this revision is `38079125d4f3bb1975778fa321aea86b1a4b94b5cf5fb38acf1d26f40a49ef04`.
 
-- **Proceso de prueba.** El binario V8 contiene `state.lineage` con el diario JSON de T06A, `state.time` y la lista privada `history`. Cada captura guarda el tiempo y cuántos eventos se han aplicado (`at`). El despliegue ocupa la posición cero. Este índice conserva el orden incluso cuando el reloj coincide. Se sigue el patrón de Core de escribir en `.bin.tmp` y renombrar a `.bin`. Al recuperar se validan cabecera, definición, transiciones, continuidad de las capturas y reloj. La lectura no escribe en disco.
-- **Perspectiva.** El ensayo obtiene copias mediante `view(playerId, at)` y solo añade un fotograma con tiempo y fichas si la vista cambia. Las 14 capturas privadas producen 9 fotogramas para Ada y 3 para Bea. Una orden oculta o una solicitud pendiente no añade un fotograma vacío que delate su existencia. El diario, los índices globales y la definición quedan fuera de ambas vistas. Solo el supervisor de pruebas reúne las dos salidas. Se rechazan el actor automático y las personas desconocidas.
-- **Incompatibilidad.** Se probaron 20 casos, entre ellos un binario truncado, versiones desconocidas o ausentes, cambio de contenido con idéntico manifiesto, sala equivocada, reutilización de una instancia retirada, elementos duplicados y capturas incoherentes. En cada caso se rechazó la apertura y la creación sobre la misma ruta. Tras guardar en la sala vecina se compararon todos los bytes. Se volvió a leer el original compatible. Paper Sky carece de formato heredado.
+- **Test process.** The V8 binary contains `state.lineage` with the T06A JSON journal, `state.time`, and the private `history` list. Each snapshot records the time and the number of events applied (`at`). Deployment is at index zero. This index preserves order even when timestamps match. The test follows Core's pattern of writing to `.bin.tmp` and renaming it to `.bin`. Recovery validates the header, definition, transitions, snapshot continuity, and clock. Reads leave the file untouched.
+- **Perspective.** The test obtains copies via `view(playerId, at)` and adds a frame with time and counters only when the view changes. The 14 private snapshots produce 9 frames for Ada and 3 for Bea. A hidden order or pending request creates no empty frame that would disclose its existence. Both views exclude the journal, global indexes, and definition. Only the test supervisor gathers both outputs. Requests from the automated actor and unknown people are rejected.
+- **Incompatibility.** The test covered 20 cases, including a truncated binary, unknown or missing versions, a content change with the same manifest, the wrong room, reuse of a retired instance, duplicate elements, and inconsistent snapshots. Each case rejected opening or creating a room at the same path. The test compared all bytes after saving the neighboring room, then read the compatible original again. Paper Sky has no legacy format.
 
-## Verificación local
+## Local verification
 
-Windows, Node 24.22.3, Playwright 1.62.1 y Chrome 158.0.8127.108. Se contrastaron las dos huellas SHA-256 de IC 004 con T01. Para la regresión de T04B se usaron clones independientes, temporales propios, servicios locales y datos de prueba.
+The original run used Windows, Node 24.22.3, Playwright 1.62.1, and Chrome 158.0.8127.108. Both IC 004 SHA-256 hashes were checked against the T01 results. The T04B regression used independent checkouts, isolated temporary directories, local services, and test data.
 
-| Ejecución | Aprobadas | Omitidas |
+| Run | Passed | Skipped |
 | --- | ---: | ---: |
-| Core en la base antes de T06B | 62/62 | 0 |
-| T06B aislada | 3/3 | 0 |
-| T06A y T06B juntas | 11/11 | 0 |
-| Core con T06B, incluidas 15 pruebas de navegador y la regresión de IC 004 | 65/65 | 0 |
+| Core baseline before T06B | 62/62 | 0 |
+| T06B in isolation | 3/3 | 0 |
+| T06A and T06B together | 11/11 | 0 |
+| Core with T06B, including 15 browser tests and the IC 004 regression | 65/65 | 0 |
 
-Las filas son ejecuciones independientes. Con `LIBRARY_DIR`, `WEBSITE_DIR`, `MIDWAY_LEGACY_SERVER`, `NODE_PATH` y `CHROME_BIN` configuradas para los clones, el servidor original de IC 004, Playwright y Chrome, se ejecutaron también
+Each row is a separate run. For the full regression, set `LIBRARY_DIR` and `WEBSITE_DIR` to the corresponding checkout roots, `MIDWAY_LEGACY_SERVER` to the original IC 004 `server.cjs`, `NODE_PATH` to the module directory containing Playwright, and `CHROME_BIN` to the Chrome executable. The original verification also ran these commands from the Core root.
 
 ```powershell
 node --test tests/t06*.test.cjs
 node --test tests/*.test.cjs tests/scenario-website.cjs
 ```
 
-## Integración posterior
+## Future integration
 
-1. **Identidad y reglas (U1–U3, U9–U10).** Resolver los elementos y la escala desde la revisión exacta de la sala. Validar autoridad por asiento, bando e instancia. Vincular cada solicitud a un efecto confirmado por el motor, distinguir las divisiones deliberadas de otros desvíos y resolver concurrencia y reintentos. Los costes siguen pendientes.
-2. **Recuperación.** Definir la relación entre las capturas del motor y los cambios de organización, revisar versiones y migraciones y ensayar la recuperación de partidas anteriores. El ensayo reproduce desde el inicio para cada captura. Para historiales largos habrá que medir el coste y evaluar puntos de restauración. El esquema privado de Paper Sky solo se usa en estas pruebas.
-3. **Repetición y presentación (I3–I4, U11).** Mantener el acceso a la repetición condicionado al fin de partida y a los permisos reales. Proyectar a cada instante solo lo autorizado, incluidos los contactos que correspondan. La numeración arábiga se calcula al presentar las partes. Queda pendiente situarla en la esquina superior derecha de la ficha. El zoom no divide y el solapamiento no determina una agrupación. Los criterios históricos quedan pendientes.
+1. **Identity and rules (U1–U3, U9–U10).** Resolve elements and scale from the room's exact revision. Validate authority by seat, side, and instance. Link each request to an effect confirmed by the engine, distinguish deliberate splits from other deviations, and handle concurrency and retries. Costs are still pending.
+2. **Recovery.** Define the relationship between engine snapshots and organizational changes, review versions and migrations, and test recovery of older games. The test replays from the beginning for each snapshot. Long histories will require measuring the cost and evaluating restore points. The private Paper Sky schema is used only in these tests.
+3. **Replay and presentation (I3–I4, U11).** Keep replay access conditional on the end of the game and actual permissions. At each moment, project only authorized information, including applicable contacts. Compute Arabic numbering when displaying the parts. Positioning it in the upper-right corner of the counter is pending. Zoom does not trigger a split, and overlap does not determine grouping. Historical criteria are pending.
 
-T06B simula participantes y confirmaciones. No habilita órdenes, rutas ni escenarios reales. La regresión ejecutó el servidor existente sin conectar Paper Sky al catálogo, al adaptador activo de Midway o a la interfaz. Quedan fuera una migración real, los proveedores externos y el despliegue.
+T06B simulates participants and confirmations. Its scope excludes live orders, routes, and scenarios. The regression ran the existing server while Paper Sky remained outside the catalog, the active Midway adapter, and the interface. A live migration, external providers, and deployment are outside the scope of the test.

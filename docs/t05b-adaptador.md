@@ -1,23 +1,23 @@
-# T05B · Adaptador experimental del circuito de dos balizas
+# T05B · Experimental adapter for the two-beacon circuit
 
-Desde la raíz de Core, con Node 24, se puede ejecutar la partida de ejemplo de [T05A](t05a-familia-aerea.md) y las pruebas sin servidor, Library externa ni variables de entorno.
+Run the [T05A](t05a-familia-aerea.md) example game and tests from the Core root with Node 24. They need no server, external Library checkout, or environment variables.
 
 ```sh
 node tests/t05b-run.cjs
 node --test tests/t05*.test.cjs
 ```
 
-El [ejemplo](../tests/t05b-run.cjs) usa las órdenes que ofrece el adaptador. Luna avanza a Nube y Sol hace un círculo. Al terminar la primera ronda se serializa la partida en memoria con V8, se carga de nuevo la definición y se recupera el turno de Luna con 1–0. Luna alcanza Arco. Sol aún puede avanzar a Nube. Gana Luna 2–1.
+The [example](../tests/t05b-run.cjs) uses the orders offered by the adapter. Luna advances to Nube and Sol circles. At the end of the first round, the example serializes the room in memory with V8, reloads the definition, and recovers the room with Luna to act and the score at 1–0. Luna reaches Arco. Sol can still advance to Nube. Luna wins 2–1.
 
-## Contrato de carga
+## Loading contract
 
-El único paquete de prueba es [`tests/fixtures/t05a`](../tests/fixtures/t05a/). El [adaptador](../server/adapters/air-navigation/simulation.cjs) expone `loadCircuit(library)` para el ejercicio local. El argumento es la carpeta que contiene `scenarios/` y `units/`. Devuelve `{ engine, format }` tras estos pasos.
+The only test package is [`tests/fixtures/t05a`](../tests/fixtures/t05a/). The [adapter](../server/adapters/air-navigation/simulation.cjs) exposes `loadCircuit(library)` for the local exercise. The argument is the directory containing `scenarios/` and `units/`. It returns `{ engine, format }` after the following steps.
 
-1. El [lector común](../server/scenario-content.cjs) recibe explícitamente la [extensión de contenido](../server/adapters/air-navigation/content.cjs) como tercer argumento de `loadScenario`. La extensión enumera `deployment.aircraft` con `instances`, deja `overrideFields` vacío y devuelve `{}` en `loadArtwork`. El lector resuelve referencias, versiones de esquema e identidades. Rechaza tipos desconocidos, instancias repetidas y sobrescrituras prohibidas.
-2. `createSimulation(scenario)` comprueba la composición antes de devolver `{ engine, modes, restore }`. Solo admite `t05a-circuit`, reglas `test.air-navigation` v1, modo `local`, Luna y Sol en ese orden y el tipo compartido `test.glider` con las dos acciones. La ruta debe recorrer dos balizas distintas del mapa en el orden de `objectives.route`. Se exigen dos rondas y un punto por baliza.
-3. [`createRoomFormat(scenario, restore)`](../server/room-format.cjs) fija la identidad de escenario, la huella de la definición efectiva y las versiones de guardado e historial de T03. Esta definición y su motor se usan juntos durante toda la partida.
+1. The [shared loader](../server/scenario-content.cjs) receives the [content extension](../server/adapters/air-navigation/content.cjs) explicitly as the third argument to `loadScenario`. The extension enumerates `deployment.aircraft` using `instances`, leaves `overrideFields` empty, and returns `{}` from `loadArtwork`. The loader resolves references, schema versions, and identities. It rejects unknown types, duplicate instances, and prohibited overrides.
+2. `createSimulation(scenario)` checks the roster before returning `{ engine, modes, restore }`. It supports only `t05a-circuit`, `test.air-navigation` v1 rules, `local` mode, Luna and Sol in that order, and the shared `test.glider` type with both actions. The route must visit two distinct map beacons in the order specified by `objectives.route`. It requires two rounds and one point per beacon.
+3. [`createRoomFormat(scenario, restore)`](../server/room-format.cjs) sets the scenario identity, the effective definition fingerprint, and the T03 save and history versions. The game uses this definition and its engine together throughout play.
 
-## Turnos y proyección
+## Turns and projection
 
 ```js
 const { loadCircuit } = require("./server/adapters/air-navigation/simulation.cjs");
@@ -30,18 +30,18 @@ engine.act(room, "luna", option.order);
 console.log(engine.project(room, "sol"));
 ```
 
-- `create` devuelve `{ mode, state, history }` independiente por partida. Se entra directamente en `play`, ronda 1, con Luna activa. El turno alterna tras cada acción aceptada. `progress` cuenta balizas visitadas por instancia.
-- `act(room, actor, order)` valida al actor y la orden completa antes de modificar el estado y añadir `{ actor, order }` al historial. `{ action: "advance", target: "nube" }` solo sirve si Nube es la siguiente baliza propia. `{ action: "circle" }` consume un turno sin destino ni puntos. Una orden inválida lanza una excepción y conserva la partida.
-- `project(room, viewer)` devuelve una copia para `luna` o `sol`. Ambos ven la ruta, la ronda, el turno, el historial aceptado y las dos fichas, incluso cuando coinciden. Cada ficha conserva `id`, `typeId` y `traceId` del escenario. Incluye `visited`, `position` (inicialmente `null`), `next` (`null` al completar la ruta) y `score`.
-- `capabilities.modules` enumera mapa, selección, órdenes, marcador, historial y resultado. `capabilities.actions` declara las dos acciones del ejercicio. La interfaz debe consultar `aircraft[].actions` para saber qué ofrecer ahora. Solo la ficha propia ofrece opciones `{ order, enabled, reason }`. La espera temporal usa `waiting-for-turn`. Al agotar los turnos propios desaparecen las opciones aunque quede una baliza pendiente.
-- Después de la cuarta orden se pasa a `finished` y `active` queda en `null`. El resultado indica victoria por más balizas (`victory`, `winner` con el ID, `more-beacons`) o empate (`draw`, `winner: null`, `equal-beacons`), incluido el 0–0. El resultado previo es `null`. Se rechazan nuevas órdenes.
+- `create` returns a separate `{ mode, state, history }` for each game. Play begins directly in `play`, round 1, with Luna active. The turn alternates after each accepted action. `progress` counts the beacons visited by each instance.
+- `act(room, actor, order)` validates the actor and the complete order before changing the state and appending `{ actor, order }` to the history. `{ action: "advance", target: "nube" }` is valid only when Nube is that glider's next beacon. `{ action: "circle" }` consumes a turn with no target or points. An invalid order throws an exception and leaves the room intact.
+- `project(room, viewer)` returns a copy for `luna` or `sol`. Both can see the route, round, turn, accepted history, and both counters, even when they overlap. Each counter preserves the scenario's `id`, `typeId`, and `traceId`. It includes `visited`, `position` (initially `null`), `next` (`null` once the route is complete), and `score`.
+- `capabilities.modules` lists the map, selection, orders, score, history, and result. `capabilities.actions` declares the two exercise actions. The interface should read `aircraft[].actions` to determine which actions to offer at that moment. Only the viewer's own counter offers `{ order, enabled, reason }` options. A temporary wait uses `waiting-for-turn`. Once the viewer has used all their turns, the options disappear even if a beacon remains.
+- After the fourth order, the room moves to `finished` and `active` becomes `null`. The result records a win for visiting more beacons (`victory`, `winner` set to the ID, `more-beacons`) or a draw (`draw`, `winner: null`, `equal-beacons`), including a 0–0 draw. Before then, the result is `null`. The engine rejects further orders once the game ends.
 
-## Recuperación y futura conexión
+## Recovery and future integration
 
-Al recuperar una copia, llamar a `format.recover(room, expectedId)`. T03 verifica la cabecera y la revisión exacta. La función `restore` del adaptador rechaza datos sin versión, reproduce las órdenes con `act` y compara historial y estado completos, incluido el resultado. Una ruta invertida con idénticos números de versión cambia la huella e impide recuperar con la definición equivocada.
+Call `format.recover(room, expectedId)` to recover a copy. T03 checks the header and the exact revision. The adapter's `restore` function rejects unversioned data, replays the orders with `act`, and compares the full history and state, including the result. Reversing the route while keeping the same version numbers changes the fingerprint and prevents recovery with the wrong definition.
 
-Las [pruebas de T05A](../tests/t05a-air.test.cjs) usan ahora el adaptador. Las [pruebas de T05B](../tests/t05b-air.test.cjs) comparan las 16 secuencias posibles con su ejecución continua al recuperar cada turno. También cubren composición, vistas, órdenes, historial alterado y revisión incompatible.
+The [T05A tests](../tests/t05a-air.test.cjs) now use the adapter. The [T05B tests](../tests/t05b-air.test.cjs) compare all 16 possible sequences with uninterrupted execution, recovering after each turn. They also cover the roster, views, orders, modified history, and an incompatible revision.
 
-Para una integración futura, el catálogo tendría que elegir explícitamente la extensión y el adaptador por reglas y versión antes de interpretar el despliegue. El servidor tendría que resolver la revisión de cada sala, comprobar permisos y traducir el asiento a `actor` o `viewer`. Los identificadores locales del ejemplo carecen de valor de autenticación. La interfaz tendría que interpretar los módulos y traducir las razones, separar fichas coincidentes y probar teclado, móvil, lector de pantalla y los cinco idiomas.
+For future integration, the catalog would have to select the extension and adapter explicitly by rules and version before interpreting the deployment. The server would have to resolve each room's revision, check permissions, and map the seat to an `actor` or `viewer`. The example's local identifiers do not authenticate participants. The interface would need to interpret the modules, translate the reasons, separate overlapping counters, and be tested with keyboard, mobile, screen readers, and all five languages.
 
-El ejercicio sigue fuera de Play, del catálogo de producción y del visor. Carece de reloj continuo, IA, cuentas y persistencia en disco. La prueba de recuperación usa únicamente datos ficticios. El segundo escenario histórico y cualquier decisión comercial siguen pendientes.
+The exercise remains outside Play, the production catalog, and the viewer. It has no continuous clock, AI, accounts, or disk persistence. The recovery test uses fictional data only. The second historical scenario and any commercial decisions are pending.
