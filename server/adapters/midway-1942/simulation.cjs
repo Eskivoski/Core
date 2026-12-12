@@ -97,7 +97,7 @@ function createSimulation(scenario) {
     objectives: { fullMinutes: objectives.fullMinutes, demoMinutes: objectives.demoMinutes },
     map: {
       dimensions: { width: map.width, height: map.height },
-      anchor: map.anchor,
+      anchor: { x: map.anchor.x, y: map.anchor.y },
       zones: Object.fromEntries(Object.entries(map.zones).map(([side, zone]) => [side, {
         axis: zone.axisDegrees * Math.PI / 180,
         half: zone.halfDegrees * Math.PI / 180,
@@ -112,6 +112,9 @@ function createSimulation(scenario) {
   const engine = createMidwayEngine({ units, deployment, computerFactory, flightOperations,
     configuration: { map: clientConfig.map, objectives, types: serverTypes,
       surface: balance.surface, airCombat: balance.airCombat, patrol } });
+  // Only the client gets the validated presentation layers. Keep the engine
+  // map and the original definition (including an absent chart) intact.
+  if (map.chart) clientConfig.map = { ...clientConfig.map, chart: map.chart };
 
   return {
     engine,

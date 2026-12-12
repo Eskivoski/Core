@@ -111,39 +111,44 @@ const EskivoskiInterface = (() => {
   return { createMapViewport, paintMeasure };
 })();
 
-// Midway's optional presentation layer. The common viewport still owns the
-// screen transform and the game still owns all positions and distances.
+// Optional, validated presentation layers from the room's map. The common
+// viewport still owns the screen transform and the game owns all distances.
 const MidwayChart = (() => {
   const radians = Math.PI / 180;
-  const lat0 = 28.2 * radians;
-  const lon0 = (-177 - 23 / 60) * radians;
-  const sinLat0 = Math.sin(lat0);
-  const cosLat0 = Math.cos(lat0);
-  const radius = 3440.065;
-  const steps = [5, 10, 15, 30, 60, 120];
   const ocean = "#bddbea";
+  const surfaces = {
+    reef: { fill: "#d6e8df", stroke: "#719798" },
+    lagoon: { fill: "#c2dfe8", stroke: "#84a6a8" },
+    land: { fill: "#d6ddb0", stroke: "#718676" }
+  };
 
-  // Library/scenarios/midway-1942/cartography: schematic local outlines in NM.
-  // No coastline is implied by the overview's point symbol.
-  const outlines = [
-    { fill: "#d6e8df", stroke: "#719798", points: [[-3.1,-.9],[-2.7,-2],[-1.8,-2.8],[-.2,-3.1],[1.3,-2.8],[2.5,-2.1],[3.1,-.9],[3.3,.5],[2.8,1.8],[1.7,2.4],[.4,2.3],[-1.2,2.2],[-2.6,1.6],[-3.1,.6]] },
-    { fill: "#c2dfe8", stroke: "#84a6a8", points: [[-2.65,-.7],[-2.3,-1.7],[-1.4,-2.4],[-.2,-2.65],[1.15,-2.4],[2.2,-1.75],[2.75,-.7],[2.85,.45],[2.35,1.65],[1.5,1.95],[.4,1.7],[-.9,1.85],[-2.25,1.3],[-2.7,.3]] },
-    { fill: "#d6ddb0", stroke: "#718676", points: [[-1.6,.65],[-1.17,.57],[-.85,.77],[-.82,1.15],[-1.1,1.63],[-1.48,1.5],[-1.69,1.12]] },
-    { fill: "#d6ddb0", stroke: "#718676", points: [[.52,1.48],[.94,1.06],[1.38,1.19],[1.28,1.66],[.9,1.78]] }
-  ];
+  function projection({ dimensions, anchor, chart: { origin, radius } }) {
+    const lat0 = origin.latitude * radians;
+    const sinLat0 = Math.sin(lat0);
+    const cosLat0 = Math.cos(lat0);
+    function project(latitude, longitude) {
+      const lat = latitude * radians;
+      const delta = (longitude - origin.longitude) * radians;
+      const sinLat = Math.sin(lat);
+      const cosLat = Math.cos(lat);
+      const cosine = sinLat0 * sinLat + cosLat0 * cosLat * Math.cos(delta);
+      const angle = Math.acos(Math.max(-1, Math.min(1, cosine)));
+      const scale = angle < 1e-10 ? radius : radius * angle / Math.sin(angle);
+      return {
+        x: anchor.x + scale * cosLat * Math.sin(delta),
+        y: anchor.y - scale * (cosLat0 * sinLat - sinLat0 * cosLat * Math.cos(delta))
+      };
+    }
 
-  function project(anchor, latitude, longitude) {
-    const lat = latitude * radians;
-    const delta = longitude * radians - lon0;
-    const sinLat = Math.sin(lat);
-    const cosLat = Math.cos(lat);
-    const cosine = sinLat0 * sinLat + cosLat0 * cosLat * Math.cos(delta);
-    const angle = Math.acos(Math.max(-1, Math.min(1, cosine)));
-    const scale = angle < 1e-10 ? radius : radius * angle / Math.sin(angle);
-    return {
-      x: anchor.x + scale * cosLat * Math.sin(delta),
-      y: anchor.y - scale * (cosLat0 * sinLat - sinLat0 * cosLat * Math.cos(delta))
-    };
+    // The spherical cap through the farthest corner encloses the map.
+    // Keep longitude continuous across ±180° until labelling the grid.
+    const reach = Math.hypot(Math.max(anchor.x, dimensions.width - anchor.x),
+      Math.max(anchor.y, dimensions.height - anchor.y)) / radius;
+    const dLat = reach / radians;
+    const dLon = Math.asin(Math.sin(reach) / cosLat0) / radians;
+    const latitudes = [origin.latitude - dLat, origin.latitude + dLat];
+    const longitudes = [origin.longitude - dLon, origin.longitude + dLon];
+    return { project, latitudes, longitudes, milesPerMinute: radius * radians * cosLat0 / 60 };
   }
 
   function makeOutline(points) {
@@ -158,17 +163,20 @@ const MidwayChart = (() => {
     return path;
   }
 
-  function makeGrid(anchor, step) {
+  function makeGrid({ project, latitudes, longitudes }, step) {
     const lines = [];
     const path = new Path2D();
-    for (const [axis, min, max, from, to] of [["lat", 24, 32, -183, -172], ["lon", -183, -172, 24, 32]]) {
+    const axes = [["lat", latitudes, longitudes], ["lon", longitudes, latitudes]];
+    for (const [axis, [min, max], [from, to]] of axes) {
+      const segments = Math.max(1, Math.ceil((to - from) / .125));
       for (let minutes = Math.ceil(min * 60 / step) * step; minutes <= max * 60; minutes += step) {
         const degrees = minutes / 60;
         const points = [];
-        for (let value = from; value <= to; value += .125) {
-          const p = axis === "lat" ? project(anchor, degrees, value) : project(anchor, value, degrees);
+        for (let i = 0; i <= segments; i++) {
+          const value = from + (to - from) * i / segments;
+          const p = axis === "lat" ? project(degrees, value) : project(value, degrees);
           points.push(p);
-          if (value === from) path.moveTo(p.x, p.y);
+          if (i === 0) path.moveTo(p.x, p.y);
           else path.lineTo(p.x, p.y);
         }
         lines.push({ axis, minutes, points });
@@ -193,7 +201,7 @@ const MidwayChart = (() => {
     const lon = ((minutes + 32400) % 21600) - 10800;
     const value = Math.abs(axis === "lat" ? minutes : lon);
     const remainder = value % 60;
-    const hemisphere = axis === "lat" ? "N" : lon < 0 ? (language === "es" ? "O" : "W") : "E";
+    const hemisphere = axis === "lat" ? (minutes < 0 ? "S" : "N") : lon < 0 ? (language === "es" ? "O" : "W") : "E";
     return Math.floor(value / 60) + "°" + (remainder ? String(remainder).padStart(2, "0") + "′" : "") + " " + hemisphere;
   }
 
@@ -222,10 +230,24 @@ const MidwayChart = (() => {
   }
 
   function create(scenarioId, map) {
-    if (scenarioId !== "midway-1942") return null;
-    const { dimensions, anchor } = map;
+    if (!scenarioId || !map?.chart) return null;
+    const { dimensions, anchor, chart: { graticule, illustration, label } } = map;
+    const geo = projection(map);
     const grids = new Map();
-    const atoll = outlines.map(outline => ({ ...outline, path: makeOutline(outline.points) }));
+    function gridAt(scale) {
+      if (!graticule) return null;
+      const { stepsMinutes, minSpacingPx } = graticule;
+      const step = stepsMinutes.find(n => n * geo.milesPerMinute * scale >= minSpacingPx) ?? stepsMinutes.at(-1);
+      if (!grids.has(step)) grids.set(step, makeGrid(geo, step));
+      return grids.get(step);
+    }
+
+    const outlines = illustration?.outlines ?? [];
+    const shapes = outlines.map(({ surface, points }) => ({ ...surfaces[surface], path: makeOutline(points) }));
+    const points = outlines.flatMap(outline => outline.points);
+    const xs = points.map(([x]) => x);
+    const span = illustration ? Math.max(...xs) - Math.min(...xs) : 0;
+    const top = Math.min(0, ...points.map(([, y]) => y));
 
     function paint(ctx, t, language) {
       const { width, height } = ctx.canvas;
@@ -234,11 +256,8 @@ const MidwayChart = (() => {
       const bounds = { left: Math.max(0, t.x), right: Math.min(width, right),
         top: Math.max(0, t.y), bottom: Math.min(height, bottom) };
       if (bounds.left >= bounds.right || bounds.top >= bounds.bottom) return;
-      const milesPerMinute = radius * radians * cosLat0 / 60;
-      const step = steps.find(value => value * milesPerMinute * t.scale >= 64) ?? steps.at(-1);
-      const detail = t.scale * 6.4 >= 30;
-      if (!grids.has(step)) grids.set(step, makeGrid(anchor, step));
-      const grid = grids.get(step);
+      const grid = gridAt(t.scale);
+      const detail = illustration && t.scale * span >= illustration.minWidthPx;
       ctx.save();
       ctx.beginPath();
       ctx.rect(t.x, t.y, right - t.x, bottom - t.y);
@@ -248,13 +267,15 @@ const MidwayChart = (() => {
       ctx.save();
       ctx.translate(t.x, t.y);
       ctx.scale(t.scale, t.scale);
-      ctx.strokeStyle = "rgba(54, 100, 125, .32)";
-      ctx.lineWidth = .75 / t.scale;
-      ctx.stroke(grid.path);
+      if (grid) {
+        ctx.strokeStyle = "rgba(54, 100, 125, .32)";
+        ctx.lineWidth = .75 / t.scale;
+        ctx.stroke(grid.path);
+      }
       if (detail) {
         ctx.translate(anchor.x, anchor.y);
         ctx.lineWidth = 1 / t.scale;
-        for (const { path, fill, stroke } of atoll) {
+        for (const { path, fill, stroke } of shapes) {
           ctx.fillStyle = fill;
           ctx.strokeStyle = stroke;
           ctx.fill(path);
@@ -262,15 +283,20 @@ const MidwayChart = (() => {
         }
       }
       ctx.restore();
-      paintCoordinates(ctx, t, grid.lines, bounds, language, height);
+      if (grid) paintCoordinates(ctx, t, grid.lines, bounds, language, height);
       const p = t.to(anchor);
-      const offset = detail ? 3.1 * t.scale + 5 : 7;
+      // On a narrow overview keep the name below the marker, out of the
+      // lateral space used by counters. This layer never reads unit positions.
+      const compact = !detail && dimensions.width * t.scale < 280 && p.y + 40 <= bounds.bottom;
+      const x = compact ? p.x : p.x + 9;
+      const y = p.y + (compact ? 36 : detail ? top * t.scale - 5 : -7);
       ctx.font = "bold 14px Arial";
-      ctx.textAlign = "left";
+      ctx.textAlign = compact ? "center" : "left";
       ctx.lineWidth = 3.5;
+      ctx.strokeStyle = ocean;
       ctx.fillStyle = "#634a2e";
-      ctx.strokeText("Midway", p.x + 9, p.y - offset);
-      ctx.fillText("Midway", p.x + 9, p.y - offset);
+      ctx.strokeText(label, x, y);
+      ctx.fillText(label, x, y);
       ctx.restore();
       ctx.save();
       ctx.strokeStyle = "#8eaab7";
