@@ -61,6 +61,10 @@ test("paths, creation, seat, permissions, operations and listing are scoped to e
   assert.equal(data.scenarioId, synthetic);
   assert.equal(data.accountSession, true);
   assert.deepEqual(data.modes, ["demo", "ai", "pvp"]);
+  for (const operation of ["send", "verify", "logout"]) {
+    const input = { scenarioId: midway, email: "one@example.test", token: "123456" };
+    await request(access + "/email/" + operation + selection(synthetic), host, input, 404);
+  }
   await request(list, undefined, undefined, 401);
   await request(list, host + "0", undefined, 401);
   await request("/pilot/unknown/api/access?scenarioId=unknown", host, undefined, 404);
@@ -282,3 +286,30 @@ test("P1 shared quota, parallel play, exact resources and finished replays survi
   await login("host");
   assert.deepEqual(await Promise.all([replay(a, one), replay(b, two)]), results);
 });
+
+test("IC 004 PvP uses the private player bindings during P1 re-entry and quota lookup",
+  { skip: !process.env.MIDWAY_LEGACY_SERVER }, async t => {
+    const p = await fixture(t, { legacy: true, payments: true });
+    const room = await p.request("/old/api/partidas", null, { side: "us", mode: "pvp", speed: 1 }, 201);
+    const old = "/old/api/partida/" + room.data.id;
+    const hostSeat = room.cookie.split(";")[0];
+    const { invite } = (await p.request(old + "/estado", hostSeat)).data;
+    const guestSeat = (await p.request(old + "/entrar", null, { invite })).cookie.split(";")[0];
+    p.store.legacyRooms = { [room.data.id]: { us: p.hostId, jp: "supabase:" + p.users["one@example.test"] } };
+    p.saveStore();
+    await p.start();
+    const host = await p.login("host");
+    const guest = await p.login("one");
+    const api = "/pilot/api/partida/" + room.data.id;
+    const hostCookie = host + "; " + hostSeat;
+    const guestCookie = guest + "; " + guestSeat;
+    const revived = (await p.request(api + "/estado", hostCookie)).data;
+    assert.equal(revived.game.human, "us");
+    assert.equal(revived.invitationQuota.used, 0);
+    assert.equal((await p.request(api + "/estado", guestCookie)).data.game.human, "jp");
+    await p.request(api + "/estado", host + "; " + guestSeat, undefined, 403);
+    await p.request(api + "/estado", guest, undefined, 401);
+    p.host.enabled = false;
+    p.saveStore();
+    await p.request(api + "/estado", guestCookie, undefined, 403);
+  });

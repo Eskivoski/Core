@@ -151,7 +151,7 @@ for (const name of fs.readdirSync(dataDir).filter(name => /^[a-f0-9]{24}\.bin$/.
 
 async function refreshRoom(req, room) {
   if (payments && room.mode !== "demo") {
-    await Promise.all([refreshPlayerPayment(req), payments.refresh(room.players?.[room.hostSide])]);
+    await Promise.all([refreshPlayerPayment(req), payments.refresh(access.hostAccount(room))]);
   }
 }
 
@@ -307,9 +307,8 @@ function create({ engine: M, format }, side, speed, mode, accountId) {
 function snapshot(room, side) {
   const { engine: M } = contextOf(room);
   const isHost = side === room.hostSide;
-  const hostAccount = room.players?.[room.hostSide];
-  const starts = invitations && isHost && room.mode === "pvp"
-    ? payments.invitationStart(hostAccount, invitations.createdAt(hostAccount)) : null;
+  const hostAccount = invitations && isHost && room.mode === "pvp" ? access.hostAccount(room) : null;
+  const starts = hostAccount ? payments.invitationStart(hostAccount, invitations.createdAt(hostAccount)) : null;
   return {
     game: visibleState(room, side), mode: room.mode, ...roomMetadata(room),
     epoch: epochFor(room, side), roomId: room.id, version: room.version,
@@ -412,10 +411,30 @@ function cookie(room, key) {
 }
 function playerSeat(req, room, sides = contextOf(room).sides) {
   const key = req.headers.cookie?.match(/(?:^|;\s*)midway_seat=([a-f0-9]{48})(?:;|$)/)?.[1];
+  return seatForKey(room, key, sides);
+}
+
+function seatForKey(room, key, sides = contextOf(room).sides) {
   if (!key) return undefined;
   const hashed = hash(key);
   const side = sides.find(side => room.seats[side]?.hash === hashed);
   return side ? { side, key } : undefined;
+}
+
+// An email session is scoped to the current base and cannot be sent to a
+// previous path. Carry the original IC 004 seat only to the confirmation
+// endpoint. This temporary cookie is never accepted by a game endpoint.
+function migrationCookie(room, key) {
+  return "midway_migration=" + key + "; Path=" + catalog.main.base + "/api/partida/" + room.id +
+    "/migrar; HttpOnly; SameSite=Strict; Max-Age=" + (key ? 60 : 0) + (secure ? "; Secure" : "");
+}
+
+async function migrate(req, res, room, seat) {
+  if (!seat) return json(res, 401, { error: "seat" });
+  await refreshRoom(req, room);
+  if (!access.room(req, room, seat.side)) return json(res, 403, { error: "access" });
+  res.appendHeader("Set-Cookie", cookie(room, seat.key));
+  return json(res, 200, { migrated: true });
 }
 
 function seatedSide(req, room) {
@@ -490,16 +509,17 @@ async function dispatch(req, res) {
     }
     const migration = /^\/api\/partida\/([a-f0-9]{24})\/migrar$/.exec(oldPath);
     if (req.method === "POST" && migration) {
-      if (!matchesScenario(url, catalog.main.id) || !matchesInput(await body(req), catalog.main.id, migration[1])) {
+      const input = await body(req);
+      if (!matchesScenario(url, catalog.main.id) || !matchesInput(input, catalog.main.id, migration[1])) {
         return json(res, 404, { error: "scenario" });
       }
       const room = rooms.get(migration[1]);
       if (!room || contextOf(room).route !== catalog.main) return missingRoom(req, res, catalog.main, migration[1]);
       const seat = playerSeat(req, room);
-      if (!seat) return json(res, 401, { error: "seat" });
-      await refreshRoom(req, room);
-      if (!access.room(req, room, seat.side)) return json(res, 403, { error: "access" });
-      return json(res, 200, { migrated: true }, { "Set-Cookie": cookie(room, seat.key) });
+      if (seat && input?.prepare === true && supabase && !room.players) {
+        return json(res, 202, { migrated: false }, { "Set-Cookie": migrationCookie(room, seat.key) });
+      }
+      return migrate(req, res, room, seat);
     }
   }
   if (basePath && url.pathname === basePath && req.method === "GET") {
@@ -544,7 +564,9 @@ async function dispatch(req, res) {
   }
   if (supabase && req.method === "POST" && pathname.startsWith("/api/access/email/")) {
     const operation = pathname.slice("/api/access/email/".length);
-    const { email, token } = (await body(req)) ?? {};
+    const input = (await body(req)) ?? {};
+    if (!matchesInput(input, scenarioId)) return json(res, 404, { error: "scenario" });
+    const { email, token } = input;
     if (allowEmail && (operation === "send" || operation === "verify") && !allowEmail(operation, clientIp(req), email)) {
       return json(res, 429, { error: "limit" });
     }
@@ -566,7 +588,9 @@ async function dispatch(req, res) {
     }
   }
   if (req.method === "POST" && pathname === "/api/access/session" && pilotLogin) {
-    const { reference } = (await body(req)) ?? {};
+    const input = (await body(req)) ?? {};
+    if (!matchesInput(input, scenarioId)) return json(res, 404, { error: "scenario" });
+    const { reference } = input;
     if (!access.accept(reference)) return json(res, 403, { error: "access" });
     const cookie = cookieName + "=" + reference + "; Path=/; HttpOnly; SameSite=Strict" + (secure ? "; Secure" : "");
     return json(res, 200, {}, { "Set-Cookie": cookie });
@@ -650,7 +674,7 @@ async function dispatch(req, res) {
     return json(res, 201, { id: room.id, scenario: room.scenario }, { "Set-Cookie": cookie(room, hostKey) });
   }
 
-  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|orden|repeticion|chat|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
+  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|orden|repeticion|chat|migrar|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
   const room = match && rooms.get(match[1]);
   if (!room || contextOf(room).route !== route) return missingRoom(req, res, route, match?.[1]);
   const context = contextOf(room);
@@ -660,6 +684,14 @@ async function dispatch(req, res) {
   // a session/entitlement which expired while reading the request.
   const input = req.method === "POST" ? await body(req) : null;
   if (!matchesInput(input, room.scenario.id, room.id)) return json(res, 404, { error: "scenario" });
+  if (endpoint === "migrar") {
+    if (req.method !== "POST" || route !== catalog.main || room.players || !supabase?.account(req)) {
+      return json(res, 404, { error: "missing" });
+    }
+    const key = req.headers.cookie?.match(/(?:^|;\s*)midway_migration=([a-f0-9]{48})(?:;|$)/)?.[1];
+    res.setHeader("Set-Cookie", migrationCookie(room, ""));
+    return migrate(req, res, room, seatForKey(room, key));
+  }
   let side = seatedSide(req, room);
   if (endpoint === "entrar" && req.method === "POST") {
     if (supabase?.account(req) && (side || (room.invitation && input?.invite === room.invitation))) {

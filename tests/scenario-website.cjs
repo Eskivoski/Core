@@ -15,7 +15,7 @@ const scenarios = [
 ];
 const hash = target => "#play=" + encodeURIComponent(target);
 
-test("Website #22 and Core share Play, OTP, invites, listing, re-entry and logout on loopback", async t => {
+async function websiteTest(t) {
   const p = await fixture(t, { website, payments: true });
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
   t.diagnostic("Chromium " + browser.version());
@@ -49,6 +49,13 @@ test("Website #22 and Core share Play, OTP, invites, listing, re-entry and logou
     if (await consent.isVisible()) await consent.click();
     return page;
   }
+  return { p, profile, open };
+}
+
+const frame = page => page.frameLocator("[data-demo-frame]");
+
+test("Website #22 and Core share Play, OTP, invites, listing, re-entry and logout on loopback", async t => {
+  const { p, profile, open } = await websiteTest(t);
   const host = await profile();
   const first = await open(host);
   await first.locator('[data-scenario-id="' + synthetic + '"]').click();
@@ -57,7 +64,6 @@ test("Website #22 and Core share Play, OTP, invites, listing, re-entry and logou
   await modal.locator(".play-login-form button[type=submit]").click();
   await modal.locator("input[autocomplete=one-time-code]").fill("123456");
   await modal.locator(".play-login-form button[type=submit]").click();
-  const frame = page => page.frameLocator("[data-demo-frame]");
   await frame(first).locator("#new-room").waitFor();
   const second = await open(host);
   await second.locator('[data-scenario-id="' + midway + '"]').click();
@@ -106,6 +112,13 @@ test("Website #22 and Core share Play, OTP, invites, listing, re-entry and logou
     return page;
   }
   const guests = await Promise.all([accept("one", invites[0]), accept("two", invites[1])]);
+  // A sponsored guest can return to Demo but cannot open the paid lobby.
+  await frame(guests[1]).locator(".new-game-link").click();
+  await frame(guests[1]).locator("#new-room").waitFor();
+  assert.equal(new URL(guests[1].url()).hash, hash(bases[midway] + "/demo?scenarioId=" + midway));
+  assert.equal(await frame(guests[1]).locator("#game-mode").inputValue(), "demo");
+  await frame(guests[1]).locator("#my-games-list a").click();
+  await check(guests[1], invites[1]);
   const games = await open(host, "#my-games");
   for (const url of invites) await listed(games, url).waitFor();
   assert.equal(await games.locator("[data-games-list] a").count(), 2);
@@ -131,9 +144,59 @@ test("Website #22 and Core share Play, OTP, invites, listing, re-entry and logou
   }
 });
 
-test("IC 004 migrates a path-limited browser seat and opens the original route without scenarioId",
+async function startPlaying(t) {
+  const { p, profile, open } = await websiteTest(t);
+  const host = await profile();
+  const post = (url, data) => host.request.post(p.origin + url, {
+    headers: { "X-Midway": "1" }, data
+  });
+  const base = bases[synthetic];
+  const session = await post(base + "/api/access/email/verify", { email: "host@example.test", token: "123456" });
+  assert.equal(session.status(), 200);
+  const room = await post(base + "/api/partidas", { scenarioId: synthetic, mode: "pvp", speed: 1, side: "us" });
+  assert.equal(room.status(), 201);
+  const { id } = await room.json();
+  const query = "?scenarioId=" + synthetic;
+  const bookmark = hash(base + "/partida/" + id + query);
+  const page = await open(host, bookmark);
+  await frame(page).locator("#invite-url").waitFor();
+  return { p, page, bookmark, lobby: hash(base + "/" + query), post };
+}
+
+test("New game updates the Website bookmark and lets the host reopen the very same room", async t => {
+  const { page, lobby, bookmark } = await startPlaying(t);
+  await frame(page).locator(".new-game-link").click();
+  await frame(page).locator("#new-room").waitFor();
+  assert.equal(new URL(page.url()).hash, lobby);
+  await page.reload();
+  await frame(page).locator("#my-games-list a").click();
+  await frame(page).locator("#game-area").waitFor();
+  assert.equal(new URL(page.url()).hash, bookmark);
+});
+
+for (const reason of ["logout", "revocation"]) {
+  test("an open Play tab drops its private view on " + reason, async t => {
+    const { p, page, post } = await startPlaying(t);
+    const denied = page.waitForResponse(response => response.url().includes("/estado?") &&
+      [401, 403].includes(response.status()));
+    if (reason === "logout") {
+      assert.equal((await post("/pilot/api/access/email/logout", {})).status(), 200);
+    } else {
+      p.host.subscriptions[synthetic] = { status: "revoked" };
+      p.saveStore();
+    }
+    await denied;
+    await frame(page).locator("#game-area").waitFor({ state: "hidden", timeout: 3000 });
+    if (reason === "logout") await page.locator("[data-play-login]").waitFor();
+    else await page.getByText(/unavailable for your account/).waitFor();
+    assert.equal(await page.locator("[data-demo-frame]").getAttribute("src"), null);
+  });
+}
+
+for (const pilot of [true, false]) {
+  test("IC 004 migrates a path-limited browser seat with " + (pilot ? "a reference" : "email sign-in"),
   { skip: !process.env.MIDWAY_LEGACY_SERVER }, async t => {
-    const p = await fixture(t, { pilot: true });
+    const p = await fixture(t, { pilot, legacy: true });
     const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
     t.after(() => browser.close());
     const player = await browser.newContext();
@@ -149,19 +212,55 @@ test("IC 004 migrates a path-limited browser seat and opens the original route w
     p.store.legacyRooms = { [id]: { us: p.hostId } };
     p.saveStore();
     await p.start();
+    const api = p.origin + "/pilot/api/partida/" + id;
+    if (!pilot) {
+      // The old path sees the seat cookie, while the verified account is
+      // visible only at the new base. Require both before issuing a seat.
+      const wrong = await player.request.post(p.origin + "/pilot/api/access/email/verify", {
+        headers, data: { email: "other@example.test", token: "123456" }
+      });
+      assert.equal(wrong.status(), 200);
+      const pending = await player.request.post(p.origin + "/old/api/partida/" + id + "/migrar", {
+        headers, data: { prepare: true }
+      });
+      assert.equal(pending.status(), 202);
+      assert.deepEqual(await pending.json(), { migrated: false });
+      assert.equal((await player.request.get(api + "/estado")).status(), 401);
+      const denied = await player.request.post(api + "/migrar", { headers, data: {} });
+      assert.equal(denied.status(), 403);
+      assert.ok(!(await player.cookies()).some(item => item.name === "midway_migration"));
+      assert.equal((await player.request.get(api + "/estado")).status(), 401);
+      await player.request.post(p.origin + "/pilot/api/access/email/logout", { headers, data: {} });
+    }
     const page = await player.newPage();
     await page.goto(p.origin + "/old/partida/" + id);
-    await page.locator("#pilot-reference").fill(reference);
-    await page.locator("#pilot-login button").click();
+    if (pilot) {
+      const wrongRoute = await player.request.post(p.origin + "/pilot/api/access/session", {
+        headers, data: { reference, scenarioId: synthetic }
+      });
+      assert.equal(wrongRoute.status(), 404);
+      await page.locator("#pilot-reference").fill(reference);
+      await page.locator("#pilot-login button").click();
+    } else {
+      await page.locator("#account-email").fill("host@example.test");
+      await page.locator("#account-submit").click();
+      await page.locator("#account-code").fill("123456");
+      await page.locator("#account-submit").click();
+    }
     await page.locator("#game-area").waitFor();
     assert.equal(page.url(), p.origin + "/pilot/partida/" + id + "?scenarioId=" + midway);
-    const api = p.origin + "/pilot/api/partida/" + id;
+    assert.ok(!(await player.cookies()).some(item => item.name === "midway_migration"));
     const asset = await player.request.get(api + "/midway-configuration.js");
     assert.equal(asset.status(), 200);
     assert.ok((await asset.text()).includes('MidwayRoomId = "' + id + '"'));
     await page.reload();
     await page.locator("#game-area").waitFor();
     const other = await browser.newContext();
-    await other.request.post(p.origin + "/pilot/api/access/session", { headers, data: { reference } });
+    const login = await other.request.post(p.origin + "/pilot/api/access/" + (pilot ? "session" : "email/verify"), {
+      headers, data: pilot ? { reference } : { email: "host@example.test", token: "123456" }
+    });
+    assert.equal(login.status(), 200);
     assert.equal((await other.request.get(api + "/estado")).status(), 401);
+    if (!pilot) assert.equal((await other.request.post(api + "/migrar", { headers, data: {} })).status(), 401);
   });
+}
