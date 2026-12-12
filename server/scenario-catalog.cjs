@@ -1,0 +1,74 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { loadScenario } = require("./scenario-content.cjs");
+const { createRoomFormat, unversioned } = require("./room-format.cjs");
+const { createSimulation } = require("./adapters/midway-1942/simulation.cjs");
+const { supportsLegacy } = require("./adapters/midway-1942/recovery.cjs");
+
+const midway = "midway-1942";
+const reserved = new Set(["api", "partida", "demo", "login", "web"]);
+
+// Only operator-supplied paths enter the loader. A route selects the current
+// release for creation. Existing rooms are indexed by their T03 fingerprint.
+function createCatalog({ file, library, singleId = midway, basePath = "" }) {
+  const entries = file ? JSON.parse(fs.readFileSync(file, "utf8")) : [{ id: singleId, launchBase: "./" }];
+  assert.ok(Array.isArray(entries) && entries.length, "Empty scenario catalog");
+  const routes = new Map();
+  const byId = new Map();
+  const revisions = new Map();
+  let legacy;
+
+  for (const { id, launchBase, libraryDir = library, previousLibraries = [] } of entries) {
+    assert.ok(typeof launchBase === "string" && (launchBase === "./" || /^[a-zA-Z0-9_-]+\/$/.test(launchBase)),
+      "Invalid scenario launchBase");
+    const segment = launchBase === "./" ? "" : launchBase.slice(0, -1);
+    assert.ok(!reserved.has(segment) && !routes.has(segment) && !byId.has(id), "Reserved or duplicate scenario route");
+    if (file) assert.equal(!segment, id === midway, "Keep Midway at the account base");
+    assert.ok(Array.isArray(previousLibraries), "Invalid previousLibraries");
+    const route = { id, base: basePath + (segment ? "/" + segment : "") };
+    routes.set(segment, route);
+    byId.set(id, route);
+
+    for (const root of [libraryDir, ...previousLibraries]) {
+      const directory = file ? path.resolve(path.dirname(file), root) : root;
+      const scenario = loadScenario(directory, id);
+      const { engine, clientScript, sides, modes, restore } = createSimulation(scenario);
+      const format = createRoomFormat(scenario, restore);
+      const fingerprint = format.metadata.definition.sha256;
+      assert.ok(!revisions.has(fingerprint), "Duplicate scenario definition");
+      const context = { route, scenario, engine, sides, modes, format, clientScript,
+        art: "const MidwayUnitArt = " + JSON.stringify(scenario.artwork) + ";\n" };
+      revisions.set(fingerprint, context);
+      route.current ??= context;
+      if (!legacy && id === midway && supportsLegacy(scenario)) legacy = context;
+    }
+  }
+  const main = routes.get("");
+  assert.ok(main, "Missing account base");
+
+  function resolve(pathname) {
+    const first = pathname.split("/", 2)[1];
+    const route = routes.get(first) ?? main;
+    return { route, path: route === main ? pathname : pathname.slice(first.length + 1) };
+  }
+
+  function recover(room, id) {
+    // No implicit upgrade for partially versioned files. Even an exact
+    // fingerprint must pass the complete header, state and history checks.
+    const old = room && unversioned(room);
+    const context = old ? legacy : revisions.get(room?.definition?.sha256);
+    if (!context) {
+      if (old) throw new Error("Unversioned room requires the original IC 004 Midway definition");
+      throw new Error("Incompatible definition: " + JSON.stringify(room?.definition));
+    }
+    context.format.recover(room, id);
+  }
+
+  return { main, resolve, recover, context: room => revisions.get(room.definition.sha256),
+    bases: Object.fromEntries([...byId].map(([id, route]) => [id, route.base])) };
+}
+
+module.exports = { createCatalog };

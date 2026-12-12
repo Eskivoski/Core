@@ -19,6 +19,10 @@ function roomMetadata({ scenario, definition, saveVersion, historyVersion }) {
   return { scenario, definition, saveVersion, historyVersion };
 }
 
+function unversioned(room) {
+  return !["saveVersion", "historyVersion", "definition"].some(key => Object.hasOwn(room, key));
+}
+
 function createRoomFormat(content, restore) {
   const { id, version, ruleset, rulesVersion } = content.manifest;
   const metadata = Object.freeze({
@@ -30,7 +34,7 @@ function createRoomFormat(content, restore) {
     if (room?.id !== roomId || !Number.isFinite(room.activeAt)) throw new Error("Invalid room header");
     // Missing *all* format markers denotes a pre-versioned file. Never fill
     // in partial or unknown versions by assuming today's content.
-    const legacy = !["saveVersion", "historyVersion", "definition"].some(key => Object.hasOwn(room, key));
+    const legacy = unversioned(room);
     function check(field) {
       const expected = metadata[field];
       if (!isDeepStrictEqual(room[field], expected)) {
@@ -51,4 +55,4 @@ function createRoomFormat(content, restore) {
   return { metadata, recover };
 }
 
-module.exports = { createRoomFormat, definitionFor, roomMetadata };
+module.exports = { createRoomFormat, definitionFor, roomMetadata, unversioned };

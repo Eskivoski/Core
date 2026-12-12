@@ -2288,6 +2288,22 @@
 
   const roomId = /^\/partida\/([a-f0-9]{24})$/.exec(location.pathname.slice(MidwayBasePath.length))?.[1];
   const api = MidwayBasePath + "/api/partida/" + roomId;
+  const scenarioId = MidwayIdentity.scenario.id;
+  const scenarioQuery = id => "?scenarioId=" + encodeURIComponent(id);
+  const roomPath = (id, scenario) => MidwayScenarioBases[scenario] + "/partida/" + id + scenarioQuery(scenario);
+  function openRoom(path) {
+    // Website #22 owns the bookmark and rechecks the authorized list. Only
+    // update its same-origin Play frame, never pass invitation fragments.
+    if (window.frameElement?.hasAttribute("data-demo-frame") && parent.location.hash.startsWith("#play=")) {
+      parent.location.hash = "#play=" + encodeURIComponent(path);
+    } else {
+      location.assign(path);
+    }
+  }
+  const demoOnly = location.pathname === MidwayBasePath + "/demo" && location.search === scenarioQuery(scenarioId);
+  for (const link of document.querySelectorAll(".new-game-link, #home-link")) {
+    link.href = MidwayBasePath + "/" + scenarioQuery(scenarioId);
+  }
   let room, replayData, replayLoading = false, busy = false, connected = false;
   let lobbyMessage = roomId ? "onlineConnecting" : null, roomError = null, copied = false;
   let allowed = { signedIn: false, modes: [], pilotLogin: false };
@@ -2295,14 +2311,29 @@
   let awaitingCode = false, myGames = null;
 
   async function request(url, data) {
-    const options = { signal: AbortSignal.timeout(5000), cache: "no-store" };
+    const options = { signal: AbortSignal.timeout(5000), cache: "no-store", redirect: "error" };
+    const roomRequest = roomId && url.startsWith(api + "/");
+    if (roomRequest && data) data = { ...data, roomId, scenarioId, side: room?.game.human };
     if (data) Object.assign(options, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Midway": "1" },
       body: JSON.stringify(data)
     });
-    const result = await fetch(url, options);
-    return { ok: result.ok, status: result.status, data: await result.json() };
+    const result = await fetch(url + scenarioQuery(scenarioId), options);
+    const payload = await result.json();
+    if (roomRequest && (payload.game || payload.frames)) {
+      if (room && payload.game && payload.game.human !== room.game.human) {
+        location.reload();
+        throw new Error("Player changed");
+      }
+      if (payload.roomId !== roomId || payload.scenario?.id !== scenarioId ||
+          (MidwayRoomId && (MidwayRoomId !== roomId ||
+            payload.definition?.sha256 !== MidwayIdentity.definition.sha256 ||
+            payload.saveVersion !== MidwayIdentity.saveVersion || payload.historyVersion !== MidwayIdentity.historyVersion))) {
+        throw new Error("Incompatible room");
+      }
+    }
+    return { ok: result.ok, status: result.status, data: payload };
   }
 
   async function retryPost(url, data) {
@@ -2329,11 +2360,17 @@
       $("my-games-list").replaceChildren(...(myGames ?? []).map(game => {
         const entry = document.createElement("li");
         const link = document.createElement("a");
-        link.href = MidwayBasePath + "/partida/" + game.id;
+        const target = roomPath(game.id, game.scenario.id);
+        link.href = target;
+        link.addEventListener("click", event => {
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          openRoom(target);
+        });
         const mode = game.mode === "demo" ? "modeDemo" : game.mode === "ai" ? "modeAi" : "modePvp";
         const phase = game.phase === "setup" ? "deployment" : game.phase === "end" ? "accountGameFinished" : "resumeGame";
         const date = new Date(game.updatedAt).toLocaleString(document.documentElement.lang);
-        link.textContent = [tr(mode), tr(game.side), tr(phase), date].join(" · ");
+        link.textContent = [game.scenario.id, tr(mode), tr(game.side), tr(phase), date].join(" · ");
         entry.append(link);
         return entry;
       }));
@@ -2366,7 +2403,7 @@
     quotaLabel.hidden = !quota;
     const quotaText = quota ? tr("onlineInvitationQuota", quota.used, quota.limit) : "";
     if (quotaLabel.textContent !== quotaText) quotaLabel.textContent = quotaText;
-    const link = room.invite ? location.origin + location.pathname + "#invite=" + room.invite : "";
+    const link = room.invite ? location.origin + roomPath(roomId, scenarioId) + "#invite=" + room.invite : "";
     if ($("invite-url").value !== link) $("invite-url").value = link;
     const info = !connected ? "onlineReconnecting" : roomError || (replayLoading ? "onlineReplayLoading" :
       copied && room.invite ? "onlineCopied" : setup && !room.joined ? "onlineWait" :
@@ -2440,8 +2477,9 @@
     const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
     try {
       const eligibility = await request(MidwayBasePath + "/api/access");
-      if (!eligibility.ok) throw new Error("Access check failed");
+      if (!eligibility.ok || eligibility.data.scenarioId !== scenarioId) throw new Error("Access check failed");
       allowed = eligibility.data;
+      if (demoOnly) allowed.modes = allowed.modes.filter(mode => mode === "demo");
       const mode = $("game-mode");
       for (const option of mode.options) option.disabled = !allowed.modes.includes(option.value);
       if (!allowed.modes.includes(mode.value)) mode.value = allowed.modes[0] ?? "";
@@ -2449,7 +2487,8 @@
       if (!allowed.signedIn && !allowed.supabaseLogin) accessMessage = "Sign in to play Midway.";
       if (!roomId && allowed.accountSession && allowed.signedIn) {
         const list = await request(MidwayBasePath + "/api/partidas").catch(() => null);
-        myGames = list?.ok ? list.data.games : null;
+        myGames = list?.ok ? list.data.games.filter(game =>
+          /^[a-f0-9]{24}$/.test(game.id) && Object.hasOwn(MidwayScenarioBases, game.scenario?.id)) : null;
       }
       if (!roomId || !allowed.signedIn) return renderLobby();
       let result = await request(api + "/estado");
@@ -2464,7 +2503,10 @@
       }
       if (result.data?.error === "access") accessMessage = "Your account cannot access this game.";
       if (result.ok) {
-        if (invite) window.history.replaceState(null, "", location.pathname);
+        // A newly admitted player still has the public login page and its
+        // preview. Reload without the secret to bind the saved revision.
+        if (!MidwayRoomId) return location.replace(roomPath(roomId, scenarioId));
+        if (invite) window.history.replaceState(null, "", roomPath(roomId, scenarioId));
         connected = true;
         receive(result.data);
         setTimeout(poll, 500);
@@ -2519,7 +2561,7 @@
     try {
       const result = await request(MidwayBasePath + "/api/access/email/logout", {});
       if (!result.ok) throw new Error();
-      location.assign(MidwayBasePath + "/login");
+      location.assign(MidwayBasePath + "/login" + scenarioQuery(scenarioId));
     } catch {
       accessMessage = tr("accountLogoutFailed");
       renderLobby();
@@ -2558,9 +2600,13 @@
     const button = event.currentTarget.querySelector("button");
     button.disabled = true;
     try {
-      const result = await request(MidwayBasePath + "/api/partidas", { mode: $("game-mode").value, side: $("side").value, speed: Number($("speed").value) });
-      if (!result.ok) throw new Error();
-      location.assign(MidwayBasePath + "/partida/" + result.data.id);
+      const result = await request(MidwayBasePath + "/api/partidas", {
+        scenarioId, mode: $("game-mode").value, side: $("side").value, speed: Number($("speed").value)
+      });
+      if (!result.ok || result.data.scenario?.id !== scenarioId || !/^[a-f0-9]{24}$/.test(result.data.id)) {
+        throw new Error("Invalid room");
+      }
+      openRoom(roomPath(result.data.id, scenarioId));
     } catch {
       button.disabled = false;
       lobbyMessage = "onlineUnavailable";

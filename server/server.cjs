@@ -6,29 +6,21 @@ const { isIP, SocketAddress } = require("node:net");
 const path = require("node:path");
 const v8 = require("node:v8");
 const { performance } = require("node:perf_hooks");
-const { loadScenario } = require("./scenario-content.cjs");
-const { createRoomFormat, roomMetadata } = require("./room-format.cjs");
+const { createCatalog } = require("./scenario-catalog.cjs");
+const { roomMetadata } = require("./room-format.cjs");
 const { cookieName, createPolicy } = require("./authorization/policy.cjs");
 const { createEmailLimiter, createSupabaseAuth } = require("./authorization/supabase.cjs");
 const { createPayments } = require("./authorization/paypal.cjs");
 const { openInvitations } = require("./authorization/invitations.cjs");
-const { createSimulation } = require("./adapters/midway-1942/simulation.cjs");
 const { projectCounters } = require("./adapters/midway-1942/counters.cjs");
 
-const scenario = loadScenario(process.env.LIBRARY_DIR || path.join(__dirname, "../../Library"),
-  process.env.SCENARIO_ID || "midway-1942");
-const { id: scenarioId } = scenario.manifest;
-const { engine: M, clientScript, sides, modes, restore } = createSimulation(scenario);
-const format = createRoomFormat(scenario, restore);
-if (!process.env.MIDWAY_ACCESS_FILE) throw new Error("Set MIDWAY_ACCESS_FILE to a private authorization store");
 const modulePath = name => path.join(__dirname, "../engine/modules/aeronaval", name);
 const source = fs.readFileSync(modulePath("midway-engine.js"), "utf8").replace(/\r\n/g, "\n");
 const preview = source.replace(/^  \/\/ BEGIN SERVER SIMULATION\n[\s\S]*?^  \/\/ END SERVER SIMULATION\n/gm, "");
 if (preview === source || preview.includes("SERVER SIMULATION")) throw new Error("Invalid preview boundaries");
 const generatedAssets = new Map([
   ["/aeronaval-engine.js", preview],
-  ["/flight-operations.js", fs.readFileSync(modulePath("flight-operations.js"), "utf8")],
-  ["/unit-art.js", "const MidwayUnitArt = " + JSON.stringify(scenario.artwork) + ";\n"]
+  ["/flight-operations.js", fs.readFileSync(modulePath("flight-operations.js"), "utf8")]
 ]);
 
 const dataDir = path.resolve(process.env.DATA_DIR || "./data-014");
@@ -37,6 +29,12 @@ const secure = origin?.startsWith("https://") ?? false;
 const basePathPattern = /^(?:\/[a-zA-Z0-9_-]+)+$/;
 const basePath = process.env.PUBLIC_BASE_PATH || "";
 if (basePath && !basePathPattern.test(basePath)) throw new Error("Invalid PUBLIC_BASE_PATH");
+const catalog = createCatalog({
+  file: process.env.SCENARIO_CATALOG_FILE, basePath, singleId: process.env.SCENARIO_ID || "midway-1942",
+  library: path.resolve(process.env.LIBRARY_DIR || path.join(__dirname, "../../Library"))
+});
+if (!process.env.MIDWAY_ACCESS_FILE) throw new Error("Set MIDWAY_ACCESS_FILE to a private authorization store");
+const contextOf = catalog.context;
 const publicDemo = process.env.MIDWAY_PUBLIC_DEMO_ONLY === "1";
 const supabaseSettings = {
   url: process.env.MIDWAY_SUPABASE_AUTH_URL,
@@ -62,6 +60,9 @@ const previousBasePaths = [...new Set(previousBases.map(entry => {
   if (!basePathPattern.test(previous)) throw new Error("Invalid PREVIOUS_BASE_PATHS");
   return previous;
 }))].filter(value => value !== basePath);
+if (Object.values(catalog.bases).some(base => previousBasePaths.includes(base))) {
+  throw new Error("PREVIOUS_BASE_PATHS overlaps a scenario route");
+}
 const proxyIp = canonicalIp(process.env.TRUSTED_PROXY_IP || "");
 if (process.env.TRUSTED_PROXY_IP && !proxyIp) throw new Error("Invalid TRUSTED_PROXY_IP");
 const port = Number(process.env.PORT || 8080);
@@ -85,7 +86,8 @@ const rooms = new Map();
 const unavailable = new Map();
 const creation = new Map();
 const token = () => randomBytes(24).toString("hex");
-const epoch = randomBytes(12).toString("hex");
+const bootKey = randomBytes(32);
+const epochFor = (room, side) => createHmac("sha256", bootKey).update(room.id + ":" + side).digest("hex").slice(0, 24);
 const hash = value => createHash("sha256").update(value).digest("hex");
 const speeds = [.5, 1, 2, 4];
 const assets = new Map([
@@ -127,7 +129,7 @@ for (const name of fs.readdirSync(dataDir).filter(name => /^[a-f0-9]{24}\.bin$/.
   let room;
   try {
     room = v8.deserialize(fs.readFileSync(file));
-    format.recover(room, id);
+    catalog.recover(room, id);
     // Retention applies only to files this process can actually recover.
     if (Date.now() - room.activeAt > lifetime) {
       fs.unlinkSync(file);
@@ -141,18 +143,28 @@ for (const name of fs.readdirSync(dataDir).filter(name => /^[a-f0-9]{24}\.bin$/.
     console.error("Room %s preserved, recovery failed: %s", name, error.message);
     if (room?.id === id && room.seats) {
       const { hostSide, mode, players, seats, guestSponsored } = room;
-      unavailable.set(id, { id, hostSide, mode, players, seats, guestSponsored, scenarioId: room.scenario?.id });
+      unavailable.set(id, { id, hostSide, mode, players, seats, guestSponsored,
+        scenario: { id: room.scenario?.id ?? "midway-1942" } });
     }
   }
 }
 
-function missingRoom(req, res, id) {
+async function refreshRoom(req, room) {
+  if (payments && room.mode !== "demo") {
+    await Promise.all([refreshPlayerPayment(req), payments.refresh(room.players?.[room.hostSide])]);
+  }
+}
+
+async function missingRoom(req, res, route, id) {
   const saved = unavailable.get(id);
-  if (saved) {
+  // Preserve T03 diagnostics at the original base for an unknown scenario.
+  if (saved && (saved.scenario.id === route.id ||
+      (route === catalog.main && !Object.hasOwn(catalog.bases, saved.scenario.id)))) {
     const account = supabase?.account(req);
-    const side = account ? sides.find(key => saved.seats[key] && saved.players?.[key] === account)
-      : playerSeat(req, saved)?.side;
-    if (side && access.room(req, saved.scenarioId ?? scenarioId, saved, side)) {
+    const side = account && saved.players ? route.current.sides.find(key => saved.seats[key] && saved.players?.[key] === account)
+      : playerSeat(req, saved, route.current.sides)?.side;
+    if (side) await refreshRoom(req, saved);
+    if (side && access.room(req, saved, side)) {
       return json(res, 409, { error: "incompatible_room",
         message: "Saved room preserved. A compatible scenario, rules and save reader are required." });
     }
@@ -184,12 +196,13 @@ const fields = (object, keys) => Object.fromEntries(keys.filter(key => object[ke
   .map(key => [key, object[key]]));
 const contactId = (room, side, id) => "c-" + createHmac("sha256", room.secret)
   .update(side + ":" + id).digest("hex").slice(0, 32);
-function deckOccupancy(s, b) {
+function deckOccupancy(M, s, b) {
   const capacity = M.carrierCapacity(b);
   return Number.isFinite(capacity) ? { capacity, aboard: M.aboard(s, b) } : {};
 }
 
 function visibleState(room, side) {
+  const { engine: M, scenario } = contextOf(room);
   const s = room.state;
   const intel = s.intel[side];
   const target = id => id == null || id === "midway" ||
@@ -199,7 +212,7 @@ function visibleState(room, side) {
   const friendlyFlights = Object.values(s.flights).filter(g => g.side === side);
   const counters = projectCounters(scenario, friendlyBases, friendlyFlights);
   const bases = Object.fromEntries(friendlyBases.map(b =>
-    [b.id, { ...b, ...deckOccupancy(s, b), followTarget: target(b.followTarget), counter: counters.get(b.id) }]));
+    [b.id, { ...b, ...deckOccupancy(M, s, b), followTarget: target(b.followTarget), counter: counters.get(b.id) }]));
   if (side === "jp") {
     const b = s.bases.midway;
     // Midway is printed on the public map. Its damage is enemy intelligence.
@@ -240,6 +253,7 @@ function visibleState(room, side) {
 }
 
 function capture(room) {
+  const { engine: M, sides } = contextOf(room);
   const game = room.state;
   const ships = Object.values(game.bases).map(b => ({
     id: b.id, side: b.side, name: b.name, kind: b.kind, island: b.island,
@@ -257,13 +271,13 @@ function capture(room) {
     })),
     heading: g.elements.find(e => e.status === "air")?.heading ?? 0
   }));
-  const contacts = Object.fromEntries(["jp", "us"].map(side => [side, Object.values(game.intel[side])
+  const contacts = Object.fromEntries(sides.map(side => [side, Object.values(game.intel[side])
     .filter(c => c.kind === "naval" || c.sunk || c.eliminated || game.time - c.seen < M.MEMORY)
     .map(c => ({ ...c, pos: { ...c.pos } }))]));
   room.history.push({ time: game.time, ships, flights, contacts, midwayIntel: { ...game.midwayIntel } });
 }
 
-function replayCounters(frame) {
+function replayCounters(scenario, frame) {
   const counters = projectCounters(scenario, frame.ships, frame.flights);
   const withCounter = unit => ({ ...unit, counter: counters.get(unit.id) });
   return { ...frame, ships: frame.ships.map(withCounter), flights: frame.flights.map(withCounter) };
@@ -272,7 +286,7 @@ function replayCounters(frame) {
 function seat(secret) {
   return { hash: hash(secret), revision: 0, recent: [] };
 }
-function create(side, speed, mode, accountId) {
+function create({ engine: M, format }, side, speed, mode, accountId) {
   const hostKey = token();
   const computerSide = mode !== "pvp" ? M.other(side) : null;
   const invitation = computerSide ? null : token();
@@ -291,23 +305,25 @@ function create(side, speed, mode, accountId) {
 }
 
 function snapshot(room, side) {
+  const { engine: M } = contextOf(room);
   const isHost = side === room.hostSide;
   const hostAccount = room.players?.[room.hostSide];
   const starts = invitations && isHost && room.mode === "pvp"
     ? payments.invitationStart(hostAccount, invitations.createdAt(hostAccount)) : null;
   return {
     game: visibleState(room, side), mode: room.mode, ...roomMetadata(room),
-    epoch, version: room.version,
+    epoch: epochFor(room, side), roomId: room.id, version: room.version,
     revision: room.seats[side].revision, ready: room.ready,
     joined: room.mode !== "pvp" || Boolean(room.seats[M.other(side)]), rivalConnected: isPresent(room, M.other(side)),
     paused: room.paused, pauseReason: room.pauseReason, pauseVote: room.pauseVote,
     chat: room.chat ?? [],
     speed: room.speed, invite: isHost ? room.invitation : null,
-    ...(Number.isFinite(starts) ? { invitationQuota: invitations.quota(hostAccount, scenarioId, starts) } : {})
+    ...(Number.isFinite(starts) ? { invitationQuota: invitations.quota(hostAccount, room.scenario.id, starts) } : {})
   };
 }
 
 function action(room, side, cmd) {
+  const { engine: M, sides } = contextOf(room);
   const s = room.state;
   if (!cmd || typeof cmd.kind !== "string") return false;
   if (cmd.kind === "ready" && s.phase === "setup") {
@@ -391,15 +407,23 @@ function validId(id) {
   return typeof id === "string" && /^[a-z0-9-]{1,80}$/.test(id) && !["constructor", "prototype"].includes(id);
 }
 function cookie(room, key) {
-  return "midway_seat=" + key + "; Path=" + basePath + "/api/partida/" + room.id +
+  return "midway_seat=" + key + "; Path=" + contextOf(room).route.base + "/api/partida/" + room.id +
     "; HttpOnly; SameSite=Strict; Max-Age=604800" + (secure ? "; Secure" : "");
 }
-function playerSeat(req, room) {
+function playerSeat(req, room, sides = contextOf(room).sides) {
   const key = req.headers.cookie?.match(/(?:^|;\s*)midway_seat=([a-f0-9]{48})(?:;|$)/)?.[1];
   if (!key) return undefined;
   const hashed = hash(key);
   const side = sides.find(side => room.seats[side]?.hash === hashed);
   return side ? { side, key } : undefined;
+}
+
+function seatedSide(req, room) {
+  const account = supabase?.account(req);
+  // IC 004 requires both the original seat cookie and its private binding.
+  return account && room.players
+    ? contextOf(room).sides.find(side => room.seats[side] && room.players[side] === account)
+    : playerSeat(req, room)?.side;
 }
 
 function json(res, status, payload, extra = {}) {
@@ -426,6 +450,30 @@ async function body(req) {
 
 const contentSecurityPolicy = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors ";
 
+function matchesScenario(url, id) {
+  if (["scenario", "definition", "saveVersion", "historyVersion", "roomId"].some(key => url.searchParams.has(key))) return false;
+  const values = url.searchParams.getAll("scenarioId");
+  return values.length === 0 || (values.length === 1 && values[0] === id);
+}
+
+function matchesInput(input, id, roomId) {
+  return (input?.roomId === undefined || input.roomId === roomId) &&
+    (input?.scenarioId === undefined || input.scenarioId === id) &&
+    !["scenario", "definition", "saveVersion", "historyVersion"].some(key => Object.hasOwn(input ?? {}, key));
+}
+
+function clientAsset(res, context, pathname, roomId = null) {
+  const { route, clientScript, art, format } = context;
+  res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
+  if (pathname === "/unit-art.js") return res.end(art);
+  const values = {
+    MidwayBasePath: route.base, MidwayPreviousBasePaths: route === catalog.main ? previousBasePaths : [],
+    MidwayScenarioBases: catalog.bases, MidwayIdentity: format.metadata, MidwayRoomId: roomId
+  };
+  const bindings = Object.entries(values).map(([name, value]) => "const " + name + " = " + JSON.stringify(value) + ";\n");
+  return res.end(bindings.join("") + clientScript);
+}
+
 async function dispatch(req, res) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -436,34 +484,42 @@ async function dispatch(req, res) {
     if (!url.pathname.startsWith(previous + "/")) continue;
     const oldPath = url.pathname.slice(previous.length);
     if (req.method === "GET" && /^\/partida\/[a-f0-9]{24}$/.test(oldPath)) {
+      if (!matchesScenario(url, catalog.main.id)) return json(res, 404, { error: "scenario" });
       res.writeHead(307, { Location: basePath + oldPath + url.search });
       return res.end();
     }
     const migration = /^\/api\/partida\/([a-f0-9]{24})\/migrar$/.exec(oldPath);
     if (req.method === "POST" && migration) {
-      await body(req);
+      if (!matchesScenario(url, catalog.main.id) || !matchesInput(await body(req), catalog.main.id, migration[1])) {
+        return json(res, 404, { error: "scenario" });
+      }
       const room = rooms.get(migration[1]);
-      if (!room) return missingRoom(req, res, migration[1]);
+      if (!room || contextOf(room).route !== catalog.main) return missingRoom(req, res, catalog.main, migration[1]);
       const seat = playerSeat(req, room);
       if (!seat) return json(res, 401, { error: "seat" });
-      if (payments && room.mode !== "demo") {
-        await Promise.all([refreshPlayerPayment(req), payments.refresh(room.players?.[room.hostSide])]);
-      }
-      if (!access.room(req, scenarioId, room, seat.side)) return json(res, 403, { error: "access" });
+      await refreshRoom(req, room);
+      if (!access.room(req, room, seat.side)) return json(res, 403, { error: "access" });
       return json(res, 200, { migrated: true }, { "Set-Cookie": cookie(room, seat.key) });
     }
   }
   if (basePath && url.pathname === basePath && req.method === "GET") {
+    if (!matchesScenario(url, catalog.main.id)) return json(res, 404, { error: "scenario" });
     res.writeHead(308, { Location: basePath + "/" + url.search });
     return res.end();
   }
   if (!url.pathname.startsWith(basePath + "/")) return json(res, 404, { error: "missing" });
-  const pathname = url.pathname.slice(basePath.length);
-  if (websitePreview && req.method === "GET" && pathname === "/web") {
+  const { route, path: pathname } = catalog.resolve(url.pathname.slice(basePath.length));
+  const scenarioId = route.id;
+  if (!matchesScenario(url, scenarioId)) return json(res, 404, { error: "scenario" });
+  if (pathname === "" && req.method === "GET") {
+    res.writeHead(308, { Location: route.base + "/" + url.search });
+    return res.end();
+  }
+  if (websitePreview && route === catalog.main && req.method === "GET" && pathname === "/web") {
     res.writeHead(308, { Location: basePath + "/web/" });
     return res.end();
   }
-  if (websitePreview && req.method === "GET" && pathname.startsWith("/web/")) {
+  if (websitePreview && route === catalog.main && req.method === "GET" && pathname.startsWith("/web/")) {
     const relative = pathname.slice("/web/".length) || "index.html";
     const type = websiteTypes.get(path.extname(relative));
     if (!type || !/^[a-zA-Z0-9_./-]+$/.test(relative)) return json(res, 404, { error: "missing" });
@@ -477,17 +533,13 @@ async function dispatch(req, res) {
     return res.end(fs.readFileSync(file));
   }
   if (req.method === "GET" && pathname === "/api/access") {
-    const requestedScenario = url.searchParams.get("scenarioId");
-    if ((publicDemo || payments) && requestedScenario !== null && requestedScenario !== scenarioId) {
-      return json(res, 404, { error: "scenario" });
-    }
     if (payments) await refreshPlayerPayment(req);
-    const options = access.options(req, scenarioId, modes);
+    const options = access.options(req, scenarioId, route.current.modes);
     const accountEmail = options.signedIn && (publicDemo || payments) ? supabase?.sessionEmail(req) : null;
     return json(res, 200, { ...options, pilotLogin,
       supabaseLogin: Boolean(supabase), accountSession: Boolean(supabase?.account(req)), publicDemo,
       ...(payments ? { publicPayments: true } : {}),
-      ...(publicDemo || payments ? { scenarioId } : {}),
+      scenarioId,
       ...(accountEmail ? { accountEmail } : {}) });
   }
   if (supabase && req.method === "POST" && pathname.startsWith("/api/access/email/")) {
@@ -523,10 +575,8 @@ async function dispatch(req, res) {
     res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
     return res.end(generatedAssets.get(pathname));
   }
-  if (req.method === "GET" && pathname === "/midway-configuration.js") {
-    res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
-    return res.end("const MidwayBasePath = " + JSON.stringify(basePath) + ";\n" +
-      "const MidwayPreviousBasePaths = " + JSON.stringify(previousBasePaths) + ";\n" + clientScript);
+  if (req.method === "GET" && ["/midway-configuration.js", "/unit-art.js"].includes(pathname)) {
+    return clientAsset(res, route.current, pathname);
   }
   if (req.method === "GET" && pathname === "/api/partidas") {
     const accountId = payments && supabase.account(req);
@@ -540,22 +590,49 @@ async function dispatch(req, res) {
       }
       await Promise.all([refreshPlayerPayment(req), ...Array.from(hosts, id => payments.refresh(id))]);
     }
-    const games = access.games(req, scenarioId, rooms.values());
+    const games = access.games(req, rooms.values());
     return games ? json(res, 200, { games }) : json(res, 401, { error: "access" });
   }
-  const asset = assets.get(/^\/partida\/[a-f0-9]{24}$/.test(pathname) ? "/" : pathname);
+  const page = /^\/partida\/([a-f0-9]{24})$/.exec(pathname);
+  if (page || ["/", "/demo", "/login"].includes(pathname)) {
+    const selected = url.searchParams.has("scenarioId");
+    if (selected ? url.searchParams.size !== 1 : route !== catalog.main) return json(res, 404, { error: "scenario" });
+  }
+  if (page && req.method === "GET") {
+    const room = rooms.get(page[1]);
+    if (!room || contextOf(room).route !== route) return missingRoom(req, res, route, page[1]);
+    // A direct link can carry an invitation in its fragment, which is never
+    // sent to the server. Keep the public sign-in shell until admission.
+    if (room.players && supabase?.account(req)) {
+      const side = seatedSide(req, room);
+      if (side) {
+        await refreshRoom(req, room);
+        if (!access.room(req, room, side)) return json(res, 403, { error: "access" });
+      } else if (!room.invitation) return json(res, 404, { error: "missing" });
+    }
+  }
+  const asset = assets.get(page ? "/" : pathname);
   if (req.method === "GET" && asset) {
     if (asset[0] === "index.html" && origin && basePath) {
       res.setHeader("Content-Security-Policy", contentSecurityPolicy + "'self'");
     }
     res.writeHead(200, { "Content-Type": asset[1] });
     const file = path.join(__dirname, "../interface/web", asset[0]);
-    return res.end(asset[0] === "index.html"
-      ? fs.readFileSync(file, "utf8").replaceAll("{{MIDWAY_BASE_PATH}}", basePath)
-      : fs.readFileSync(file));
+    if (asset[0] !== "index.html") return res.end(fs.readFileSync(file));
+    // The seat cookie is scoped to the room API, never the HTML page.
+    // Ask there for the exact assets, with a public login fallback for visitors.
+    const resource = name => page ? route.base + "/api/partida/" + page[1] + "/" + name + "?fallback=lobby"
+      : route.base + "/" + name;
+    return res.end(fs.readFileSync(file, "utf8").replaceAll("{{MIDWAY_BASE_PATH}}", route.base)
+      .replace("{{MIDWAY_CONFIGURATION}}", resource("midway-configuration.js"))
+      .replace("{{MIDWAY_ART}}", resource("unit-art.js")));
   }
   if (req.method === "POST" && pathname === "/api/partidas") {
     const input = await body(req);
+    if (!matchesInput(input, scenarioId) || (route !== catalog.main && input?.scenarioId !== scenarioId)) {
+      return json(res, 404, { error: "scenario" });
+    }
+    const { modes, sides } = route.current;
     const mode = input?.mode ?? "pvp";
     if (!modes.includes(mode) || !sides.includes(input?.side) || !speeds.includes(input?.speed)) return json(res, 400, { error: "invalid" });
     if (payments && mode !== "demo") await refreshPlayerPayment(req);
@@ -569,26 +646,30 @@ async function dispatch(req, res) {
       return json(res, 429, { error: "limit" });
     creation.set(ip, throttle && now - throttle.since < 60_000 ?
       { since: throttle.since, count: throttle.count + 1 } : { since: now, count: 1 });
-    const { room, hostKey } = create(input.side, input.speed, mode, accountId);
-    return json(res, 201, { id: room.id }, { "Set-Cookie": cookie(room, hostKey) });
+    const { room, hostKey } = create(route.current, input.side, input.speed, mode, accountId);
+    return json(res, 201, { id: room.id, scenario: room.scenario }, { "Set-Cookie": cookie(room, hostKey) });
   }
 
-  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|orden|repeticion|chat)$/.exec(pathname);
+  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|orden|repeticion|chat|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
   const room = match && rooms.get(match[1]);
-  if (!room) return missingRoom(req, res, match?.[1]);
+  if (!room || contextOf(room).route !== route) return missingRoom(req, res, route, match?.[1]);
+  const context = contextOf(room);
+  const { engine: M } = context;
   const endpoint = match[2];
-  const signedAccount = supabase?.account(req);
-  const seatedSide = () => signedAccount
-    ? sides.find(side => room.seats[side] && room.players?.[side] === signedAccount)
-    : playerSeat(req, room)?.side;
-  let side = seatedSide();
+  // Parse before checking live permissions so a delayed POST cannot act with
+  // a session/entitlement which expired while reading the request.
+  const input = req.method === "POST" ? await body(req) : null;
+  if (!matchesInput(input, room.scenario.id, room.id)) return json(res, 404, { error: "scenario" });
+  let side = seatedSide(req, room);
   if (endpoint === "entrar" && req.method === "POST") {
-    const input = await body(req);
-    if (payments && room.mode !== "demo" && signedAccount && (side || (room.invitation && input?.invite === room.invitation))) {
-      await Promise.all([refreshPlayerPayment(req), payments.refresh(room.players?.[room.hostSide])]);
+    if (supabase?.account(req) && (side || (room.invitation && input?.invite === room.invitation))) {
+      await refreshRoom(req, room);
     }
-    side = seatedSide();
-    const accountId = access.room(req, scenarioId, room, side);
+    side = seatedSide(req, room);
+    if (input?.side !== undefined && input.side !== (side ?? M.other(room.hostSide))) {
+      return json(res, 403, { error: "seat" });
+    }
+    const accountId = access.room(req, room, side);
     if (!accountId) return json(res, 403, { error: "access" });
     if (side) {
       room.seen[side] = Date.now();
@@ -601,10 +682,10 @@ async function dispatch(req, res) {
       // Older verified Supabase sessions and existing hosted rooms already have authenticated profile IDs.
       invitations.register(accountId);
       invitations.register(hostAccount);
-      const sponsored = !access.hasOwnSubscription(req, scenarioId);
+      const sponsored = !access.hasOwnSubscription(req, room.scenario.id);
       const start = payments.invitationStart(hostAccount, invitations.createdAt(hostAccount));
       if (sponsored && !Number.isFinite(start)) return json(res, 403, { error: "access" });
-      const claim = invitations.accept({ room: room.id, host: hostAccount, guest: accountId, scenario: scenarioId, start, sponsored });
+      const claim = invitations.accept({ room: room.id, host: hostAccount, guest: accountId, scenario: room.scenario.id, start, sponsored });
       if (claim.error) return json(res, claim.error === "invite" ? 403 : 409, { error: claim.error });
       guestSponsored = claim.sponsored;
     }
@@ -619,20 +700,25 @@ async function dispatch(req, res) {
     Object.assign(room, joined);
     return json(res, 200, snapshot(room, guest), { "Set-Cookie": cookie(room, key) });
   }
-  if (!side) return json(res, 401, { error: "seat" });
-  if (payments && room.mode !== "demo") {
-    await Promise.all([refreshPlayerPayment(req), payments.refresh(room.players?.[room.hostSide])]);
+  const assetRequest = req.method === "GET" && endpoint.endsWith(".js");
+  if (side) await refreshRoom(req, room);
+  if (!side || !access.room(req, room, side)) {
+    if (assetRequest && url.searchParams.get("fallback") === "lobby") {
+      // Exactly the same public preview as the login page, no room metadata.
+      return clientAsset(res, route.current, "/" + endpoint);
+    }
+    return side ? json(res, 403, { error: "access" }) : json(res, 401, { error: "seat" });
   }
-  if (!access.room(req, scenarioId, room, side)) return json(res, 403, { error: "access" });
+  if (input?.side !== undefined && input.side !== side) return json(res, 403, { error: "seat" });
+  if (assetRequest) return clientAsset(res, context, "/" + endpoint, room.id);
   room.seen[side] = Date.now();
   if (endpoint === "estado" && req.method === "GET") return json(res, 200, snapshot(room, side));
   if (endpoint === "repeticion" && req.method === "GET") {
     if (room.state.phase !== "end") return json(res, 403, { error: "unfinished" });
-    return json(res, 200, { ...roomMetadata(room),
-      frames: room.history.map(replayCounters), reports: room.state.reports, audit: room.state.audit });
+    return json(res, 200, { roomId: room.id, ...roomMetadata(room),
+      frames: room.history.map(frame => replayCounters(context.scenario, frame)), reports: room.state.reports, audit: room.state.audit });
   }
   if (endpoint === "chat" && req.method === "POST") {
-    const input = await body(req);
     const message = typeof input?.message === "string" ? input.message.trim() : "";
     if (!message || message.length > chatLength || /[\x00-\x1f\x7f]/.test(message) ||
         typeof input?.id !== "string" || !/^[a-f0-9-]{36}$/.test(input.id))
@@ -652,13 +738,12 @@ async function dispatch(req, res) {
     return json(res, 200, snapshot(room, side));
   }
   if (endpoint === "orden" && req.method === "POST") {
-    const input = await body(req);
     if (!input?.cmd || !/^[a-f0-9-]{36}$/.test(input.id) || !Number.isSafeInteger(input.revision))
       return json(res, 400, { error: "invalid" });
     const entry = room.seats[side];
     const previous = entry.recent.find(item => item.id === input.id);
     if (previous) return json(res, previous.ok ? 200 : 422, { ...snapshot(room, side), accepted: previous.accepted });
-    if (input.epoch !== epoch || entry.revision !== input.revision) return json(res, 409, snapshot(room, side));
+    if (input.epoch !== epochFor(room, side) || entry.revision !== input.revision) return json(res, 409, snapshot(room, side));
     room.seen[side] = Date.now();
     const result = action(room, side, input.cmd);
     const accepted = Array.isArray(result) ? result : undefined;
@@ -690,6 +775,7 @@ setInterval(() => {
   const wallTime = Date.now();
   for (const room of rooms.values()) {
     if (room.state.phase !== "play" || room.paused) continue;
+    const { engine: M, sides } = contextOf(room);
     if (!sides.every(side => isPresent(room, side, wallTime))) {
       pauseForDisconnect(room);
       persist(room);

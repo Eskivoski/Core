@@ -68,4 +68,4 @@ function createRecovery(scenario, engine) {
   };
 }
 
-module.exports = { createRecovery };
+module.exports = { createRecovery, supportsLegacy };

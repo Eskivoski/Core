@@ -1,6 +1,6 @@
 # Midway authorization pilot
 
-The server runs one Midway application from `Library/scenarios/midway-1942/scenario.json`. The loader resolves unit types by the IDs inside `Library/units/`. Rules run on the server. The web client receives the preview module and fields needed to draw the game. Change scenario data in Library and restart the pilot to validate and load it.
+By default the server runs one Midway application from `Library/scenarios/midway-1942/scenario.json`. The loader resolves unit types by the IDs inside `Library/units/`. Rules run on the server. The web client receives the preview module and fields needed to draw the game. Change scenario data in Library and restart the pilot to validate and load it.
 
 ## Local setup
 
@@ -38,6 +38,51 @@ replay. Aircraft counters keep the original affiliation and designation while
 using the aircraft group's assigned home after recovery. Contact reports use
 their existing intelligence fields. Legacy Library releases use the existing
 icons, and legacy saves can resolve counters from their original instance IDs.
+
+## Optional room catalog
+
+With no `SCENARIO_CATALOG_FILE`, `SCENARIO_ID` still selects a single scenario
+(default `midway-1942`). To serve more than one definition in the same process,
+set `SCENARIO_CATALOG_FILE` to a private JSON file like this test example.
+The second entry exists only in temporary test fixtures.
+
+```json
+[
+  { "id": "midway-1942", "launchBase": "./" },
+  { "id": "test-aeronaval", "launchBase": "test/", "libraryDir": "new", "previousLibraries": ["old"] }
+]
+```
+
+Each directory is a complete local Library root. Explicit paths resolve relative
+to the catalog file. The default root is `LIBRARY_DIR`. The catalog must match
+Website's connected IDs and relative bases. Keep Midway at the account base
+(`PUBLIC_BASE_PATH`). Use one unique child segment with a trailing slash for
+each additional entry. API, login, demo, room and preview paths are reserved.
+Only the Midway v1 rules adapter is available. Startup validates all configured
+releases. Omit an unavailable archive to keep unrelated rooms running.
+
+Use `?scenarioId=<id>` on Play, demo and room links and include `scenarioId` in
+creation requests. Legacy Midway paths still work. A new game uses the active
+definition. Restored rooms select an exact fingerprint from the active and
+archived definitions and pass the T03 reader. IC 004 uses the first compatible
+original Midway definition, checking the active one first.
+
+One verified session covers all child routes. The account endpoint
+`GET api/partidas` returns the authorized rows with their scenario identities.
+Configuration and art for a room go through its seat-scoped API. While waiting
+for login or invitation acceptance, the HTML requests a public lobby preview.
+After admission it reloads with the room's resources. The common scripts and
+Midway UI remain shared. P1 alone grants no extra scenarios. Testing another
+entry with P1 also requires an explicit local grant for its ID. Sponsorship
+uses the existing SQLite store and the host's period across the process.
+
+Run `node --test tests/*.test.cjs` with the matching Library checkout.
+To exercise Website #22 against Core, also run
+`node --test tests/scenario-website.cjs` with Playwright available,
+`CHROME_BIN` set to Chrome and Website next to Core (or set `WEBSITE_DIR`).
+Set `MIDWAY_LEGACY_SERVER` as above for the browser migration check.
+The browser test injects only pilot settings and two temporary card definitions.
+It uses loopback authentication, a test developer account and no merchant.
 
 ## Public demo deployment
 
@@ -140,7 +185,7 @@ The V8 room file, authorized state and finished replay share four fields.
 | `saveVersion` | Room container format 1, independent of the live room version and seat revision. |
 | `historyVersion` | Format 1 for the ordered snapshots, reports and audit. New captures include the group's original and assigned base. Older captures may only have the base at that instant. |
 
-This service loads one definition at startup. Keep matching Core and Library
+The service loads its configured definitions at startup. Keep matching Core and Library
 releases for existing rooms. Recovery checks the complete identity, format,
 state and history before the seven-day expiry policy applies. Incompatible
 files stay on disk, outside the active room list. Check the recovery log for

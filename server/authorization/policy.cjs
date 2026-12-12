@@ -22,7 +22,12 @@ function createPolicy(storePath, verifiedAccount = () => null, publicDemo = fals
 
   function hasSubscription(data, id, scenarioId, key) {
     if (publicDemo) return false;
-    if (payments) return Boolean(id && (!Object.hasOwn(data.accounts, id) || account(data, id)) && payments.allows(id, key));
+    // P1 verifies Midway only. Do not silently grant another scenario to every
+    // subscriber. Test entries additionally require a local scenario grant.
+    if (payments) {
+      if (!id || (Object.hasOwn(data.accounts, id) && !account(data, id)) || !payments.allows(id, key)) return false;
+      if (scenarioId === "midway-1942") return true;
+    }
     const entitlement = account(data, id)?.subscriptions?.[scenarioId];
     return entitlement?.status === "approved" && Number.isFinite(entitlement.expiresAt) &&
       entitlement.expiresAt > Date.now();
@@ -46,7 +51,8 @@ function createPolicy(storePath, verifiedAccount = () => null, publicDemo = fals
     return publicDemo || payments ? null : subject(data, requestReference(req));
   }
 
-  function entitled(data, req, id, scenarioId, room, players) {
+  function entitled(data, req, id, room, players) {
+    const scenarioId = room.scenario.id;
     const host = players?.[room.hostSide];
     if (room.mode === "demo") return true;
     const key = sessionKey(req);
@@ -74,26 +80,27 @@ function createPolicy(storePath, verifiedAccount = () => null, publicDemo = fals
       const id = identify(data, req);
       return id && (mode === "demo" || hasSubscription(data, id, scenarioId, sessionKey(req))) ? id : null;
     },
-    room(req, scenarioId, room, side) {
+    room(req, room, side) {
       const data = current();
       const id = identify(data, req);
       if (!id) return null;
       const players = room.players ?? data.legacyRooms?.[room.id];
       const host = players?.[room.hostSide];
-      if (!entitled(data, req, id, scenarioId, room, players)) return null;
+      if (!entitled(data, req, id, room, players)) return null;
       if (side) return players?.[side] === id ? id : null;
       return room.mode === "pvp" && room.players && id !== host ? id : null;
     },
-    games(req, scenarioId, rooms) {
+    games(req, rooms) {
       if (!verifiedAccount(req)) return null;
       const data = current();
       const id = identify(data, req);
       if (!id) return null;
       const games = [];
       for (const room of rooms) {
-        const side = Object.keys(room.seats).find(side => room.players?.[side] === id);
-        if (side && entitled(data, req, id, scenarioId, room, room.players)) {
-          games.push({ id: room.id, mode: room.mode, side, phase: room.state.phase, updatedAt: room.activeAt });
+        const side = Object.keys(room.seats).find(side => room.seats[side] && room.players?.[side] === id);
+        if (side && entitled(data, req, id, room, room.players)) {
+          games.push({ id: room.id, scenario: room.scenario, mode: room.mode, side,
+            phase: room.state.phase, updatedAt: room.activeAt });
         }
       }
       return games.sort((a, b) => b.updatedAt - a.updatedAt);
