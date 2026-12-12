@@ -1,0 +1,38 @@
+{
+  "scenarioId": "paper-sky",
+  "typeIds": ["kite", "glider"],
+  "allowReassignment": true,
+  "players": [
+    { "id": "ada", "side": "blue", "human": true },
+    { "id": "bea", "side": "red", "human": true },
+    { "id": "auto", "side": "blue", "human": false }
+  ],
+  "assignments": [
+    { "id": "orchard", "side": "blue" },
+    { "id": "harbour", "side": "blue" },
+    { "id": "grove", "side": "red" },
+    { "id": "spring", "side": "red" }
+  ],
+  "units": [
+    {
+      "id": "iris", "typeId": "kite", "side": "blue", "scale": "team",
+      "designation": "Iris", "affiliation": "lake", "originId": "orchard",
+      "assignmentId": "orchard", "elements": ["a", "b", "c", "d", "e", "f"]
+    },
+    {
+      "id": "irisd1", "typeId": "kite", "side": "blue", "scale": "team",
+      "designation": "Iris", "affiliation": "lake", "originId": "orchard",
+      "assignmentId": "orchard", "elements": ["g", "h"]
+    },
+    {
+      "id": "elm", "typeId": "glider", "side": "blue", "scale": "pair",
+      "designation": "Elm", "affiliation": "lake", "originId": "orchard",
+      "assignmentId": "orchard", "elements": ["i", "j"]
+    },
+    {
+      "id": "fern", "typeId": "kite", "side": "red", "scale": "team",
+      "designation": "Fern", "affiliation": "forest", "originId": "grove",
+      "assignmentId": "grove", "elements": ["x", "y", "z"]
+    }
+  ]
+}
