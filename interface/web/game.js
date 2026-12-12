@@ -48,6 +48,12 @@
   const screen = { to: point => point, scale: 1 };
   const markerInset = 4;
   const counterZoom = 3;
+  const narrowMap = () => canvas.width < 600;
+  const counterSizes = {
+    compact: { width: 68, height: 62, padding: 5, title: 13, part: 12, base: 13 },
+    narrow: { width: 104, height: 100, padding: 8, title: 18, part: 15, base: 15, clock: 14 },
+    wide: { width: 112, height: 108, padding: 8, title: 19, part: 15, base: 16, clock: 15 }
+  };
   const markerOffsets = [32, 54, 78, 104, 132].flatMap(distance =>
     Array.from({ length: 16 }, (_, index) => {
       const angle = index * Math.PI / 8;
@@ -116,18 +122,53 @@
     };
   }
 
+  // Only the active projection can supply the clock, the unit and its facility.
+  // In particular, "until" can survive takeoff and is not a return deadline.
+  function counterCountdown(unit, spoken = false) {
+    const replay = replayFrame();
+    const view = replay || game;
+    const side = replay ? replayView : game.human;
+    if ((side !== "all" && unit.side !== side) || !Number.isFinite(view.time) || (!replay && game.phase !== "play")) return "";
+    let key, deadline;
+    if (unit.kind) {
+      if (!(unit.hp > 0) || !(unit.island ? unit.installations > 0 : unit.deck > 0) || M.facility(view, unit)) return "";
+      key = unit.island ? "counterRunway" : "counterDeck";
+      deadline = unit.disabledUntil;
+    } else {
+      if (unit.state === "air" || unit.state === "lost") return "";
+      const base = displayedBase(unit.base);
+      if (!base || base.side !== unit.side || !(base.hp > 0)) return "";
+      if (unit.state === "service" && !unit.serviceBlocked && (!base.island || base.installations > 0)) {
+        key = "counterService";
+        deadline = unit.until;
+      } else if (unit.state === "launching" && M.facility(view, base)) {
+        key = "counterLaunch";
+        deadline = unit.until;
+      } else if (unit.state === "ready" && unit.sorties === 0) {
+        key = "counterAvailable";
+        deadline = unit.firstLaunchAt;
+      }
+    }
+    if (!Number.isFinite(deadline) || deadline <= view.time) return "";
+    const seconds = Math.ceil((deadline - view.time) * 60 - 1e-6);
+    if (seconds <= 0) return "";
+    const minutes = Math.floor(seconds / 60), remainder = fmt(seconds % 60);
+    return tr(key, spoken ? tr("minutesSeconds", minutes, remainder) : fmt(minutes) + ":" + remainder);
+  }
+
   function counterMarkup(unit, type) {
     const counter = unit.counter;
     if (!counter) return iconMarkup(type);
     const { name, assignment, part } = counterText(counter);
     const label = [name, part && tr("counterPart", counter.part.index, counter.part.total),
-      assignment && tr("counterAssignment", assignment)].filter(Boolean).join(" · ");
+      assignment && tr("counterAssignment", assignment), counterCountdown(unit, true)].filter(Boolean).join(" · ");
     const { face, ink } = counter.profile;
     return '<span class="unit-counter" role="img" aria-label="' + esc(label) +
       '" style="--counter-face:' + esc(face) + ';--counter-ink:' + esc(ink) + '">' +
       '<span class="counter-heading"><b>' + esc(name) + '</b>' +
       (part ? '<span class="counter-part">' + esc(part) + '</span>' : "") + '</span>' +
-      iconMarkup(counter.silhouetteKey, "", true) + '<span class="counter-assignment">' + esc(assignment) + '</span></span>';
+      iconMarkup(unit.island ? "island" : counter.silhouetteKey, "", true) +
+      '<span class="counter-assignment">' + esc(assignment) + '</span></span>';
   }
 
   const aircraftBySide = {
@@ -917,6 +958,7 @@
       const label = unitName(b.name);
       const fixedLabel = chart ? null : islandLabelBounds(p, fixedRadius, label);
       sprites.push({ p, radius, fixed: true, fixedRadius, fixedLabel, kind: view === "jp" ? "enemy" : "own", id: b.id, type: b.kind,
+        unit: view === "jp" ? null : b, selected, color,
         draw: () => {
           if (selected) ring(p, screen, radius + 1, selectionColor);
           if (b.hp <= 0) ring(p, screen, radius + 4, color, [3, 3]);
@@ -970,56 +1012,117 @@
       } });
   }
 
-  function paintCounter(sprite, box) {
-    const { x, y, width, height } = box;
+  // Measure the actual translated lines before reserving the face and its relief.
+  // A long designation or part number must never squeeze the text horizontally.
+  function counterLayout(sprite, detailed) {
+    const { name, assignment, part } = counterText(sprite.unit.counter);
+    const countdown = detailed ? sprite.countdown : "";
+    const size = detailed ? (narrowMap() ? counterSizes.narrow : counterSizes.wide) : counterSizes.compact;
+    const { padding, height } = size;
+    const titleFont = "bold " + size.title + "px Arial";
+    const partFont = "bold " + size.part + "px Arial";
+    const baseFont = size.base + "px Arial";
+    const clockFont = countdown && size.clock + "px Arial";
+    const measure = (text, font) => {
+      ctx.font = font;
+      return ctx.measureText(text).width;
+    };
+    ctx.save();
+    const heading = measure(name, titleFont) + (part ? measure(part, partFont) + 5 : 0);
+    const longest = Math.max(heading, measure(assignment, baseFont), countdown ? measure(countdown, clockFont) : 0);
+    ctx.restore();
+    const width = Math.max(size.width, Math.ceil(longest) + padding * 2);
+    return { name, assignment, part, countdown, titleFont, partFont, baseFont, clockFont, padding, width, height, detailed };
+  }
+
+  function paintCounter(sprite, box, layout) {
+    const { x, y } = box;
+    const { name, assignment, part, countdown, titleFont, partFont, baseFont, clockFont, padding, width, height, detailed } = layout;
     const counter = sprite.unit.counter;
-    const { name, assignment, part } = counterText(counter);
     const { face, ink } = counter.profile;
-    const silhouette = paths[counter.silhouetteKey];
+    const silhouette = paths[sprite.unit.island ? "island" : counter.silhouetteKey];
+    const corner = detailed ? 10 : 7;
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(x, y + 3, width, height, 7);
+    ctx.roundRect(x, y + 3, width, height, corner);
     ctx.fillStyle = "#3b3d3f";
     ctx.fill();
     ctx.beginPath();
-    ctx.roundRect(x, y, width, height, 7);
+    ctx.roundRect(x, y, width, height, corner);
     ctx.fillStyle = face;
     ctx.fill();
-    ctx.strokeStyle = sprite.selected ? selectionColor : sprite.engaged ? "#a52828" : "#ffffff54";
+    ctx.strokeStyle = sprite.selected ? selectionColor : sprite.engaged ? "#a52828" : "#ffffff70";
     ctx.lineWidth = sprite.selected || sprite.engaged ? 2 : 1;
     ctx.stroke();
-    if (sprite.engaged && sprite.selected) {
+    if (sprite.selected) {
       ctx.beginPath();
-      ctx.roundRect(x + 3, y + 3, width - 6, height - 6, 5);
-      ctx.strokeStyle = "#a52828";
-      ctx.setLineDash([2, 3]);
+      ctx.roundRect(x + 2, y + 2, width - 4, height - 4, corner - 2);
+      ctx.strokeStyle = "#ffffffba";
+      ctx.lineWidth = 1;
       ctx.stroke();
+      if (sprite.engaged) {
+        ctx.strokeStyle = "#a52828";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([2, 3]);
+        ctx.stroke();
+      }
     }
     ctx.fillStyle = ink;
-    ctx.textBaseline = "middle";
+    const top = y + (detailed ? 21 : 15);
+    const bottom = y + height - (detailed ? 8 : 6);
+    const center = x + width / 2;
+    ctx.textBaseline = "alphabetic";
     ctx.textAlign = part ? "left" : "center";
-    ctx.font = "bold 13px Arial";
-    ctx.fillText(name, part ? x + 5 : x + width / 2, y + 10, part ? 36 : width - 10);
+    ctx.font = titleFont;
+    ctx.fillText(name, part ? x + padding : center, top);
     if (part) {
       ctx.textAlign = "right";
-      ctx.font = "bold 11px Arial";
-      ctx.fillText(part, x + width - 5, y + 10, 23);
+      ctx.font = partFont;
+      ctx.fillText(part, x + width - padding, top);
     }
     ctx.textAlign = "center";
-    ctx.font = "12px Arial";
-    if (assignment) ctx.fillText(assignment, x + width / 2, y + height - 10, width - 10);
+    ctx.font = baseFont;
+    if (assignment) ctx.fillText(assignment, center, bottom);
+    const clockLine = bottom - (assignment ? 19 : 0);
+    if (countdown) {
+      ctx.font = clockFont;
+      ctx.fillText(countdown, center, clockLine);
+    }
     if (silhouette) {
-      ctx.translate(x + width / 2, y + height / 2);
-      ctx.rotate(sprite.heading ?? 0);
-      ctx.scale(.80, .80);
+      const lower = countdown ? clockLine - 14 : bottom - (detailed ? 16 : 12);
+      const angle = sprite.heading ?? 0;
+      // Fit the catalog ship view box at its current heading between both lines.
+      const ship = sprite.unit.kind && !sprite.unit.island;
+      const extent = ship ? 38 * Math.abs(Math.sin(angle)) + 20 * Math.abs(Math.cos(angle)) : 36;
+      const scale = Math.min((width - padding * 2) / 44, (lower - top - 4) / extent);
+      ctx.translate(center, (top + lower) / 2);
+      ctx.rotate(angle);
+      ctx.scale(scale, scale);
       ctx.fill(silhouette);
     }
     ctx.restore();
   }
 
   function paintOperationalMarkers(furniture) {
+    const detailed = camera.zoom >= (narrowMap() ? 7 : 6);
+    // Anchor a selected ground operation at its base. Only its counter can be
+    // placed there, so overflow cannot make a parked flight appear airborne.
+    if (detailed) {
+      const replay = replayFrame();
+      for (const id of selection) {
+        const unit = replay ? replay.flights.find(g => g.id === id) : game.flights[id];
+        const countdown = unit?.counter && counterCountdown(unit);
+        if (!countdown) continue;
+        const base = sprites.find(sprite => sprite.kind === "own" && sprite.id === unit.base);
+        if (base) sprites.push({ p: base.p, kind: "own", unit, id, type: unit.type, color: factionColor[unit.side],
+          selected: true, counterOnly: true, countdown });
+      }
+    }
     const area = { x: 0, y: 0, width: canvas.width, height: canvas.height };
     const visible = sprites.filter(sprite => contains(area, sprite.p));
+    if (detailed) for (const sprite of visible) {
+      if (sprite.unit?.counter) sprite.countdown ??= counterCountdown(sprite.unit);
+    }
     const anchors = visible.map(sprite => ({ sprite, box: centeredBox(sprite.p, sprite.fixed ? 2 * sprite.fixedRadius + 2 : 6) }));
     for (const { sprite, box } of anchors) if (sprite.fixed) {
       furniture.push(box);
@@ -1028,9 +1131,10 @@
     const placed = [];
     const guides = [];
     const counters = new Set();
-    const priority = sprite => 4 * Number(Boolean(sprite.selected)) + 2 * Number(Boolean(sprite.engaged)) + Number(Boolean(sprite.label));
+    const priority = sprite => 8 * Number(Boolean(sprite.selected)) + 4 * Number(Boolean(sprite.engaged)) +
+      2 * Number(Boolean(sprite.countdown)) + Number(Boolean(sprite.label));
     // Keep ordering independent of screen position and snapshot iteration order.
-    const ordered = visible.filter(sprite => !sprite.fixed).sort((a, b) => priority(b) - priority(a) ||
+    const ordered = visible.filter(sprite => !sprite.fixed || sprite.countdown).sort((a, b) => priority(b) - priority(a) ||
       (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     for (const sprite of ordered) {
       const { p, radius, label, fontSize } = sprite;
@@ -1045,18 +1149,32 @@
         if (!onAnchor) guides.push({ p, at, sprite });
         placed.push(bounds);
       };
-      const displacedPoint = offset => ({ x: p.x + offset.x, y: p.y + offset.y });
-      if (sprite.unit?.counter && (sprite.selected || camera.zoom >= counterZoom) && !counters.has(sprite.id)) {
-        const placedCounter = markerOffsets.some(offset => {
-          const at = displacedPoint(offset);
-          const box = centeredBox(at, 70, 67);
-          if (!free(box, at, false, true)) return false;
-          mark(box, at, () => paintCounter(sprite, { x: box.x + 1, y: box.y + 1, width: 68, height: 62 }));
-          counters.add(sprite.id);
-          return true;
-        });
-        if (placedCounter) continue;
+      // Slide edge candidates along the margin. Keep the projected point intact
+      // and run the same anchor, furniture and guide checks after sliding.
+      const displacedPoint = (offset, halfWidth, halfHeight) => ({
+        x: Math.max(markerInset + halfWidth, Math.min(canvas.width - markerInset - halfWidth, p.x + offset.x)),
+        y: Math.max(markerInset + halfHeight, Math.min(canvas.height - markerInset - halfHeight, p.y + offset.y))
+      });
+      if (sprite.unit?.counter && camera.zoom >= counterZoom && !counters.has(sprite.id)) {
+        const placeCounter = detail => {
+          const layout = counterLayout(sprite, detail);
+          return markerOffsets.some(offset => {
+            const at = displacedPoint(offset, (layout.width + 2) / 2, (layout.height + 5) / 2);
+            const box = centeredBox(at, layout.width + 2, layout.height + 5);
+            if (!free(box, at, false, true)) return false;
+            const drawFixed = sprite.draw;
+            mark(box, at, () => {
+              drawFixed?.();
+              paintCounter(sprite, { x: box.x + 1, y: box.y + 1 }, layout);
+            });
+            counters.add(sprite.id);
+            return true;
+          });
+        };
+        if (detailed && placeCounter(true)) continue;
+        if (!sprite.fixed && !sprite.counterOnly && placeCounter(false)) continue;
       }
+      if (sprite.fixed || sprite.counterOnly) continue;
 
       const diameter = radius * 2;
       const labelWidth = label ? captionWidth(label, fontSize) : 0;
@@ -1074,7 +1192,7 @@
       const place = (width, clearGuide) => compact(p, width, false, true, clearGuide) ||
         (width > 0 && compact(p, width, true, true, clearGuide)) ||
         markerOffsets.some(offset => {
-          const at = displacedPoint(offset);
+          const at = displacedPoint(offset, radius + width / 2, radius);
           const left = offset.x < 0;
           at.x += (left ? 1 : -1) * width / 2;
           return compact(at, width, left, false, clearGuide);
@@ -1092,8 +1210,8 @@
       ctx.rect(box.x, box.y, box.width, box.height);
       ctx.clip("evenodd");
     }
-    for (const { p, onAnchor, color, selected, engaged } of ordered) {
-      if (onAnchor) continue;
+    for (const { p, onAnchor, color, selected, engaged, fixed, counterOnly } of ordered) {
+      if (onAnchor || fixed || counterOnly) continue;
       const ink = selected ? selectionColor : engaged ? "#a52828" : color;
       ctx.beginPath();
       ctx.arc(p.x, p.y, selected || engaged ? 3 : 2, 0, Math.PI * 2);
