@@ -98,14 +98,20 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 .map-viewport,.aircraft-guide-slot{position:relative;min-width:0;min-height:0}
 .aircraft-guide{position:absolute;inset-block:0;inset-inline-end:0;z-index:1;display:flex;flex-direction:column;gap:.3rem;min-width:min(100%,calc(26px + 1.04rem));max-width:100%;padding:.3rem;background:var(--panel);border-left:1px solid var(--border)}
 .map-tool-buttons{display:grid;gap:.3rem;justify-items:end}
-.map-tool-buttons > button{display:grid;place-items:center;align-self:flex-end;padding:.22rem;min-width:28px}
+.map-tool-buttons > button{display:grid;place-items:center;align-self:center;padding:.22rem;min-width:28px}
 .aircraft-guide button[aria-expanded=true]{color:var(--teal);border-color:var(--teal)}
 .aircraft-guide{inset-inline:0;overflow:auto;scrollbar-color:#527279 #162329}
 .aircraft-guide #unit-actions{order:0;flex:none;min-width:0;padding:.4rem;overflow-wrap:anywhere}
 .aircraft-guide #unit-actions .controls{gap:.22rem}
 .aircraft-guide #unit-actions .controls button{padding:.25rem .35rem;font-size:.78rem}
 .aircraft-guide .aircraft-guide-list{flex:0 0 auto;overflow:visible}
-.aircraft-guide .map-tool-buttons{display:flex;justify-content:flex-end;flex:none}
+.aircraft-guide .map-tool-buttons{display:flex;justify-content:flex-end;flex:none;container-type:inline-size}
+#map-contrast{display:flex;align-items:center;justify-content:center;gap:.35rem;min-width:44px;min-height:44px;margin-right:auto;padding:.35rem .5rem;font:600 .8rem Arial}
+#map-contrast svg{width:18px;height:18px;fill:currentColor}
+#map-contrast[aria-pressed=true]{background:var(--teal);color:var(--bg);box-shadow:inset 0 0 0 2px var(--bg)}
+#map-contrast[aria-pressed=true] svg{transform:rotate(180deg)}
+#map-contrast:focus-visible{outline-offset:1px}
+@container (max-width:11.5rem){#map-contrast span{display:none}}
 .aircraft-guide-list{width:100%;min-height:0;margin:0;padding:.12rem;overflow-y:auto;overflow-x:hidden;list-style:none}
 .aircraft-guide-list .guide-faction{margin:.35rem 0 .15rem;padding:.2rem .25rem;border-bottom:1px solid var(--border);color:var(--unit-color);font-size:.76rem;font-weight:700}
 .aircraft-guide-list .guide-entry{display:flex;align-items:center;gap:.3rem;width:100%;padding:.22rem .1rem;border:1px solid transparent;background:transparent;text-align:start;font-size:.74rem;line-height:1.2;overflow-wrap:anywhere}
@@ -380,6 +386,11 @@ canvas.placing-note{cursor:crosshair}
       <div class="aircraft-guide-slot">
         <aside class="aircraft-guide" aria-label="Map tools" data-i18n-label="mapTools">
           <div class="map-tool-buttons">
+          <button id="map-contrast" type="button" aria-controls="map" aria-pressed="false"
+            aria-label="High chart contrast" data-i18n-label="highChartContrast" data-i18n-title="highChartContrast">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 2a8 8 0 0 0 0 16Z"/></svg>
+            <span data-text="contrast">Contrast</span>
+          </button>
           <button id="toggle-aircraft-guide" type="button" aria-controls="aircraft-guide-list" aria-expanded="false"
             aria-label="Aircraft silhouettes" data-i18n-label="aircraftGuide" data-i18n-title="aircraftGuide" title="Aircraft silhouettes"></button>
           <button id="toggle-map-notes" type="button" aria-controls="map-notes" aria-expanded="false"

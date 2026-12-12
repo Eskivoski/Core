@@ -13,12 +13,30 @@
   const bases = () => Object.values(game.bases).filter(b => b.side === game.human);
   const palette = getComputedStyle(canvas);
   const factionColor = { us: palette.getPropertyValue("--us").trim(), jp: palette.getPropertyValue("--jp").trim() };
-  const selectionColor = palette.getPropertyValue("--selection").trim();
-  const oceanColor = palette.getPropertyValue("--ocean").trim();
-  const mapInk = palette.getPropertyValue("--map-ink").trim();
+  const contrastButton = $("map-contrast");
+  const contrastKey = "midway-chart-contrast";
+  let highContrast, selectionColor, oceanColor, mapInk, landColor;
+  function setChartContrast(enabled) {
+    highContrast = enabled;
+    contrastButton.setAttribute("aria-pressed", String(enabled));
+    selectionColor = enabled ? "#02080e" : palette.getPropertyValue("--selection").trim();
+    oceanColor = enabled ? "#eef7f9" : palette.getPropertyValue("--ocean").trim();
+    mapInk = enabled ? "#102d38" : palette.getPropertyValue("--map-ink").trim();
+    landColor = enabled ? "#563816" : palette.getPropertyValue("--land").trim();
+  }
+  let savedContrast = false;
+  try { savedContrast = localStorage.getItem(contrastKey) === "true"; } catch { /* Storage is optional. */ }
+  setChartContrast(savedContrast);
+  contrastButton.addEventListener("keydown", event => {
+    if (event.repeat && event.key === "Enter") event.preventDefault();
+  });
+  contrastButton.addEventListener("click", () => {
+    setChartContrast(!highContrast);
+    try { localStorage.setItem(contrastKey, String(highContrast)); } catch { /* Keep the in-page setting. */ }
+    if (game) renderMap();
+  });
   const tabs = ["units", "contacts"];
   const referencePanels = ["controls", "help"];
-  const landColor = palette.getPropertyValue("--land").trim();
   const losses = new Set(["evStrikeSunk", "evShipSunk", "evFlightDestroyed", "evStrikeDestroyedBase", "evBaseDestroyed"]);
   const combatResults = new Set(["evIntercept", "evIntercepted", "evInterceptedEscort",
     "evStrike", "evHit", "evHitClosed", "evHitRunway", "evHitDeck", "evCruiserAA"]);
@@ -1027,7 +1045,7 @@
       unit: g, heading, label: label ? unitName(M.TYPES[g.type].label) : "", fontSize: 12,
       paint: at => {
         if (selected) ring(at, screen, 16 * marker, selectionColor);
-        if (engaged) ring(at, screen, 19 * marker, "#ff716d", [2, 3]);
+        if (engaged) ring(at, screen, 19 * marker, highContrast ? "#a52828" : "#ff716d", [2, 3]);
         paintIcon(g.type, at, heading ?? 0, color, scale);
       } });
   }
@@ -1071,13 +1089,14 @@
     ctx.roundRect(x, y, width, height, corner);
     ctx.fillStyle = face;
     ctx.fill();
-    ctx.strokeStyle = sprite.selected ? selectionColor : sprite.engaged ? "#a52828" : "#ffffff70";
+    const rim = highContrast ? "#46606c" : "#ffffff70";
+    ctx.strokeStyle = sprite.selected ? selectionColor : sprite.engaged ? "#a52828" : rim;
     ctx.lineWidth = sprite.selected || sprite.engaged ? 2 : 1;
     ctx.stroke();
     if (sprite.selected) {
       ctx.beginPath();
       ctx.roundRect(x + 2, y + 2, width - 4, height - 4, corner - 2);
-      ctx.strokeStyle = "#ffffffba";
+      ctx.strokeStyle = highContrast ? "#ffffff" : "#ffffffba";
       ctx.lineWidth = 1;
       ctx.stroke();
       if (sprite.engaged) {
@@ -1346,7 +1365,8 @@
       const p = t.to(c.pos);
       const staleShip = !c.live && c.kind === "naval";
       const enemy = M.other(viewer);
-      const color = !c.live ? (enemy === "us" ? "#638ab0" : "#619276") : factionColor[enemy];
+      const color = c.live ? factionColor[enemy] : enemy === "us" ?
+        (highContrast ? "#406588" : "#638ab0") : (highContrast ? "#426b55" : "#619276");
       const identified = Boolean(c.unitType);
       const trackRadius = (identified ? (c.kind === "naval" ? 18 : 15) : 7) * marker;
       const selected = c.id === marked;
@@ -1437,7 +1457,8 @@
       const markers = paintOperationalMarkers(furniture);
       updateMapNavigation();
       const hover = hoverLabel(markers.occupied);
-      const coordinates = layer?.draw(box => markers.blocked(box) || traces.some(crossesLabel => crossesLabel(box))) ?? [];
+      const coordinates = layer?.draw(box => markers.blocked(box) || traces.some(crossesLabel => crossesLabel(box)),
+        highContrast) ?? [];
       for (const draw of overlays) draw(coordinates);
       markers.draw();
       hover?.();

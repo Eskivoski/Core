@@ -119,11 +119,17 @@ const EskivoskiInterface = (() => {
 // viewport still owns the screen transform and the game owns all distances.
 const MidwayChart = (() => {
   const radians = Math.PI / 180;
-  const ocean = "#bddbea";
-  const surfaces = {
+  const standard = {
+    ocean: "#bddbea", grid: "rgba(54, 100, 125, .32)", frame: "#8eaab7", coordinate: "#365666", name: "#634a2e",
     reef: { fill: "#d6e8df", stroke: "#719798" },
     lagoon: { fill: "#c2dfe8", stroke: "#84a6a8" },
     land: { fill: "#d6ddb0", stroke: "#718676" }
+  };
+  const strong = {
+    ocean: "#e1f1f8", grid: "rgba(34, 79, 99, .56)", frame: "#496978", coordinate: "#102d38", name: "#43290e",
+    reef: { fill: "#d6e8df", stroke: "#375858" },
+    lagoon: { fill: "#c2dfe8", stroke: "#365b5c" },
+    land: { fill: "#d6ddb0", stroke: "#425645" }
   };
 
   // B01 shipped in Core before Library had chart data. This snapshot belongs
@@ -240,13 +246,13 @@ const MidwayChart = (() => {
 
   const margins = [0, 6, 12, 18, 24, 30, 36, 42, 48].flatMap(inset => [{ inset, far: false }, { inset, far: true }]);
 
-  function paintCoordinates(ctx, t, lines, bounds, language, blocked) {
+  function paintCoordinates(ctx, t, lines, bounds, language, blocked, colors) {
     const { left, right, top, bottom } = bounds;
     const placed = [];
     ctx.font = "11px Arial";
     ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = "#365666";
-    ctx.strokeStyle = ocean;
+    ctx.fillStyle = colors.coordinate;
+    ctx.strokeStyle = colors.ocean;
     ctx.lineWidth = 2.5;
     ctx.lineJoin = "round";
     for (const { axis, minutes, points, min, max } of lines) {
@@ -295,14 +301,14 @@ const MidwayChart = (() => {
       height: m.actualBoundingBoxAscent + m.actualBoundingBoxDescent + 2 * halo };
   }
 
-  function nameStyle(ctx, centered) {
+  function nameStyle(ctx, centered, colors = standard) {
     ctx.font = "bold 14px Arial";
     ctx.textAlign = centered ? "center" : "left";
     ctx.textBaseline = "alphabetic";
     ctx.lineJoin = "round";
     ctx.lineWidth = 3.5;
-    ctx.strokeStyle = ocean;
-    ctx.fillStyle = "#634a2e";
+    ctx.strokeStyle = colors.ocean;
+    ctx.fillStyle = colors.name;
   }
 
   function clippedBox(bounds, box) {
@@ -331,7 +337,7 @@ const MidwayChart = (() => {
     }
 
     const outlines = illustration?.outlines ?? [];
-    const shapes = outlines.map(({ surface, points }) => ({ ...surfaces[surface], path: makeOutline(points) }));
+    const shapes = outlines.map(({ surface, points }) => ({ surface, path: makeOutline(points) }));
     const points = outlines.flatMap(outline => outline.points);
     const xs = points.map(([x]) => x);
     const span = illustration ? Math.max(...xs) - Math.min(...xs) : 0;
@@ -385,46 +391,47 @@ const MidwayChart = (() => {
         name.x += nameBox.x - ink.x;
         name.y += nameBox.y - ink.y;
       }
-      return { nameBox, draw: blocked => draw(ctx, t, language, bounds, detail, name, blocked) };
+      return { nameBox, draw: (blocked, highContrast) =>
+        draw(ctx, t, language, bounds, detail, name, blocked, highContrast ? strong : standard) };
     }
 
-    function draw(ctx, t, language, bounds, detail, name, blocked) {
+    function draw(ctx, t, language, bounds, detail, name, blocked, colors) {
       const grid = gridAt(t.scale);
       const w = dimensions.width * t.scale, h = dimensions.height * t.scale;
       ctx.save();
       ctx.beginPath();
       ctx.rect(t.x, t.y, w, h);
       ctx.clip();
-      ctx.fillStyle = ocean;
+      ctx.fillStyle = colors.ocean;
       ctx.fillRect(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top);
       ctx.save();
       ctx.translate(t.x, t.y);
       ctx.scale(t.scale, t.scale);
       if (grid) {
-        ctx.strokeStyle = "rgba(54, 100, 125, .32)";
+        ctx.strokeStyle = colors.grid;
         ctx.lineWidth = .75 / t.scale;
         ctx.stroke(grid.path);
       }
       if (detail) {
         ctx.translate(anchor.x, anchor.y);
         ctx.lineWidth = 1 / t.scale;
-        for (const { path, fill, stroke } of shapes) {
-          ctx.fillStyle = fill;
-          ctx.strokeStyle = stroke;
+        for (const { path, surface } of shapes) {
+          ctx.fillStyle = colors[surface].fill;
+          ctx.strokeStyle = colors[surface].stroke;
           ctx.fill(path);
           ctx.stroke(path);
         }
       }
       ctx.restore();
-      const coordinates = grid ? paintCoordinates(ctx, t, grid.lines, bounds, language, blocked) : [];
+      const coordinates = grid ? paintCoordinates(ctx, t, grid.lines, bounds, language, blocked, colors) : [];
       if (name.nameBox) {
-        nameStyle(ctx, name.compact);
+        nameStyle(ctx, name.compact, colors);
         ctx.strokeText(label, name.x, name.y);
         ctx.fillText(label, name.x, name.y);
       }
       ctx.restore();
       ctx.save();
-      ctx.strokeStyle = "#8eaab7";
+      ctx.strokeStyle = colors.frame;
       ctx.strokeRect(t.x, t.y, w, h);
       ctx.restore();
       return coordinates;
