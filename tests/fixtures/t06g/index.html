@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Midway · Counter exercise</title>
+  <link rel="stylesheet" href="/lab.css">
+  <script defer src="/text.js"></script>
+  <script defer src="/interface.js"></script>
+  <script defer src="/chart.js"></script>
+  <script defer src="/lab.js"></script>
+</head>
+<body>
+  <header><div>
+    <div><small>Local exercise &nbsp; / &nbsp; T06G</small><h1>Midway <span>·</span> Unit organization</h1></div>
+    <strong id="seat"></strong>
+  </div></header>
+  <p id="error" role="alert" hidden></p>
+  <main hidden>
+    <section aria-label="Chart and units">
+      <div class="paper">
+        <div class="bar">
+          <h2>Chart</h2>
+          <div class="controls">
+            <!-- chart contrast -->
+            <button id="out" aria-label="Zoom out">−</button>
+            <output id="scale" aria-label="Zoom"></output>
+            <button id="in" aria-label="Zoom in">+</button>
+          </div>
+        </div>
+        <canvas id="map" role="img" aria-label="Simulated positions. Select a counter in the unit list below."></canvas>
+        <div class="bar">
+          <label for="frame">History</label>
+          <select id="frame"></select>
+        </div>
+      </div>
+      <div class="bar"><h2>Units</h2><span id="total"></span></div>
+      <div id="roster"></div>
+    </section>
+    <section class="paper panel" aria-label="Selected unit">
+      <small id="entry"></small>
+      <h2 id="unit"></h2>
+      <dl>
+        <div><dt>Origin</dt><dd id="origin"></dd></div>
+        <div><dt>Assigned to</dt><dd id="assignment"></dd></div>
+      </dl>
+      <details>
+        <summary>Identity &amp; members</summary>
+        <dl id="identity"></dl>
+      </details>
+      <p id="status" role="status"></p>
+      <form>
+        <label for="action">Order</label>
+        <select id="action"></select>
+        <div id="destination">
+          <label id="target-label" for="target"></label>
+          <select id="target"></select>
+        </div>
+        <fieldset id="members">
+          <legend>Elements to move</legend>
+          <div id="choices"></div>
+        </fieldset>
+        <p id="hint"></p>
+        <button id="send" type="submit"></button>
+      </form>
+    </section>
+  </main>
+  <footer>Temporary room · Simulated positions and confirmations · Changes saved locally until shutdown</footer>
+</body>
+</html>
