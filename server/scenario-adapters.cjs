@@ -1,0 +1,34 @@
+"use strict";
+
+const midway = require("./adapters/midway-1942/simulation.cjs");
+const { projectCounters } = require("./adapters/midway-1942/counters.cjs");
+
+const midwayAdapter = {
+  content: require("./adapters/midway-1942/content.cjs"),
+  supportsLegacy: require("./adapters/midway-1942/recovery.cjs").supportsLegacy,
+  createSimulation(scenario) {
+    return {
+      ...midway.createSimulation(scenario),
+      art: "const MidwayUnitArt = " + JSON.stringify(scenario.artwork) + ";\n",
+      projectCounters: (bases, flights) => projectCounters(scenario, bases, flights)
+    };
+  }
+};
+
+// Only this exercise has a fixed scenario ID. Midway variants share the
+// production rules and still go through the full Midway composition checks.
+function selectAdapter({ id, ruleset, rulesVersion }, enableTestCircuit) {
+  if (id === "t05a-circuit") {
+    if (enableTestCircuit === true && ruleset === "test.air-navigation" && rulesVersion === 1) {
+      return {
+        content: require("./adapters/air-navigation/content.cjs"),
+        createSimulation: require("./adapters/air-navigation/simulation.cjs").createSimulation
+      };
+    }
+  } else if (ruleset === "aeronaval.midway" && rulesVersion === 1) {
+    return midwayAdapter;
+  }
+  throw new Error("Unsupported ruleset or version: " + ruleset + " v" + rulesVersion + " for " + id);
+}
+
+module.exports = { selectAdapter };

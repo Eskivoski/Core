@@ -3,17 +3,17 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { loadScenario } = require("./scenario-content.cjs");
+const { loadScenarioWithAdapter } = require("./scenario-content.cjs");
+const { selectAdapter } = require("./scenario-adapters.cjs");
 const { createRoomFormat, unversioned } = require("./room-format.cjs");
-const { createSimulation } = require("./adapters/midway-1942/simulation.cjs");
-const { supportsLegacy } = require("./adapters/midway-1942/recovery.cjs");
 
 const midway = "midway-1942";
 const reserved = new Set(["api", "partida", "demo", "login", "web"]);
 
 // Only operator-supplied paths enter the loader. A route selects the current
 // release for creation. Existing rooms are indexed by their T03 fingerprint.
-function createCatalog({ file, library, singleId = midway, basePath = "" }) {
+function createCatalog({ file, library, singleId = midway, basePath = "" }, { enableTestCircuit = false } = {}) {
+  const choose = identity => selectAdapter(identity, enableTestCircuit);
   const entries = file ? JSON.parse(fs.readFileSync(file, "utf8")) : [{ id: singleId, launchBase: "./" }];
   assert.ok(Array.isArray(entries) && entries.length, "Empty scenario catalog");
   const routes = new Map();
@@ -34,16 +34,15 @@ function createCatalog({ file, library, singleId = midway, basePath = "" }) {
 
     for (const root of [libraryDir, ...previousLibraries]) {
       const directory = file ? path.resolve(path.dirname(file), root) : root;
-      const scenario = loadScenario(directory, id);
-      const { engine, clientScript, sides, modes, restore } = createSimulation(scenario);
+      const { scenario, adapter } = loadScenarioWithAdapter(directory, id, choose);
+      const { restore, ...simulation } = adapter.createSimulation(scenario);
       const format = createRoomFormat(scenario, restore);
       const fingerprint = format.metadata.definition.sha256;
       assert.ok(!revisions.has(fingerprint), "Duplicate scenario definition");
-      const context = { route, scenario, engine, sides, modes, format, clientScript,
-        art: "const MidwayUnitArt = " + JSON.stringify(scenario.artwork) + ";\n" };
+      const context = { route, scenario, format, ...simulation };
       revisions.set(fingerprint, context);
       route.current ??= context;
-      if (!legacy && id === midway && supportsLegacy(scenario)) legacy = context;
+      if (!legacy && id === midway && adapter.supportsLegacy?.(scenario)) legacy = context;
     }
   }
   const main = routes.get("");

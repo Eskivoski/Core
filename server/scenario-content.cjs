@@ -13,6 +13,12 @@ const counterLabel = /^[^\s\p{C}](?:[^\p{C}]{0,22}[^\s\p{C}])?$/u;
 // Default for existing single-scenario callers. A content adapter supplies the
 // deployment layout, configurable fields and rendering assets, never file paths to open directly.
 function loadScenario(library, id, content = require("./adapters/midway-1942/content.cjs")) {
+  return loadScenarioWithAdapter(library, id, () => ({ content })).scenario;
+}
+
+// Select against the same validated manifest that will be fingerprinted.
+// The caller supplies code. The manifest supplies only the rules identity.
+function loadScenarioWithAdapter(library, id, selectAdapter) {
   assert.match(id, identifier);
   const root = fs.realpathSync(library);
   const scenarioDirectory = "scenarios/" + id + "/";
@@ -30,6 +36,8 @@ function loadScenario(library, id, content = require("./adapters/midway-1942/con
   assert.ok(Number.isSafeInteger(manifest.version) && manifest.version > 0, "Invalid scenario version");
   assert.match(manifest.ruleset, identifier, "Invalid ruleset");
   assert.ok(Number.isSafeInteger(manifest.rulesVersion) && manifest.rulesVersion > 0, "Invalid rules version");
+  const adapter = selectAdapter({ id, ruleset: manifest.ruleset, rulesVersion: manifest.rulesVersion });
+  const { content } = adapter;
   const contentIds = new Set([id]);
   function register(contentId) {
     assert.match(contentId, identifier);
@@ -119,7 +127,8 @@ function loadScenario(library, id, content = require("./adapters/midway-1942/con
     const { silhouette, id: libraryId, schemaVersion, ...unit } = registry.get(typeId);
     return [libraryId, { ...unit, ...overrides[typeId] }];
   }));
-  return { manifest, deployment, balance, map, objectives, units, artwork, elements, counters };
+  const scenario = { manifest, deployment, balance, map, objectives, units, artwork, elements, counters };
+  return { scenario, adapter };
 }
 
-module.exports = { loadScenario };
+module.exports = { loadScenario, loadScenarioWithAdapter };
