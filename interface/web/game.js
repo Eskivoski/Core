@@ -31,6 +31,7 @@
   let shownUrgent, dismissedUrgent;
   const viewport = EskivoskiInterface.createMapViewport(canvas, M.MAP);
   const { camera, projection, cursorPosition, mapPosition } = viewport;
+  let chart = null;
   let pan = null, dragged = false;
   let deploymentDrag = null;
   let measure = null, measurePointer = null;
@@ -207,6 +208,7 @@
   const message = (key, ...args) => () => tr(key, ...args);
 
   function init(view) {
+    chart = MidwayChart.create(room.scenario?.id, MidwayUnitConfiguration.map);
     game = view;
     resetChat();
     history = [];
@@ -775,36 +777,6 @@
     ctx.restore();
   }
 
-  // Simplified from the USMC June 1942 map. The symbol is enlarged for legibility.
-  const atollLagoon = new Path2D("M-11-2 Q-14-6-5-9 Q4-11 10-7 Q14-4 11 1 L7 5 1 6-4 6-8 3Z");
-  const atollIslands = new Path2D("M-10 4 L-8 1-5 1-2 3-1 5-4 7-8 6Z M2 7 L5 4 8 3 11 6 10 8 5 9Z");
-  const atollRunways = new Path2D("M4.8 7.1 L9.1 6.4 M6.1 8.1 L7.8 4.8");
-
-  function atollScale(t, marker) {
-    return Math.max(1.12 * marker, Math.min(2.2, t.scale / 5));
-  }
-
-  function paintAtoll(p, scale) {
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    ctx.scale(scale, scale);
-    ctx.fillStyle = "#a5c3b3";
-    ctx.strokeStyle = "#628678";
-    ctx.lineWidth = .85 / scale;
-    ctx.fill(paths.island);
-    ctx.stroke(paths.island);
-    ctx.fillStyle = "#c8e2e4";
-    ctx.fill(atollLagoon);
-    ctx.fillStyle = "#e7d6a9";
-    ctx.strokeStyle = landColor;
-    ctx.fill(atollIslands);
-    ctx.stroke(atollIslands);
-    ctx.strokeStyle = "#795b34";
-    ctx.lineWidth = .7 / scale;
-    ctx.stroke(atollRunways);
-    ctx.restore();
-  }
-
   function paintCompass() {
     ctx.save();
     ctx.translate(24, 36);
@@ -858,17 +830,17 @@
   function paintBase(b, t, selected, scale) {
     const p = t.to(b.pos);
     const color = b.island ? landColor : factionColor[b.side];
-    const iconScale = b.island ? atollScale(t, scale) : scale;
+    const iconScale = b.island ? Math.max(1.12 * scale, Math.min(2.2, t.scale / 5)) : scale;
     const radius = 18 * iconScale;
     let labelBounds, heading;
     if (selected) ring(b.pos, t, (radius + 1) / t.scale, selectionColor);
     if (b.hp <= 0) ring(b.pos, t, (radius + 4) / t.scale, color, [3, 3]);
     if (b.island) {
-      paintAtoll(p, iconScale);
-      caption(unitName(b.name), { x: p.x + 17 * iconScale, y: p.y - 5 * iconScale }, color, 14);
-      if (t.scale >= 8) {
-        caption(tr("sandIsland"), { x: p.x - 39 * iconScale, y: p.y + 7 * iconScale }, landColor, 10);
-        caption(tr("easternIsland"), { x: p.x + 2 * iconScale, y: p.y + 16 * iconScale }, landColor, 10);
+      if (chart) {
+        ring(b.pos, t, 4 / t.scale, color);
+      } else {
+        paintIcon(b.kind, p, 0, color, iconScale);
+        caption(unitName(b.name), { x: p.x + 17 * iconScale, y: p.y - 5 * iconScale }, color, 14);
       }
     } else {
       const next = b.route[0];
@@ -1105,6 +1077,7 @@
 
   function renderMap() {
     viewport.syncCanvasSize();
+    canvas.classList.toggle("zoomed", camera.zoom > 1);
     const width = canvas.width, height = canvas.height;
     const t = projection();
     const marker = Math.min(1.2, Math.max(.83, width / 900));
@@ -1112,7 +1085,8 @@
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     sprites = [];
     counterLabels = new Map();
-    paintChartFrame(t);
+    if (chart) chart.paint(ctx, t, getLanguage());
+    else paintChartFrame(t);
     const island = game.bases.midway;
     if (game.phase === "setup") {
       const zone = M.ZONES[game.human];
@@ -1124,7 +1098,9 @@
       ctx.arc(center.x, center.y, zone.inner * t.scale, end, start, true);
       ctx.closePath();
       ctx.fillStyle = game.human === "us" ? "#daeaf8" : "#deefe3";
+      ctx.globalAlpha = chart ? .6 : 1;
       ctx.fill();
+      ctx.globalAlpha = 1;
       ctx.setLineDash([4, 4]);
       ctx.strokeStyle = factionColor[game.human];
       ctx.stroke();
