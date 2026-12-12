@@ -3,8 +3,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { parseArgs } = require("node:util");
-const { loadScenario } = require("../server/scenario-content.cjs");
-const { createSimulation } = require("../server/adapters/midway-1942/simulation.cjs");
+const { loadScenarioWithAdapter } = require("../server/scenario-content.cjs");
+const { selectAdapter } = require("../server/scenario-adapters.cjs");
 const { definitionFor } = require("../server/room-format.cjs");
 
 const usage = "node scripts/validate-scenario.cjs LIBRARY_DIR SCENARIO_ID [--json]";
@@ -42,12 +42,23 @@ function relativeTo(root, file) {
   return relative.split(path.sep).join("/") || ".";
 }
 
+function selectPreflightAdapter(identity) {
+  if (identity.ruleset !== supportedFamily) {
+    const error = new Error("Unsupported scenario family " + JSON.stringify(identity.ruleset) +
+      ". Supported: " + supportedFamily + ".");
+    error.code = "unsupported-family";
+    throw error;
+  }
+  return selectAdapter(identity);
+}
+
 function coreDiagnostic(error, root, id, manifestFile, manifest) {
   // Node can append a multi-line assertion diff to Core's message.
   const message = error.message.split("\n", 1)[0];
   const assetFile = field => typeof manifest?.[field]?.file === "string"
     ? path.posix.join(path.posix.dirname(manifestFile), manifest[field].file) : manifestFile;
   const issue = { code: "invalid-content", message: clean(message) };
+  if (error.code === "unsupported-family") return { ...issue, code: error.code, file: manifestFile, field: "ruleset" };
   if (error.path || error.syscall || error.code === "ERR_ACCESS_DENIED") {
     const file = error.path && relativeTo(root, error.path);
     return { code: error.code === "ENOENT" ? "missing-file" : "read-error", ...(file && { file }),
@@ -75,7 +86,9 @@ function coreDiagnostic(error, root, id, manifestFile, manifest) {
     const file = relativeTo(root, path.resolve(root, message.slice("Missing canvas-compatible SVG path: ".length)));
     return { ...issue, ...(file && { file }) };
   }
-  if (message.startsWith("Unsupported ruleset or version:")) return { ...issue, file: manifestFile, field: "rulesVersion" };
+  if (message.startsWith("Unsupported ruleset or version:")) {
+    return { ...issue, file: manifestFile, field: "id or rulesVersion" };
+  }
   if (message === "Invalid scenario version") return { ...issue, file: manifestFile, field: "version" };
   if (message === "Invalid ruleset") return { ...issue, file: manifestFile, field: "ruleset" };
   if (message === "Invalid rules version") return { ...issue, file: manifestFile, field: "rulesVersion" };
@@ -93,7 +106,7 @@ function validate(library, id) {
   const manifestFile = "scenarios/" + id + "/scenario.json";
   let root;
   let manifest;
-  // Select the built-in adapter before handing deployment data to its reader.
+  // Keep the manifest's paths for diagnostics when Core reports a content error.
   try {
     root = fs.realpathSync(library);
     const file = fs.realpathSync(path.join(root, manifestFile));
@@ -108,13 +121,9 @@ function validate(library, id) {
       message: root ? "Check the scenario ID and make sure its manifest is readable."
         : "Use the root of a readable local Library checkout or copy." });
   }
-  if (typeof manifest?.ruleset === "string" && manifest.ruleset !== supportedFamily) {
-    return fail({ code: "unsupported-family", file: manifestFile, field: "ruleset",
-      message: "Unsupported scenario family " + clean(JSON.stringify(manifest.ruleset)) + ". Supported: " + supportedFamily + "." });
-  }
   try {
-    const scenario = loadScenario(root, id);
-    createSimulation(scenario);
+    const { scenario, adapter } = loadScenarioWithAdapter(root, id, selectPreflightAdapter);
+    adapter.createSimulation(scenario);
     const { version, ruleset, rulesVersion } = scenario.manifest;
     return { ok: true, scenarioId: id, version, ruleset, rulesVersion, definition: definitionFor(scenario) };
   } catch (error) {

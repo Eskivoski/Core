@@ -10,11 +10,14 @@ node scripts/validate-scenario.cjs --help
 ```
 
 The check supports ruleset `aeronaval.midway`, rules version `1`. It uses
-Core's content reader and Midway adapter, including reference and ID checks,
-demo and full roster checks, optional chart validation and silhouette loading.
-An unsupported family fails at `scenario.json` under `ruleset`. The command
-reads the package as data and leaves it untouched. It starts no service and
-uses no saved rooms. Use the [M05 revision check](check-scenario-revisions.md)
+the production catalog's adapter selection with test adapters disabled.
+Core's content reader and Midway adapter check references, IDs, demo and
+full rosters, the optional chart and silhouettes. An unsupported family
+fails at `scenario.json` under `ruleset`. If Core rejects a Midway scenario
+at adapter selection, check the manifest's `id` and `rulesVersion`.
+
+The command reads the package as data and leaves it untouched. It starts no
+service and uses no saved rooms. Use the [M05 revision check](check-scenario-revisions.md)
 to rehearse activation or rollback with a catalog and sample saved rooms.
 
 ## Valid examples

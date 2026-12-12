@@ -5,9 +5,10 @@ const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
+const { createCatalog } = require("../server/scenario-catalog.cjs");
 const { loadScenario } = require("../server/scenario-content.cjs");
 const { definitionFor } = require("../server/room-format.cjs");
-const { library, midway, temporary } = require("./scenario-fixture.cjs");
+const { library, midway, synthetic, temporary, variant } = require("./scenario-fixture.cjs");
 
 const core = path.resolve(__dirname, "..");
 const script = path.join(core, "scripts", "validate-scenario.cjs");
@@ -88,6 +89,31 @@ test("the published M04 and pre-chart packages keep their Core fingerprints", { 
   assert.equal(run(previous, 0).definition.sha256, "f803bcc05c2db6a54c3f75b8db08931e40d857d123da1225719dcc59143b43fd");
 });
 
+test("preflight shares the production catalog's adapter selection for Midway variants", t => {
+  const root = variant(temporary(t), "variant", 2, 2);
+  const catalog = id => createCatalog({ library: root, singleId: id });
+  const expected = catalog(synthetic).main.current.format.metadata.definition;
+  assert.deepEqual(run(root, 0, synthetic).definition, expected);
+
+  const reserved = "t05a-circuit";
+  const scenarios = path.join(root, "scenarios");
+  const directory = path.join(scenarios, synthetic);
+  const { deployment, balance, map, objectives } = read(path.join(directory, "scenario.json"));
+  for (const relative of ["scenario.json", deployment.file, balance.file, map.file, objectives.file]) {
+    const file = path.join(directory, relative);
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replaceAll(synthetic, reserved));
+  }
+  fs.renameSync(directory, path.join(scenarios, reserved));
+
+  const rejection = /Unsupported ruleset or version: aeronaval\.midway v1 for t05a-circuit/;
+  assert.throws(() => catalog(reserved), rejection);
+  const report = run(root, 1, reserved);
+  assert.equal(report.definition, undefined);
+  assert.equal(report.error.file, "scenarios/t05a-circuit/scenario.json");
+  assert.equal(report.error.field, "id or rulesVersion");
+  assert.match(report.error.message, rejection);
+});
+
 test("an unresolved unit reference points to the deployment and includes the missing type ID", t => {
   const root = copyLibrary(t);
   const file = fileFor(root, "deployment");
@@ -163,7 +189,7 @@ test("invalid manifests and unsupported Midway rules versions produce content fa
   const root = copyLibrary(t);
   change(root, manifestFile, data => { data.rulesVersion += 1; });
   const error = run(root, 1).error;
-  assert.equal(error.field, "rulesVersion");
+  assert.equal(error.field, "id or rulesVersion");
   assert.match(error.message, /Unsupported ruleset or version: aeronaval\.midway v2/);
   fs.writeFileSync(path.join(root, manifestFile), "throw new Error('scenario-code-marker')");
   assert.deepEqual(run(root, 1).error, { code: "invalid-json", file: manifestFile, message: "Correct the JSON syntax." });
