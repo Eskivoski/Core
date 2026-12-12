@@ -262,6 +262,7 @@
   function init(view) {
     chart = MidwayChart.create(room.scenario?.id, MidwayUnitConfiguration.map);
     game = view;
+    clearMapStatus();
     resetChat();
     history = [];
     fleetOrder = bases().map(b => b.id);
@@ -283,6 +284,7 @@
     showTab("units");
     renderPanels();
     renderMap();
+    describeMap();
   }
 
   function transferStatus(g) {
@@ -394,8 +396,9 @@
       const position = $("replay-position");
       position.max = history.length - 1;
       position.value = replayIndex;
-      position.setAttribute("aria-valuetext", replayTime(replay.time));
-      $("replay-time").textContent = replayTime(replay.time);
+      const label = replayTime(replay.time);
+      if (position.getAttribute("aria-valuetext") !== label) position.setAttribute("aria-valuetext", label);
+      if ($("replay-time").textContent !== label) $("replay-time").textContent = label;
       $("replay-play").textContent = tr(replayCursor === null ? "replayPlay" : "pause");
     }
     const instructions = {
@@ -537,7 +540,8 @@
     renderUrgent(reports);
     renderReports(reports);
     $("feedback").hidden = !notice;
-    $("feedback").textContent = notice ? notice() : "";
+    const feedback = notice ? notice() : "";
+    if ($("feedback").textContent !== feedback) $("feedback").textContent = feedback;
     actions();
   }
 
@@ -607,6 +611,7 @@
     $("urgent-note").textContent = shownUrgent ? tr(canLocate ? "locateUnit" : "cannotLocateUnit") : "";
   }
 
+  $("urgent-locate").addEventListener("keydown", holdMapKey);
   $("urgent-locate").addEventListener("click", () => {
     const pos = urgentPosition(shownUrgent);
     if (!pos) return;
@@ -616,6 +621,7 @@
     camera.y = M.MAP.height / 2 - pos.y;
     select(id, false);
     renderMap();
+    confirmMap("chartCentered");
   });
 
   $("close-selection").addEventListener("click", () => {
@@ -1803,6 +1809,86 @@
     renderPanels();
   }
 
+  // The description is available on focus. Only a settled navigation action
+  // writes to the live region. Neither path reads reports, contacts or unit data.
+  const mapView = $("map-view");
+  const mapStatus = $("map-status");
+  const sectors = [
+    ["chartNW", "chartN", "chartNE"],
+    ["chartW", "chartMiddle", "chartE"],
+    ["chartSW", "chartS", "chartSE"]
+  ];
+  let statusTimer, pendingStatus = null, heldKey = null;
+
+  function describeMap() {
+    if (!game || leaving) return "";
+    const third = (offset, size) => offset > size / 6 ? 0 : offset < -size / 6 ? 2 : 1;
+    const sector = sectors[third(camera.y, M.MAP.height)][third(camera.x, M.MAP.width)];
+    const view = camera.zoom === 1 && camera.x === 0 && camera.y === 0 ? tr("chartOverview") :
+      tr("chartView", camera.zoom.toLocaleString(getLanguage(), { style: "percent" }), tr(sector));
+    const perspective = replayFrame() ? $("map-mode").textContent : tr(game.human);
+    const description = perspective + " · " + view;
+    if (mapView.textContent !== description) mapView.textContent = description;
+    return view;
+  }
+
+  function clearMapStatus() {
+    clearTimeout(statusTimer);
+    pendingStatus = null;
+    if (mapStatus.textContent) mapStatus.textContent = "";
+  }
+
+  function scheduleMapStatus() {
+    if (!pendingStatus || heldKey) return;
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => {
+      const view = describeMap();
+      if (!view) return;
+      const { result, returning, perspective } = pendingStatus;
+      // Back to map moves focus to the canvas, which already describes the view.
+      if (perspective) mapStatus.textContent = $("map-mode").textContent;
+      else if (returning) mapStatus.textContent = tr(result);
+      else mapStatus.textContent = result ? tr(result) + " · " + view : view;
+      pendingStatus = null;
+      statusTimer = setTimeout(clearMapStatus, 4000);
+    }, 200);
+  }
+
+  function confirmMap(result, { returning, perspective, wheel } = {}) {
+    clearMapStatus();
+    if (!game || leaving) return;
+    if (returning || perspective || (!wheel && !heldKey)) describeMap();
+    pendingStatus = { result, returning, perspective };
+    scheduleMapStatus();
+  }
+
+  // Native Enter clicks can repeat too. Wait for keyup even across the
+  // initial repeat delay, without handling input or slider keystrokes.
+  function holdMapKey(event) {
+    if ((event.key === "Enter" && event.target.matches("button")) ||
+        event.key === "Home" || Object.hasOwn(directions, event.key)) {
+      heldKey = event.key;
+    }
+  }
+
+  window.addEventListener("keyup", event => {
+    if (event.key !== heldKey) return;
+    heldKey = null;
+    if (pendingStatus) describeMap();
+    scheduleMapStatus();
+  });
+  window.addEventListener("blur", () => {
+    heldKey = null;
+    clearMapStatus();
+    describeMap();
+  });
+  window.addEventListener("pagehide", () => {
+    clearMapStatus();
+    mapView.textContent = "";
+  });
+  window.addEventListener("pageshow", describeMap);
+  canvas.addEventListener("focus", describeMap);
+
   function resetZoom() {
     viewport.reset();
     pan = null;
@@ -1835,39 +1921,59 @@
   }
 
   function panMap(key) {
-    if (camera.zoom === 1) return;
+    if (camera.zoom === 1) return confirmMap();
+    const before = { ...camera };
     const [x, y] = directions[key];
     const step = .25 / projection().scale;
     viewport.moveCamera(camera.x - x * canvas.width * step, camera.y - y * canvas.height * step);
     renderMap();
+    confirmMap(camera.x === before.x && camera.y === before.y ? "chartLimit" : "chartMoved");
   }
 
-  function centerUnit() {
+  function centerUnit(returning = false) {
     // Selection may have changed since the last animation frame.
     renderMap();
     const anchor = selectedAnchor();
-    if (!anchor || camera.zoom === 1) return;
+    if (!anchor) return confirmMap("chartNoCenter", { returning });
+    if (camera.zoom === 1) return confirmMap(returning ? "chartBack" : null, { returning });
     const pos = mapPosition(anchor);
-    viewport.moveCamera(M.MAP.width / 2 - pos.x, M.MAP.height / 2 - pos.y);
+    const x = M.MAP.width / 2 - pos.x, y = M.MAP.height / 2 - pos.y;
+    viewport.moveCamera(x, y);
     renderMap();
+    const centered = Math.abs(camera.x - x) < 1e-6 && Math.abs(camera.y - y) < 1e-6;
+    confirmMap(centered ? "chartCentered" : "chartClamped", { returning });
   }
 
   function navigateMap(event) {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.target !== canvas && !event.target.matches("button")) return;
+    holdMapKey(event);
     if (Object.hasOwn(directions, event.key)) panMap(event.key);
-    else if (event.key === "Home") resetZoom();
-    else return;
+    else if (event.key === "Home") {
+      resetZoom();
+      confirmMap();
+    } else return;
     event.preventDefault();
   }
 
   canvas.addEventListener("keydown", navigateMap);
   document.querySelector(".map-navigation").addEventListener("keydown", navigateMap);
   for (const button of panButtons) button.addEventListener("click", () => panMap(button.dataset.pan));
-  $("map-center").addEventListener("click", centerUnit);
-  $("zoom-reset").addEventListener("click", resetZoom);
-  $("zoom-in").addEventListener("click", () => viewport.zoomWithButton(1.35, resetZoom, renderMap));
-  $("zoom-out").addEventListener("click", () => viewport.zoomWithButton(1 / 1.35, resetZoom, renderMap));
-  canvas.addEventListener("wheel", event => viewport.zoomWithWheel(event, resetZoom, renderMap), { passive: false });
+  $("map-center").addEventListener("click", () => centerUnit());
+  $("zoom-reset").addEventListener("click", () => {
+    resetZoom();
+    confirmMap();
+  });
+  for (const [id, factor] of [["zoom-in", 1.35], ["zoom-out", 1 / 1.35]]) {
+    $(id).addEventListener("click", () => {
+      viewport.zoomWithButton(factor, resetZoom, renderMap);
+      confirmMap();
+    });
+  }
+  canvas.addEventListener("wheel", event => {
+    viewport.zoomWithWheel(event, resetZoom, renderMap);
+    confirmMap(null, { wheel: true });
+  }, { passive: false });
 
   function deploymentUnitAt(cursor) {
     for (const sprite of spritesAt(cursor)) {
@@ -1913,7 +2019,7 @@
       }
     }
     if (camera.zoom <= 1) return;
-    pan = { id: event.pointerId, start: cursorPosition(event), x: camera.x, y: camera.y };
+    pan = { id: event.pointerId, start: cursorPosition(event), x: camera.x, y: camera.y, origin: { ...camera } };
   });
 
   canvas.addEventListener("pointermove", event => {
@@ -1937,6 +2043,7 @@
     if (pan && pan.id === event.pointerId && (dragged || M.distance(cursor, pan.start) >= 5)) {
       if (!dragged) {
         dragged = true;
+        clearMapStatus();
         canvas.setPointerCapture(event.pointerId);
         canvas.classList.add("panning");
       }
@@ -1950,6 +2057,11 @@
 
   function stopPan(event) {
     if (pan?.id !== event.pointerId) return;
+    if (dragged) {
+      const moved = camera.x !== pan.origin.x || camera.y !== pan.origin.y;
+      if (event.type === "pointerup") confirmMap(moved ? "chartMoved" : "chartLimit");
+      else describeMap();
+    }
     pan = null;
     canvas.classList.remove("panning");
   }
@@ -2109,7 +2221,7 @@
     if (!b) return;
     const key = b.dataset.key;
     if (key === "return-map") {
-      centerUnit();
+      centerUnit(true);
       canvas.focus({ preventScroll: true });
       canvas.scrollIntoView({ block: "center" });
     } else if (key.startsWith("expand-")) {
@@ -2154,6 +2266,7 @@
   }
 
   function setReplayView(view) {
+    clearMapStatus();
     replayView = view;
     $("replay-view").value = view;
     $("tab-contacts").hidden = Boolean(replayFrame() && view === "all");
@@ -2164,8 +2277,12 @@
     showTab("units");
     renderPanels();
     renderMap();
+    if (replayFrame()) confirmMap(null, { perspective: true });
+    else describeMap();
   }
 
+  $("replay-toggle").addEventListener("keydown", holdMapKey);
+  $("replay-view").addEventListener("keydown", holdMapKey);
   $("replay-view").addEventListener("change", event => setReplayView(event.target.value));
   $("export-replay").addEventListener("click", () => {
     if (!INTERNAL_REPLAY || game.phase !== "end" || !history.length) return;
@@ -2201,6 +2318,7 @@
 
   $("replay-position").addEventListener("input", event => {
     if (finalFrame || !replayFrame()) return;
+    clearMapStatus();
     replayCursor = null;
     replayIndex = Number(event.target.value);
     renderPanels();
@@ -2209,6 +2327,7 @@
 
   $("replay-play").addEventListener("click", () => {
     if (finalFrame || !replayFrame()) return;
+    clearMapStatus();
     if (replayCursor !== null) replayCursor = null;
     else {
       if (replayIndex === history.length - 1) replayIndex = 0;
@@ -2826,6 +2945,7 @@
     const firstView = !game;
     const phaseChanged = game && game.phase !== snapshot.game.phase;
     const changed = !room || snapshot.epoch !== room.epoch || snapshot.version !== room.version;
+    if (phaseChanged || (room && snapshot.epoch !== room.epoch)) clearMapStatus();
     room = snapshot;
     paused = room.paused;
     if (firstView) {
@@ -2871,6 +2991,8 @@
     // Drop the old perspective, chat and invitation before rechecking access.
     if (leaving) return;
     leaving = true;
+    clearMapStatus();
+    mapView.textContent = "";
     connected = false;
     document.body.hidden = true;
     const logout = reason === "logout";
@@ -3114,9 +3236,10 @@
   }
 
   $("language").addEventListener("change", () => {
+    clearMapStatus();
     setLanguage($("language").value);
     localizePage();
-    if (game) { renderPanels(); renderMap(); }
+    if (game) { renderPanels(); renderMap(); describeMap(); }
     else renderLobby();
   });
   localizePage();

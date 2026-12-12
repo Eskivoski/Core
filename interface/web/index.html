@@ -212,6 +212,7 @@ canvas.placing-note{cursor:crosshair}
 }
 #replay-controls{display:flex;align-items:center;gap:.6rem;padding:.5rem .7rem;background:var(--panel)}
 #map.panning{cursor:grabbing}
+#map-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #map.zoomed{touch-action:none}
 .sunk-contact .state{color:var(--red)}
 #replay-position{flex:1;min-width:0;accent-color:var(--teal)}
@@ -357,7 +358,9 @@ canvas.placing-note{cursor:crosshair}
       </div>
     </div>
     <div class="chart-body">
-      <div class="map-viewport"><canvas id="map" width="900" height="497" role="img" tabindex="0" aria-describedby="map-keys" aria-label="Operations map. Select units in the Units panel. Sightings appear in the Contacts panel." data-i18n-label="mapAria"></canvas>
+      <div class="map-viewport"><canvas id="map" width="900" height="497" role="img" tabindex="0" aria-describedby="map-view map-keys" aria-label="Operations map. Select units in the Units panel. Sightings appear in the Contacts panel." data-i18n-label="mapAria"></canvas>
+        <span id="map-view" hidden></span>
+        <span id="map-status" role="status" aria-atomic="true"></span>
         <span id="map-keys" hidden data-text="mapKeys">When zoomed in, use the arrow keys to pan. Home restores the full map.</span>
         <form id="note-editor" class="note-editor" hidden>
           <label for="note-input" data-text="mapNoteText">Note text</label>
@@ -428,7 +431,7 @@ canvas.placing-note{cursor:crosshair}
       </select>
       <button id="replay-play" type="button" data-text="replayPlay">Play replay</button>
       <input id="replay-position" type="range" min="0" step="1" value="0" data-i18n-label="replayTimeline" aria-label="Replay timeline">
-      <output id="replay-time" for="replay-position"></output>
+      <output id="replay-time" for="replay-position" aria-live="off"></output>
     </div>
     <p id="search-coverage" class="search-coverage" data-text="searchCoverage" hidden>Up to 20 nmi on each side. Dashed lines show the search limits.</p>
   </div>
