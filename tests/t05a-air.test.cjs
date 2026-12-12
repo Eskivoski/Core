@@ -6,14 +6,11 @@ const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 const { loadScenario } = require("../server/scenario-content.cjs");
+const content = require("../server/adapters/air-navigation/content.cjs");
+const { createSimulation } = require("../server/adapters/air-navigation/simulation.cjs");
 
 const fixture = path.join(__dirname, "fixtures", "t05a");
 const id = "t05a-circuit";
-const content = {
-  instances: deployment => deployment.aircraft,
-  overrideFields: new Set(),
-  loadArtwork: () => ({})
-};
 const read = (root = fixture) => loadScenario(root, id, content);
 
 function copyFixture(t) {
@@ -53,56 +50,7 @@ test("T05A loader rejects unknown types, duplicate instances and forbidden overr
   }
 });
 
-// Test-only scorecard for one circuit. Core loads the data, but has no such game mode.
-function start({ manifest, deployment, units, map, objectives, balance }) {
-  assert.equal(manifest.ruleset, "test.air-navigation");
-  assert.equal(manifest.rulesVersion, 1);
-  assert.deepEqual(manifest.modes, ["local"]);
-  const pilots = deployment.aircraft;
-  assert.equal(pilots.length, 2, "Two aircraft required");
-  for (const { typeId } of pilots) {
-    assert.equal(units[typeId].kind, "air");
-    for (const action of ["advance", "circle"]) {
-      assert.ok(units[typeId].capabilities.includes(action), "Missing capability: " + action);
-    }
-  }
-  const { route, rounds } = objectives;
-  assert.equal(rounds, 2);
-  assert.ok(Array.isArray(route) && Array.isArray(map.beacons) &&
-    route.length === rounds && new Set(route).size === rounds &&
-    route.every(point => typeof point === "string" && point && map.beacons.includes(point)), "Invalid beacon route");
-  assert.equal(balance.pointsPerBeacon, 1);
-
-  const [first, second] = pilots.map(pilot => pilot.id);
-  const scores = { [first]: 0, [second]: 0 };
-  let turn = 0;
-  function snapshot() {
-    const finished = turn === pilots.length * rounds;
-    const active = finished ? null : pilots[turn % pilots.length].id;
-    let result = null;
-    if (finished) {
-      result = scores[first] === scores[second] ? "draw" : scores[first] > scores[second] ? first : second;
-    }
-    return { active, scores: { ...scores }, result };
-  }
-  function act(pilot, action, target) {
-    const { active } = snapshot();
-    assert.ok(active, "Circuit finished");
-    assert.equal(pilot, active, "Out of turn");
-    if (action === "advance") {
-      const visited = scores[pilot] / balance.pointsPerBeacon;
-      assert.equal(target, route[visited], "Expected next beacon");
-      scores[pilot] += balance.pointsPerBeacon;
-    } else {
-      assert.ok(action === "circle" && target === undefined, "Invalid action");
-    }
-    turn++;
-    return snapshot();
-  }
-  return { snapshot, act };
-}
-
-test("T05A loader accepts structural data that the scorecard rejects before the first turn", t => {
+test("T05A loader accepts structural data that the adapter rejects before the first turn", t => {
   const root = copyFixture(t);
   const folder = path.join(root, "scenarios", id);
   const { deployment, objectives } = read(root);
@@ -110,54 +58,69 @@ test("T05A loader accepts structural data that the scorecard rejects before the 
     fs.writeFileSync(path.join(folder, "objectives.json"), JSON.stringify({ ...objectives, route }));
     const sample = read(root);
     assert.deepEqual(sample.objectives.route, route);
-    assert.throws(() => start(sample), /Invalid beacon route/);
+    assert.throws(() => createSimulation(sample), /Invalid beacon route/);
   }
   fs.writeFileSync(path.join(folder, "objectives.json"), JSON.stringify(objectives));
   deployment.aircraft.pop();
   fs.writeFileSync(path.join(folder, "deployment.json"), JSON.stringify(deployment));
   const solo = read(root);
-  assert.throws(() => start(solo), /Two aircraft required/);
+  assert.throws(() => createSimulation(solo), /Two aircraft required/);
 });
 
-test("T05A scorecard requires the declared flight capabilities and follows the loaded route", () => {
+test("T05A uses the loaded route and requires the declared flight capabilities", () => {
   const sample = read();
   sample.objectives.route.reverse();
-  const { act } = start(sample);
-  assert.throws(() => act("luna", "advance", "nube"), /Expected next beacon/);
-  assert.equal(act("luna", "advance", "arco").scores.luna, 1);
+  const { engine } = createSimulation(sample);
+  const game = engine.create();
+  assert.throws(() => engine.act(game, "luna", { action: "advance", target: "nube" }), /Invalid action/);
+  engine.act(game, "luna", { action: "advance", target: "arco" });
+  assert.equal(engine.project(game, "luna").aircraft[0].score, 1);
   sample.units["test.glider"].capabilities = ["circle"];
-  assert.throws(() => start(sample), /Missing capability: advance/);
+  assert.throws(() => createSimulation(sample), /Invalid flight capabilities/);
 });
 
-test("T05A scorecard waits for both final turns and rejects invalid orders without advancing", () => {
-  const { act, snapshot } = start(read());
-  const initial = { active: "luna", scores: { luna: 0, sol: 0 }, result: null };
-  assert.deepEqual(snapshot(), initial);
-  assert.throws(() => act("sol", "advance", "nube"), /Out of turn/);
-  assert.throws(() => act("luna", "advance"), /Expected next beacon/);
-  assert.throws(() => act("luna", "advance", "arco"), /Expected next beacon/);
-  assert.throws(() => act("luna", "land"), /Invalid action/);
-  assert.throws(() => act("luna", "circle", "nube"), /Invalid action/);
-  assert.deepEqual(snapshot(), initial);
-  assert.deepEqual(act("luna", "advance", "nube"), { active: "sol", scores: { luna: 1, sol: 0 }, result: null });
-  act("sol", "circle");
-  assert.throws(() => act("luna", "advance", "nube"), /Expected next beacon/);
-  assert.deepEqual(act("luna", "advance", "arco"), { active: "sol", scores: { luna: 2, sol: 0 }, result: null });
-  const final = act("sol", "advance", "nube");
-  assert.deepEqual(final, { active: null, scores: { luna: 2, sol: 1 }, result: "luna" });
-  assert.throws(() => act("sol", "advance", "arco"), /Circuit finished/);
-  assert.deepEqual(snapshot(), final);
+test("T05A waits for both final turns and rejects invalid orders without advancing", () => {
+  const { engine } = createSimulation(read());
+  const game = engine.create();
+  const nube = { action: "advance", target: "nube" };
+  const arco = { action: "advance", target: "arco" };
+  const initial = structuredClone(game);
+  assert.throws(() => engine.act(game, "sol", nube), /Out of turn/);
+  for (const order of [{ action: "advance" }, arco, { action: "land" }, { action: "circle", target: "nube" },
+    { ...nube, actor: "sol" }, null]) {
+    assert.throws(() => engine.act(game, "luna", order), /Invalid action/);
+  }
+  assert.deepEqual(game, initial);
+  engine.act(game, "luna", nube);
+  assert.equal(game.state.active, "sol");
+  engine.act(game, "sol", { action: "circle" });
+  const halfway = structuredClone(game);
+  assert.throws(() => engine.act(game, "luna", nube), /Invalid action/);
+  assert.deepEqual(game, halfway);
+  engine.act(game, "luna", arco);
+  assert.deepEqual(game.state, { phase: "play", round: 2, active: "sol", progress: { luna: 2, sol: 0 }, result: null });
+  engine.act(game, "sol", nube);
+  const final = structuredClone(game);
+  assert.equal(game.state.active, null);
+  assert.deepEqual(game.state.result, { outcome: "victory", winner: "luna", reason: "more-beacons" });
+  assert.deepEqual(engine.project(game, "sol").aircraft.map(entry => entry.score), [2, 1]);
+  assert.throws(() => engine.act(game, "sol", arco), /Circuit finished/);
+  assert.deepEqual(game, final);
 });
 
-test("T05A scorecard awards the second pilot a win or records a draw even at zero", () => {
-  for (const [a, b, result] of [[1, 2, "sol"], [2, 2, "draw"], [0, 0, "draw"]]) {
-    const { act, snapshot } = start(read());
-    for (const [index, beacon] of ["nube", "arco"].entries()) {
-      if (index < a) act("luna", "advance", beacon);
-      else act("luna", "circle");
-      if (index < b) act("sol", "advance", beacon);
-      else act("sol", "circle");
+test("T05A awards the second pilot a win or records a draw even at zero", () => {
+  const { engine } = createSimulation(read());
+  for (const [a, b, winner] of [[1, 2, "sol"], [2, 2, null], [0, 0, null]]) {
+    const game = engine.create();
+    for (const [index, target] of ["nube", "arco"].entries()) {
+      engine.act(game, "luna", index < a ? { action: "advance", target } : { action: "circle" });
+      engine.act(game, "sol", index < b ? { action: "advance", target } : { action: "circle" });
     }
-    assert.deepEqual(snapshot(), { active: null, scores: { luna: a, sol: b }, result });
+    const view = engine.project(game, "luna");
+    assert.equal(view.phase, "finished");
+    assert.equal(view.active, null);
+    assert.deepEqual(view.aircraft.map(entry => entry.score), [a, b]);
+    assert.deepEqual(view.result, winner ? { outcome: "victory", winner, reason: "more-beacons" }
+      : { outcome: "draw", winner: null, reason: "equal-beacons" });
   }
 });
