@@ -12,8 +12,8 @@ let room = { id, activeAt: 1, ...format.metadata, ...engine.create() };
 function show(label) {
   const { round, active, aircraft, result } = engine.project(room, "luna");
   const scores = aircraft.map(unit => unit.id + " " + unit.score).join(" · ");
-  const status = result ? (result.winner ? "Gana " + result.winner : "Empate") : "Turno de " + active;
-  console.log(`${label} | Ronda ${round} | ${scores} | ${status}`);
+  const status = result ? (result.winner ? "Winner: " + result.winner : "Draw") : "Turn: " + active;
+  console.log(`${label} | Round ${round} | ${scores} | ${status}`);
 }
 
 function play(actor, action) {
@@ -23,12 +23,12 @@ function play(actor, action) {
   show(actor + " " + action + (order.target ? " " + order.target : ""));
 }
 
-show("Inicio");
+show("Start");
 play("luna", "advance");
 play("sol", "circle");
 const bytes = serialize(room);
 ({ engine, format } = loadCircuit(fixture));
 room = format.recover(deserialize(bytes), id);
-show("Recuperación");
+show("Recovered");
 play("luna", "advance");
 play("sol", "advance");
