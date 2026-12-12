@@ -17,14 +17,50 @@ node server/server.cjs
 
 Open [the local lobby](http://127.0.0.1:8080/). Use the host, free player, or guest reference from `references.json` in a separate browser profile for each player. Start and reopen games with the same profile or sign in again as the same account. The test references expire after 24 hours. Keep the two JSON files outside Git and any shared directories. The local sign-in form is explicitly enabled for an unproxied loopback server and accepts pre-issued test references.
 
-Run `node --test tests/*.test.cjs` to check IDs, overrides, the authorization matrix, invitations, recovery and base-path migration.
-Set `MIDWAY_LEGACY_SERVER` to the absolute path of the original ZIP's `Server/server.cjs`
-to include the binary-save migration and simulation parity checks.
+### Regression with one Library checkout
 
-The IC 004 regression baseline uses Node 24.24.0, Core `69535524aeaf1adedb35543068a12fa4b6bf33cc`
-and Library `db385dacc897f311608f9561144e351da6751307`. Set `LIBRARY_DIR` to that Library
-checkout and verify zero skipped tests. The historical comparison uses seed 1642
-for both perspectives in demo and AI, plus PvP.
+Run from Core in a clean PowerShell session with Node 24, Playwright and Chrome.
+Use Library M04 (`93a0511`) and the original IC 004 ZIP server (`af72f4a`).
+Leave `M04_LIBRARY_DIR`, `M04_B01_SERVER` and `M05_ORIGINAL_LIBRARY` unset.
+
+```powershell
+$env:LIBRARY_DIR = (Resolve-Path ../Library-M04).Path
+$env:MIDWAY_LEGACY_SERVER = (Resolve-Path ../IC004/Server/server.cjs).Path
+$env:CHROME_BIN = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+node --test --test-concurrency=3 tests/*.test.cjs
+```
+
+Only the three-release activation and rollback test requires additional roots.
+The IC 004 migration and simulation parity tests run here. The parity comparison
+uses seed 1642 for both perspectives in demo and AI, plus PvP.
+
+M04 alone must return HTTP 409 for authorized participants in unversioned
+IC 004 rooms and preserve their saves byte for byte. For positive recovery
+tests only, the fixture verifies the M04 fingerprint, copies the scenario
+and units to a temporary directory, removes the chart from that copy and
+verifies the exact `e908087` fingerprint. Deployed catalogs still need
+complete compatible archives. Never strip a chart from a deployed root.
+
+### Full regression with three Library releases
+
+Keep the IC 004 and Chrome settings above. Make Playwright and axe-core
+available to Node. Use Website `e19f8ae` and Core `2d7a57d` for the B01
+comparison. Supply separate, complete Library releases as in the
+[revision check guide](../docs/check-scenario-revisions.md). Expect zero skips.
+
+```powershell
+$env:WEBSITE_DIR = (Resolve-Path ../Website).Path
+$env:LIBRARY_DIR = (Resolve-Path ../Library-e908087).Path
+$env:M04_LIBRARY_DIR = (Resolve-Path ../Library-M04).Path
+$env:M04_B01_SERVER = (Resolve-Path ../Core-2d7a57d/server/server.cjs).Path
+$env:M05_ORIGINAL_LIBRARY = (Resolve-Path ../Library-db385da).Path
+node --test --test-concurrency=3 tests/*.test.cjs tests/map-revisions.cjs tests/scenario-website.cjs tests/t05c-browser.cjs
+```
+
+The original IC 004 baseline used Node 24.24.0, Core `69535524aeaf1adedb35543068a12fa4b6bf33cc`
+and Library `db385dacc897f311608f9561144e351da6751307`.
+
+### Midway deployment checks
 
 The Midway v1 adapter checks the full and demo deployments before the server listens.
 Each side needs a carrier for victory and scoring and at least one aircraft group.
