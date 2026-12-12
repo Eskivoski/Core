@@ -30,7 +30,9 @@ $env:CHROME_BIN = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 node --test --test-concurrency=3 tests/*.test.cjs
 ```
 
-Only the three-release activation and rollback test requires additional roots.
+The three-release activation and rollback test and the two-release fingerprint
+test in the [scenario validation guide](../docs/validate-scenario.md) both
+require additional Library roots.
 The IC 004 migration and simulation parity tests run here. The parity comparison
 uses seed 1642 for both perspectives in demo and AI, plus PvP.
 
