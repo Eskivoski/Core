@@ -22,8 +22,10 @@ stdout, bind to `127.0.0.1` on an OS-assigned port, use disposable
 synthetic accounts and saves, and remove their temporary files. The child
 receives only local server settings and the temporary directory settings.
 It uses no external services. Run one measurement at a time and record
-other known activity on the host. A manual standard run takes about a
-minute on the original test machine.
+other known activity on the host. The scheduled waits in a standard
+run account for about a minute. Allow additional time for fixture
+preparation, recovery, requests, and host activity. The final run on
+the shared test machine took 145 seconds including those steps.
 
 ## Workloads
 
