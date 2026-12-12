@@ -7,8 +7,8 @@ const { createSimulation } = require("../../../server/adapters/midway-1942/simul
 
 const web = file => fs.readFileSync(path.join(__dirname, "../../../interface/web", file), "utf8");
 
-// Runs inside the client's closure, before any game handlers or network
-// startup. Reuse its read-only frame path for every lab snapshot.
+// Runs inside the client's closure after optional chart preferences but
+// before game startup. Reuse its read-only frame path for every lab snapshot.
 function mount() {
   setLanguage("en", false);
   chart = MidwayChart.create("midway-1942", MidwayUnitConfiguration.map);
@@ -45,9 +45,13 @@ function chartAssets(scenario) {
   }
   hook("function init(view) {", "return (" + mount + ")();\n  function init(view) {");
   hook("updateMapNavigation();", '$("scale").textContent = camera.zoom.toFixed(2) + "×";');
-  const css = web("index.html").match(/\.unit-counter\{[\s\S]+?\.unit-counter \.unit-icon\{[^}]+\}/);
+  const shell = web("index.html");
+  const css = shell.match(/\.unit-counter\{[\s\S]+?\.unit-counter \.unit-icon\{[^}]+\}/);
   assert.ok(css, "Missing Midway counter styles");
-  return { source: config + source, css: css[0], text: web("text.js"), viewport: web("interface.js") };
+  // B07 binds the control during script evaluation, before mount runs.
+  // Older clients have neither the control nor the preference handler.
+  const contrastButton = shell.match(/<button\b[^>]*\bid="map-contrast"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+  return { source: config + source, contrastButton, css: css[0], text: web("text.js"), viewport: web("interface.js") };
 }
 
 module.exports = { chartAssets };

@@ -18,6 +18,8 @@ Open the two private URLs in separate tabs. The [launcher](../tests/t06g-run.cjs
 
 The roster buttons, native selects, checkboxes and submit button support keyboard navigation. Use Tab and Shift+Tab to move, arrow keys in a select, Space to check a member and Enter to submit. A tap can also pick a painted counter. The roster remains available when the chart is too dense to draw every counter.
 
+On clients with B07, use **Contrast** beside the zoom controls. At narrow widths the button shows a half-filled circle and keeps its accessible name, **High chart contrast**. The fixture includes the client's own button before the chart script runs. Midway handles the preference and repaint. Earlier clients omit this button.
+
 ## Boundaries
 
 - [The server](../tests/fixtures/t06g/server.cjs) grants a simulated participant through a random link fragment supplied as a bearer token. A fresh server issues fresh links. Each participant may read their own exercise history throughout play. This is separate from production authentication, revocation and end-of-game access.
@@ -46,3 +48,5 @@ Omit `T06G_OUTPUT` to skip writing evidence. To run the [three-release regressio
 The [browser test](../tests/t06g-browser.cjs) holds and releases the private timer callbacks to inspect a pending reload deterministically. The [HTTP tests](../tests/t06g-server.test.cjs) also reopen a checkpoint in a fresh server and use a real timer. The browser checks the full recovered frames against each live view, fraction position, origin, assignment, stable IDs, rejected orders and zoom round trip. Geometry allows less than one millionth of a CSS pixel of floating-point drift. View data must match exactly.
 
 The output directory contains full-page PNGs named by width, player and stage, plus `observations.json` with the browser version, projected units, roster and canvas measurements. Compare `390-ada-pending.png`, `390-ada-confirmed.png` and `390-ada-reunited.png`. Ada's six saved frames and Bea's two can also be inspected individually. These checks cover English Chrome with emulated touch. Physical devices, other engines and manual screen reader use remain untested.
+
+The browser test checks startup errors, roster loading and keyboard order on both client versions. With B07 it toggles contrast on and off after the split and in each seat's second saved frame. A sampled sea pixel must change and return to its original color. The painted counter measurements, roster, selection, frame and authorized view must remain identical. Compare the additional `-high` and `-standard` captures in a separate output directory.

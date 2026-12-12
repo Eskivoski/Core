@@ -29,6 +29,13 @@ button, label, legend { font-weight: bold }
 button:enabled:hover, select:hover, summary:hover { background-color: #e2efea }
 :focus-visible, #choices label:has(:focus-visible) { outline: 3px solid #a34a10; outline-offset: 2px }
 .controls button { font-size: 1.4rem; width: 44px; padding: 0 }
+#map-contrast {
+  display: flex; align-items: center; justify-content: center; gap: .4rem;
+  min-width: 44px; width: auto; padding: 0 10px; font-size: 1rem;
+}
+#map-contrast svg { width: 20px; height: 20px; fill: currentColor }
+#map-contrast[aria-pressed=true] { color: white; background: var(--accent) }
+#map-contrast[aria-pressed=true] svg { transform: rotate(180deg) }
 #scale { width: 4rem; text-align: center; font-variant-numeric: tabular-nums }
 #map {
   --ocean: #c9e0ed; --map-ink: #37525c; --selection: #111820; --us: #10417b; --jp: #216340;
@@ -75,6 +82,11 @@ fieldset { padding: 0; min-width: 0; border: 0; margin-top: 16px }
   #map { height: 300px }
   .bar { padding: 6px 12px }
   #seat { padding-left: 8px }
+}
+@media (max-width: 440px) {
+  #map-contrast span { display: none }
+  .controls:has(#map-contrast) { gap: 4px }
+  .controls:has(#map-contrast) #scale { width: 3.2rem }
 }
 @media (max-width: 359px) {
   #roster button { flex-direction: column; text-align: center }

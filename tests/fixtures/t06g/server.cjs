@@ -32,9 +32,10 @@ function createLab(directory, defer = callback => setTimeout(callback, 12000)) {
   const lab = authority(directory, scenario);
   const chart = chartAssets(scenario);
   const read = file => fs.readFileSync(path.join(__dirname, file), "utf8");
+  const html = read("index.html").replace("<!-- chart contrast -->", () => chart.contrastButton);
   const js = "text/javascript";
   const assets = new Map([
-    ["/", ["text/html", read("index.html")]], ["/lab.css", ["text/css", chart.css + read("lab.css")]],
+    ["/", ["text/html", html]], ["/lab.css", ["text/css", chart.css + read("lab.css")]],
     ["/text.js", [js, chart.text]], ["/interface.js", [js, chart.viewport]],
     ["/chart.js", [js, chart.source]], ["/lab.js", [js, read("lab.js")]]
   ]);

@@ -39,9 +39,28 @@ async function visit(t, browser, link, width, evidence) {
   const el = selector => page.locator(selector);
   const row = value => el('#roster [data-id="' + value + '"]');
   const activate = locator => touch ? locator.tap() : locator.press("Enter");
-  const ready = () => el("#roster button").first().waitFor();
+  const contrast = page.getByRole("button", { name: "High chart contrast", exact: true });
+  async function ready() {
+    assert.deepEqual(errors, [], "Midway startup must complete before the roster loads");
+    assert.equal(await page.evaluate(() => typeof window.labChart?.show), "function");
+    await el("#roster button").first().waitFor();
+    assert.deepEqual(errors, []);
+    assert.ok(await el("#error").isHidden());
+    // Check an independent client capability so a missing button cannot
+    // silently skip the B07 path. Earlier releases must have no dead control.
+    const supported = await page.evaluate(() => MidwayText.tr.hasKey("highChartContrast"));
+    assert.equal(await el("#map-contrast").count(), Number(supported));
+    if (supported) {
+      assert.ok(await contrast.isVisible());
+      assert.equal(await contrast.getAttribute("aria-controls"), "map");
+      assert.equal(await contrast.getAttribute("aria-pressed"), "false");
+      const box = await contrast.boundingBox();
+      assert.ok(box.width >= 44 && box.height >= 44 && box.x >= 0 && box.x + box.width <= width);
+    }
+    return supported;
+  }
   await page.goto(link);
-  await ready();
+  const hasContrast = await ready();
 
   // Exercise the HTTP boundary from the actual origin, including attempts
   // a well-behaved menu would never offer.
@@ -139,12 +158,33 @@ async function visit(t, browser, link, width, evidence) {
     return painted;
   }
 
-  async function history(view, index) {
-    await el("#frame").selectOption(index === null ? "" : String(index));
-    await capture(index === null ? "live" : "frame-" + (index + 1), view, index);
+  async function contrastRoundTrip(label, view, index, before) {
+    // Sample open water from a copy, leaving the client's rasterizer alone.
+    const sea = () => page.evaluate(() => {
+      const ctx = new OffscreenCanvas(1, 1).getContext("2d");
+      ctx.drawImage(document.getElementById("map"), 0, 0);
+      return [...ctx.getImageData(0, 0, 1, 1).data];
+    });
+    const standard = await sea();
+    for (const pressed of [true, false]) {
+      await activate(contrast);
+      assert.equal(await contrast.getAttribute("aria-pressed"), String(pressed));
+      if (pressed) assert.notDeepEqual(await sea(), standard);
+      else assert.deepEqual(await sea(), standard);
+      const after = await capture(label + (pressed ? "-high" : "-standard"), view, index);
+      assert.deepEqual(after, before);
+      assert.deepEqual(await api(), view);
+    }
   }
 
-  return { page, el, api, submit, capture, history, activate, row,
+  async function history(view, index) {
+    await el("#frame").selectOption(index === null ? "" : String(index));
+    const label = index === null ? "live" : "frame-" + (index + 1);
+    const painted = await capture(label, view, index);
+    if (hasContrast && index === 1) await contrastRoundTrip(label, view, index, painted);
+  }
+
+  return { page, el, api, submit, capture, history, activate, row, hasContrast, contrastRoundTrip,
     select: value => activate(row(value)),
     reload: async () => { await page.reload(); await ready(); } };
 }
@@ -165,7 +205,9 @@ async function exercise(t, browser, width, entry, numbers, evidence) {
   const moving = numbers.map(n => source.elements[n - 1]);
   if (width < 600) await ada.select(entry);
   else {
-    for (const selector of ["#out", "#in", "#frame", "#roster button:first-child", "#roster button:nth-child(2)"]) {
+    const tabOrder = ["#out", "#in", "#frame", "#roster button:first-child", "#roster button:nth-child(2)"];
+    if (ada.hasContrast) tabOrder.unshift("#map-contrast");
+    for (const selector of tabOrder) {
       await ada.page.keyboard.press("Tab");
       assert.ok(await ada.el(selector).evaluate(node => document.activeElement === node), selector);
     }
@@ -186,6 +228,7 @@ async function exercise(t, browser, width, entry, numbers, evidence) {
   assert.deepEqual([fraction(parent.counter), fraction(child.counter)], ["1/2", "2/2"]);
   const selected = await ada.capture("split", split);
   assert.equal(selected.rows.find(r => r.selected).id, id(child));
+  if (ada.hasContrast) await ada.contrastRoundTrip("split", split, null, selected);
   assert.deepEqual(await bea.api(), other);
   await bea.api(request, 422);
   assert.deepEqual(await ada.api(request), { admitted: false, view: split });
