@@ -1,0 +1,84 @@
+"use strict";
+
+const { randomBytes } = require("node:crypto");
+const { isDeepStrictEqual: same } = require("node:util");
+
+function actors({ sides }, { mode, hostSide }) {
+  if (!sides.includes(hostSide)) throw new Error("Invalid host side");
+  return mode === "pvp" ? sides : [hostSide];
+}
+
+function create({ engine, sides }, { mode, hostSide }) {
+  const computerSide = mode === "pvp" ? null : engine.other(hostSide);
+  return {
+    mode, hostSide, secret: randomBytes(24).toString("hex"), invitation: null,
+    ready: Object.fromEntries(sides.map(side => [side, false])),
+    pauseVote: null, paused: false, pauseReason: null, speed: 1, clock: 0, history: [],
+    state: engine.create({ human: hostSide, computerSide, demo: mode === "demo" })
+  };
+}
+
+// Private T03 frames follow the HTTP server's capture format. The integration
+// test compares these against server.cjs without introducing a listener here.
+function capture({ engine, sides }, { state, history }) {
+  const ships = Object.values(state.bases).map(b => ({
+    id: b.id, side: b.side, name: b.name, kind: b.kind, island: b.island,
+    pos: b.pos, heading: b.heading ?? 0, route: b.route, hp: b.hp, installations: b.installations,
+    deck: b.deck, runways: b.runways, disabledUntil: b.disabledUntil, lostAt: b.lostAt
+  }));
+  const flights = Object.values(state.flights).map(g => ({
+    id: g.id, side: g.side, name: g.name, type: g.type, base: g.base, home: g.home, origin: g.origin,
+    count: g.count, initial: g.initial, state: g.state,
+    pos: g.state === "air" ? engine.getPosition(g) : null,
+    lostAt: g.lostAt, lostPosition: g.lostPosition,
+    serviceBlocked: g.state === "service" && state.bases[g.base].island && !state.bases[g.base].installations,
+    until: g.until,
+    airborne: g.elements.filter(e => e.status === "air").map(e => ({
+      pos: e.pos, heading: e.heading, fuel: e.fuel, count: e.count, kind: e.kind, engaged: Boolean(e.engagement)
+    })),
+    heading: g.elements.find(e => e.status === "air")?.heading ?? 0
+  }));
+  const contacts = Object.fromEntries(sides.map(side => [side, Object.values(state.intel[side])
+    .filter(c => c.kind === "naval" || c.sunk || c.eliminated || state.time - c.seen < engine.MEMORY)]));
+  history.push(structuredClone({ time: state.time, ships, flights, contacts, midwayIntel: state.midwayIntel }));
+}
+
+function command(context, room, side, order) {
+  const { engine, sides } = context;
+  const { state, ready } = room;
+  if (state.phase === "setup" && same(order, { kind: "ready" })) {
+    ready[side] = !ready[side];
+    if (room.mode !== "pvp" || sides.every(team => ready[team])) {
+      if (!engine.start(state)) return false;
+      capture(context, room);
+    }
+    return true;
+  }
+  const { ids, route } = order ?? {};
+  return same(order, { kind: "course", ids, route }) &&
+    Array.isArray(ids) && ids.length <= 100 && ids.every(id => typeof id === "string" && Object.hasOwn(state.bases, id)) &&
+    Array.isArray(route) && route.length <= 32 && route.every(p =>
+      Number.isFinite(p?.x) && Number.isFinite(p?.y) && same(p, { x: p.x, y: p.y })) &&
+    engine.setCourses(state, side, ids, route);
+}
+
+function tick(context, room) {
+  if (room.paused || room.state.phase !== "play") return false;
+  context.engine.tick(room.state);
+  if (room.state.phase === "end" || room.state.time % 1 === 0) capture(context, room);
+  return true;
+}
+
+function project({ projectCounters }, { state, ready }, side) {
+  const own = units => Object.values(units).filter(unit => unit.side === side);
+  const bases = own(state.bases);
+  const flights = own(state.flights);
+  const counters = projectCounters(bases, flights);
+  return {
+    phase: state.phase, time: state.time, human: side, ready: ready[side],
+    bases: bases.map(({ id, pos, route, hp }) => ({ id, pos, route, hp, counter: counters.get(id) })),
+    flights: flights.map(({ id, type, count, base }) => ({ id, type, count, base, counter: counters.get(id) }))
+  };
+}
+
+module.exports = { actors, create, command, tick, project };
