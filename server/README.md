@@ -70,8 +70,18 @@ original Midway definition, checking the active one first.
 One verified session covers all child routes. An explicit scenario ID in
 a sign-in or logout request must match the route. Embedded links back to a
 lobby update Website's Play bookmark. A sponsored guest with demo access can
-start a demo. On the first denied state poll the client hides the previous
-view and rechecks access. Transient network errors keep the retry behavior.
+start a demo. The first denied state poll hides the previous view. A direct
+room link keeps the room URL for sign-in after the session expires. Revoking
+the room permission returns that player to the scenario lobby. Transient
+network errors keep the retry behavior.
+
+With email sign-in, `GET api/access` returns an opaque `X-Midway-View`
+response header for a signed-in player. Core echoes it to the current
+base to detect a changed or expired session before an old tab can issue
+requests as a different player. A mismatch returns HTTP 401. The header
+is optional for older clients and never grants access. The lobby checks
+the session, modes and game list on returning to a tab. Signing in or out
+inside the Play or original Midway lobby also refreshes the Website account.
 
 The account endpoint
 `GET api/partidas` returns the authorized rows with their scenario identities.
@@ -87,7 +97,8 @@ To exercise Website #22 against Core, also run
 `node --test tests/scenario-website.cjs` with Playwright available,
 `CHROME_BIN` set to Chrome and Website next to Core (or set `WEBSITE_DIR`).
 Set `MIDWAY_LEGACY_SERVER` as above for the browser migration check.
-The browser test injects only pilot settings and two temporary card definitions.
+Browser integration uses test pilot settings and two temporary card definitions.
+The connectivity test also drops one poll and simulates a non-JSON denial.
 It uses loopback authentication, a test developer account and no merchant.
 
 ## Public demo deployment
@@ -214,8 +225,11 @@ A save from the previous server may have seat hashes but no verified account IDs
 When moving an IC 004 room between base paths, keep the old path listed in
 `PREVIOUS_BASE_PATHS`. The reference pilot can migrate in one request. For
 email sign-in the original seat and verified session have distinct cookie
-paths. The old path prepares an HttpOnly cookie for the new room's migration
-endpoint only, with a browser lifetime of 60 seconds. That endpoint clears
-the temporary cookie and checks the account, private seat binding and
-entitlement before issuing the usual seat cookie. The account cookie stays
-on the current base. P1 uses the same private host binding for quotas.
+paths. The old path issues a single-use random code in an HttpOnly cookie
+scoped to the new room's migration endpoint. Only the server holds the
+pending seat key. It keeps one pending code per seat for at most 60 seconds.
+Restarting or requesting a fresh code invalidates the previous one. An
+authenticated confirmation consumes the code even if the private seat
+binding or entitlement check fails. Only a successful check issues the
+usual seat cookie. The account cookie stays on the current base. P1 uses
+the same private host binding for quotas.

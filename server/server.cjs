@@ -421,12 +421,31 @@ function seatForKey(room, key, sides = contextOf(room).sides) {
   return side ? { side, key } : undefined;
 }
 
-// An email session is scoped to the current base and cannot be sent to a
-// previous path. Carry the original IC 004 seat only to the confirmation
-// endpoint. This temporary cookie is never accepted by a game endpoint.
-function migrationCookie(room, key) {
-  return "midway_migration=" + key + "; Path=" + catalog.main.base + "/api/partida/" + room.id +
-    "/migrar; HttpOnly; SameSite=Strict; Max-Age=" + (key ? 60 : 0) + (secure ? "; Secure" : "");
+// The old path sees the IC 004 seat, the new one sees the email session.
+// Keep at most one pending confirmation per seat, outside persisted rooms.
+const migrations = new Map();
+const migrationSeconds = 60;
+function migrationCookie(room, code) {
+  return "midway_migration=" + code + "; Path=" + catalog.main.base + "/api/partida/" + room.id +
+    "/migrar; HttpOnly; SameSite=Strict; Max-Age=" + (code ? migrationSeconds : 0) + (secure ? "; Secure" : "");
+}
+
+function prepareMigration(room, seat) {
+  const entry = room.seats[seat.side];
+  const pending = { code: token(), key: seat.key, expiresAt: Date.now() + migrationSeconds * 1000 };
+  migrations.set(entry, pending);
+  return migrationCookie(room, pending.code);
+}
+
+function consumeMigration(req, room) {
+  const code = req.headers.cookie?.match(/(?:^|;\s*)midway_migration=([a-f0-9]{48})(?:;|$)/)?.[1];
+  if (!code) return;
+  for (const entry of Object.values(room.seats)) {
+    const pending = migrations.get(entry);
+    if (pending?.code !== code) continue;
+    migrations.delete(entry);
+    if (pending.expiresAt > Date.now()) return seatForKey(room, pending.key);
+  }
 }
 
 async function migrate(req, res, room, seat) {
@@ -517,7 +536,7 @@ async function dispatch(req, res) {
       if (!room || contextOf(room).route !== catalog.main) return missingRoom(req, res, catalog.main, migration[1]);
       const seat = playerSeat(req, room);
       if (seat && input?.prepare === true && supabase && !room.players) {
-        return json(res, 202, { migrated: false }, { "Set-Cookie": migrationCookie(room, seat.key) });
+        return json(res, 202, { migrated: false }, { "Set-Cookie": prepareMigration(room, seat) });
       }
       return migrate(req, res, room, seat);
     }
@@ -531,6 +550,15 @@ async function dispatch(req, res) {
   const { route, path: pathname } = catalog.resolve(url.pathname.slice(basePath.length));
   const scenarioId = route.id;
   if (!matchesScenario(url, scenarioId)) return json(res, 404, { error: "scenario" });
+  // Only a precondition for an already open client. Legacy callers and
+  // Website still use the same cookie and normal authorization checks.
+  const expectedView = req.headers["x-midway-view"];
+  if (pathname.startsWith("/api/") && expectedView !== undefined) {
+    const currentView = supabase?.viewTag(req);
+    if (expectedView !== currentView) {
+      return json(res, 401, { error: currentView ? "session_changed" : "session_expired" });
+    }
+  }
   if (pathname === "" && req.method === "GET") {
     res.writeHead(308, { Location: route.base + "/" + url.search });
     return res.end();
@@ -556,6 +584,8 @@ async function dispatch(req, res) {
     if (payments) await refreshPlayerPayment(req);
     const options = access.options(req, scenarioId, route.current.modes);
     const accountEmail = options.signedIn && (publicDemo || payments) ? supabase?.sessionEmail(req) : null;
+    const view = options.signedIn && supabase?.viewTag(req);
+    if (view) res.setHeader("X-Midway-View", view);
     return json(res, 200, { ...options, pilotLogin,
       supabaseLogin: Boolean(supabase), accountSession: Boolean(supabase?.account(req)), publicDemo,
       ...(payments ? { publicPayments: true } : {}),
@@ -688,9 +718,8 @@ async function dispatch(req, res) {
     if (req.method !== "POST" || route !== catalog.main || room.players || !supabase?.account(req)) {
       return json(res, 404, { error: "missing" });
     }
-    const key = req.headers.cookie?.match(/(?:^|;\s*)midway_migration=([a-f0-9]{48})(?:;|$)/)?.[1];
     res.setHeader("Set-Cookie", migrationCookie(room, ""));
-    return migrate(req, res, room, seatForKey(room, key));
+    return migrate(req, res, room, consumeMigration(req, room));
   }
   let side = seatedSide(req, room);
   if (endpoint === "entrar" && req.method === "POST") {
@@ -835,6 +864,7 @@ setInterval(() => {
       } else if (room.state.phase === "play" && !room.paused) persist(room);
     }
     for (const [ip, info] of creation) if (Date.now() - info.since > 60_000) creation.delete(ip);
+    for (const [entry, pending] of migrations) if (wallTime >= pending.expiresAt) migrations.delete(entry);
   }
 }, 100).unref();
 

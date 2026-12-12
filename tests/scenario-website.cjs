@@ -174,6 +174,120 @@ test("New game updates the Website bookmark and lets the host reopen the very sa
   assert.equal(new URL(page.url()).hash, bookmark);
 });
 
+test("signing in inside the original Midway demo also refreshes Website", async t => {
+  const { profile, open } = await websiteTest(t);
+  const page = await open(await profile(), "#midway-demo");
+  const demo = frame(page);
+  await demo.locator("#account-email").fill("host@example.test");
+  await demo.locator("#account-submit").click();
+  await demo.locator("#account-code").fill("123456");
+  await demo.locator("#account-submit").click();
+  await demo.locator("#new-room").waitFor();
+  await page.locator("[data-pilot-logout]").waitFor({ timeout: 3000 });
+  assert.equal(new URL(page.url()).hash, "#midway-demo");
+  assert.equal(await demo.locator("#game-mode").inputValue(), "demo");
+});
+
+for (const view of ["Play", "legacy Midway"]) {
+  test("signing out inside the " + view + " lobby clears the Website account and bookmark", async t => {
+    const { page } = await startPlaying(t);
+    if (view === "Play") await frame(page).locator(".new-game-link").click();
+    else await page.goto(new URL("#midway-demo", page.url()).href);
+    await frame(page).locator("#my-games-list a").waitFor();
+    await page.locator("[data-pilot-logout]").waitFor();
+    await frame(page).locator("#account-logout").click();
+    await page.waitForURL("**/#scenarios-title", { timeout: 3000 });
+    await page.locator("[data-pilot-login]").first().waitFor();
+    assert.equal(await page.locator("[data-games-list] a").count(), 0);
+    assert.equal(await page.locator("[data-demo-frame]").getAttribute("src"), null);
+  });
+}
+
+test("a dropped poll retries the same room and a denied poll closes it without JSON", async t => {
+  const { page, bookmark } = await startPlaying(t);
+  const invitation = frame(page).locator("#invite-url");
+  const original = await invitation.inputValue();
+  const state = "**/estado?scenarioId=" + synthetic;
+  const failed = page.waitForEvent("requestfailed", req => req.url().includes("/estado?"));
+  await page.route(state, route => route.abort(), { times: 1 });
+  await failed;
+  const recovered = await page.waitForResponse(r => r.url().includes("/estado?") && r.ok());
+  assert.equal((await recovered.json()).scenario.id, synthetic);
+  assert.equal(new URL(page.url()).hash, bookmark);
+  assert.equal(await invitation.inputValue(), original);
+  const reload = page.waitForEvent("framenavigated", frame => frame === page.mainFrame());
+  await page.route(state, route => route.fulfill({ status: 403, body: "Forbidden" }), { times: 1 });
+  await reload;
+  await invitation.waitFor();
+  assert.equal(await invitation.inputValue(), original);
+});
+
+test("a stale lobby cannot create a game as the next signed-in account", async t => {
+  const { page, post, p } = await startPlaying(t);
+  const game = frame(page);
+  await game.locator(".new-game-link").click();
+  await game.locator("#my-games-list a").waitFor();
+  await game.locator("#game-mode").selectOption("demo");
+  assert.equal((await post("/pilot/api/access/email/logout", {})).status(), 200);
+  assert.equal((await post("/pilot/api/access/email/verify", {
+    email: "other@example.test", token: "123456"
+  })).status(), 200);
+  const response = page.waitForResponse(r => r.url().includes("/api/partidas?") && r.request().method() === "POST");
+  await game.locator("#new-room button").click();
+  assert.equal((await response).status(), 401);
+  await page.getByText(/unavailable for your account/).waitFor();
+  assert.equal(await page.locator("[data-pilot-email]").textContent(), "other@example.test");
+  const games = await page.context().request.get(p.origin + "/pilot/api/partidas");
+  assert.deepEqual(await games.json(), { games: [] });
+});
+
+for (const reason of ["logout", "revocation"]) {
+  test("returning to an open lobby drops the private game list after " + reason, async t => {
+    const { p, page, post } = await startPlaying(t);
+    await frame(page).locator(".new-game-link").click();
+    await frame(page).locator("#my-games-list a").waitFor();
+    if (reason === "logout") {
+      assert.equal((await post("/pilot/api/access/email/logout", {})).status(), 200);
+    } else {
+      p.host.subscriptions[synthetic] = { status: "revoked" };
+      p.saveStore();
+    }
+    await frame(page).locator("body").evaluate(node =>
+      node.ownerDocument.dispatchEvent(new Event("visibilitychange")));
+    if (reason === "logout") await page.locator("[data-play-login]").waitFor({ timeout: 3000 });
+    else await page.getByText(/unavailable for your account/).waitFor({ timeout: 3000 });
+    assert.equal(await page.locator("[data-games-list] a").count(), 0);
+    assert.equal(await page.locator("[data-demo-frame]").getAttribute("src"), null);
+  });
+}
+
+test("a direct room keeps its URL for reauthentication when the session ends", async t => {
+  const { p, page, post, bookmark } = await startPlaying(t);
+  const room = p.origin + decodeURIComponent(bookmark.slice("#play=".length));
+  await page.goto(room);
+  await page.locator("#invite-url").waitFor();
+  assert.equal((await post("/pilot/api/access/email/logout", {})).status(), 200);
+  await page.locator("#account-email").waitFor({ timeout: 3000 });
+  assert.equal(page.url(), room);
+  await page.locator("#account-email").fill("host@example.test");
+  await page.locator("#account-submit").click();
+  await page.locator("#account-code").fill("123456");
+  await page.locator("#account-submit").click();
+  await page.locator("#invite-url").waitFor();
+  assert.equal(page.url(), room);
+});
+
+test("a revoked direct room link returns to a usable lobby", async t => {
+  const { p, page, bookmark } = await startPlaying(t);
+  await page.goto(p.origin + decodeURIComponent(bookmark.slice("#play=".length)));
+  await page.locator("#invite-url").waitFor();
+  p.host.subscriptions[synthetic] = { status: "revoked" };
+  p.saveStore();
+  await page.locator("#new-room").waitFor({ timeout: 3000 });
+  assert.equal(await page.locator("#game-mode").inputValue(), "demo");
+  assert.equal(await page.locator("#my-games-list a").count(), 0);
+});
+
 for (const reason of ["logout", "revocation"]) {
   test("an open Play tab drops its private view on " + reason, async t => {
     const { p, page, post } = await startPlaying(t);
@@ -225,11 +339,21 @@ for (const pilot of [true, false]) {
       });
       assert.equal(pending.status(), 202);
       assert.deepEqual(await pending.json(), { migrated: false });
+      const cookies = await player.cookies();
+      const temporary = cookies.find(item => item.name === "midway_migration");
+      assert.equal(temporary.path, "/pilot/api/partida/" + id + "/migrar");
+      assert.equal(temporary.httpOnly, true);
+      assert.equal(temporary.sameSite, "Strict");
+      assert.ok(temporary.value !== cookies.find(item => item.name === "midway_seat").value,
+        "the temporary cookie must not contain the permanent seat");
       assert.equal((await player.request.get(api + "/estado")).status(), 401);
       const denied = await player.request.post(api + "/migrar", { headers, data: {} });
       assert.equal(denied.status(), 403);
       assert.ok(!(await player.cookies()).some(item => item.name === "midway_migration"));
       assert.equal((await player.request.get(api + "/estado")).status(), 401);
+      // Restoring a saved browser cookie must not restore a consumed handoff.
+      await player.addCookies([temporary]);
+      assert.equal((await player.request.post(api + "/migrar", { headers, data: {} })).status(), 401);
       await player.request.post(p.origin + "/pilot/api/access/email/logout", { headers, data: {} });
     }
     const page = await player.newPage();
