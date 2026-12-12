@@ -8,6 +8,8 @@ const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
+const { loadScenario } = require("../server/scenario-content.cjs");
+const { definitionFor } = require("../server/room-format.cjs");
 
 const library = path.resolve(process.env.LIBRARY_DIR || path.join(__dirname, "../../Library"));
 const midway = "midway-1942";
@@ -43,9 +45,26 @@ function variant(root, tag, version, minutes) {
   return directory;
 }
 
-function catalog(root, current, previousLibraries = []) {
+// M04 only added the chart. Reconstruct e908087 exclusively in a disposable
+// fixture, and only for this exact input/output pair of resolved definitions.
+function legacyLibrary(t) {
+  const hash = dir => definitionFor(loadScenario(dir, midway)).sha256;
+  if (hash(library) !== "b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de") return library;
+  const copy = temporary(t);
+  for (const dir of ["units", "scenarios/" + midway]) {
+    fs.cpSync(path.join(library, dir), path.join(copy, dir), { recursive: true, dereference: true });
+  }
+  const file = path.join(copy, "scenarios", midway, "map.json");
+  const map = JSON.parse(fs.readFileSync(file));
+  delete map.chart;
+  write(file, map);
+  assert.equal(hash(copy), "f803bcc05c2db6a54c3f75b8db08931e40d857d123da1225719dcc59143b43fd");
+  return copy;
+}
+
+function catalog(root, current, previousLibraries = [], legacyRoot = library) {
   const file = path.join(root, "catalog.json");
-  write(file, [{ id: midway, launchBase: "./" },
+  write(file, [{ id: midway, launchBase: "./", previousLibraries: legacyRoot === library ? [] : [legacyRoot] },
     { id: synthetic, launchBase: "test/", libraryDir: current, previousLibraries }]);
   return file;
 }
@@ -74,7 +93,7 @@ async function fixture(t, { website, payments = false, pilot = false, legacy = f
   write(config, { version: 2, environment: "sandbox", merchants: {}, plans: {}, subscriptions: {},
     developers: { [hostId]: "host@example.test" } });
   const original = variant(root, "old", 2, 2);
-  const catalogFile = catalog(root, original);
+  const catalogFile = catalog(root, original, [], legacy ? legacyLibrary(t) : library);
   const auth = http.createServer(async (req, res) => {
     let source = "";
     for await (const chunk of req) source += chunk;
@@ -156,4 +175,4 @@ async function fixture(t, { website, payments = false, pilot = false, legacy = f
     get origin() { return origin; } };
 }
 
-module.exports = { library, midway, synthetic, bases, variant, catalog, temporary, fixture };
+module.exports = { library, legacyLibrary, midway, synthetic, bases, variant, catalog, temporary, fixture };

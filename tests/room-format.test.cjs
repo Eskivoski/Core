@@ -15,9 +15,10 @@ const { createRoomFormat, definitionFor, roomMetadata } = require("../server/roo
 const { loadScenario } = require("../server/scenario-content.cjs");
 const { createSimulation } = require("../server/adapters/midway-1942/simulation.cjs");
 
-const library = process.env.LIBRARY_DIR || path.resolve(__dirname, "../../Library");
+const { library, legacyLibrary } = require("./scenario-fixture.cjs");
+const { createCatalog } = require("../server/scenario-catalog.cjs");
 const scenario = loadScenario(library, "midway-1942");
-const { engine, restore } = createSimulation(scenario);
+const { restore } = createSimulation(scenario);
 const format = createRoomFormat(scenario, restore);
 const hex = size => randomBytes(size).toString("hex");
 
@@ -90,15 +91,16 @@ test("content identity is stable across key ordering and detects unversioned con
   }
 });
 
-function oldRoom() {
+function oldRoom(engine) {
   const { rng, ...state } = engine.create({ human: "us", computerSide: "jp", demo: true });
   return { id: hex(12), hostSide: "us", mode: "demo", seats: { us: {} }, activeAt: Date.now(),
     version: 39, state, history: [] };
 }
 
-test("IC 004 and the previous pilot resume only against the known definition and retain RNG state", () => {
-  const old = oldRoom();
-  const pilot = { ...oldRoom(), scenario: format.metadata.scenario, players: { us: "host" } };
+test("IC 004 and the previous pilot resume only against the known definition and retain RNG state", t => {
+  const { engine, format, scenario } = createCatalog({ library: legacyLibrary(t) }).main.current;
+  const old = oldRoom(engine);
+  const pilot = { ...oldRoom(engine), scenario: format.metadata.scenario, players: { us: "host" } };
   for (const saved of [old, pilot, { ...pilot, ...format.metadata }]) {
     const recovered = format.recover(structuredClone(saved), saved.id);
     assert.deepEqual(roomMetadata(recovered), format.metadata);
@@ -124,7 +126,7 @@ test("IC 004 and the previous pilot resume only against the known definition and
   assert.throws(() => format.recover(old, old.id), /Invalid Midway/);
 });
 
-async function pilot(t) {
+async function pilot(t, root = library) {
   const dir = directory(t);
   const reference = hex(32), other = hex(32);
   const store = path.join(dir, "accounts.json");
@@ -141,7 +143,7 @@ async function pilot(t) {
     await closed;
   }
   t.after(stop);
-  async function start(contentDir = library) {
+  async function start(contentDir = root) {
     errors = "";
     child = spawn(process.execPath, [require.resolve("../server/server.cjs")], {
       env: { HOST: "127.0.0.1", PORT: "0", PREVIOUS_BASE_PATHS: "/old",
@@ -261,7 +263,9 @@ test("incompatible files survive expiry and writes to a neighbouring room withou
 });
 
 test("a pilot history upgrades on write, keeps both assignments and replays identically after restart", async t => {
-  const p = await pilot(t);
+  const root = legacyLibrary(t);
+  const { engine, format } = createCatalog({ library: root }).main.current;
+  const p = await pilot(t, root);
   const state = await (await p.request(p.api + "/estado")).json();
   assert.deepEqual(roomMetadata(state), format.metadata);
   assert.deepEqual(roomMetadata(v8.deserialize(fs.readFileSync(p.file))), format.metadata);

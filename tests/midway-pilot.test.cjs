@@ -16,7 +16,7 @@ const { loadScenario } = require("../server/scenario-content.cjs");
 const { createSimulation } = require("../server/adapters/midway-1942/simulation.cjs");
 const { projectCounters } = require("../server/adapters/midway-1942/counters.cjs");
 
-const library = process.env.LIBRARY_DIR || path.resolve(__dirname, "../../Library");
+const { library, legacyLibrary } = require("./scenario-fixture.cjs");
 const scenarioId = "midway-1942";
 const expiresAt = Date.now() + 3600000;
 const paid = { status: "approved", expiresAt };
@@ -29,7 +29,7 @@ async function start(store, dataDir, base = "", previous = "", serverFile = path
   const child = spawn(process.execPath, [...nodeArgs, serverFile], {
     env: { ...process.env, HOST: "127.0.0.1", PORT: "0", PUBLIC_ORIGIN: "",
       PUBLIC_BASE_PATH: base, PREVIOUS_BASE_PATHS: previous, TRUSTED_PROXY_IP: "",
-      LIBRARY_DIR: library, SCENARIO_ID: scenarioId, MIDWAY_ACCESS_FILE: store,
+      LIBRARY_DIR: library, SCENARIO_ID: scenarioId, SCENARIO_CATALOG_FILE: "", MIDWAY_ACCESS_FILE: store,
       MIDWAY_PILOT_LOGIN: "1", DATA_DIR: dataDir, ...extraEnv },
     stdio: ["ignore", "pipe", "pipe"]
   });
@@ -510,7 +510,21 @@ test("the IC 004 ZIP's actual binary saves resume with their original seat and a
       },
       legacyRooms: Object.fromEntries(cases.map(({ id, players }) => [id, players]))
     }));
-    server = await start(file, dataDir);
+    const compatible = legacyLibrary(t);
+    if (compatible !== library) {
+      const saves = cases.map(({ id }) => path.join(dataDir, id + ".bin"));
+      const bytes = saves.map(save => fs.readFileSync(save));
+      server = await start(file, dataDir);
+      const account = await signIn(server, hostReference);
+      for (const { api, hostSeat } of cases) {
+        const blocked = await request(server, api + "/estado", { cookies: [account, ...hostSeat] });
+        assert.equal(blocked.status, 409);
+        assert.equal((await blocked.json()).error, "incompatible_room");
+      }
+      await server.stop();
+      for (const [i, save] of saves.entries()) assert.deepEqual(fs.readFileSync(save), bytes[i]);
+    }
+    server = await start(file, dataDir, "", "", undefined, { LIBRARY_DIR: compatible });
     const host = await signIn(server, hostReference);
     const guest = await signIn(server, guestReference);
     for (const { api, mode, hostSeat, guestSeat } of cases) {
@@ -640,7 +654,11 @@ test("three modes use isolated access rules, and saved seats survive restart and
   delete legacy.saveVersion;
   delete legacy.historyVersion;
   fs.writeFileSync(legacyFile, v8.serialize(legacy));
-  server = await start(file, dataDir, "/play", "/");
+  const compatible = legacyLibrary(t);
+  const catalog = path.join(dataDir, "catalog.json");
+  fs.writeFileSync(catalog, JSON.stringify([{ id: scenarioId, launchBase: "./",
+    previousLibraries: compatible === library ? [] : [compatible] }]));
+  server = await start(file, dataDir, "/play", "/", undefined, { SCENARIO_CATALOG_FILE: catalog });
   const legacyAccess = await request(server, rooms.demo.api + "/migrar", {
     oldPath: true, data: {}, cookies: rooms.demo.hostSeat
   });
