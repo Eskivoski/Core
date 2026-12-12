@@ -207,7 +207,8 @@ const MidwayChart = (() => {
           if (i === start) path.moveTo(p.x, p.y);
           else path.lineTo(p.x, p.y);
         }
-        lines.push({ axis, minutes, points });
+        const values = points.map(p => axis === "lat" ? p.y : p.x);
+        lines.push({ axis, minutes, points, min: Math.min(...values), max: Math.max(...values) });
       }
     }
     return { lines, path };
@@ -233,31 +234,64 @@ const MidwayChart = (() => {
     return Math.floor(value / 60) + "°" + (remainder ? String(remainder).padStart(2, "0") + "′" : "") + " " + hemisphere;
   }
 
-  function paintCoordinates(ctx, t, lines, bounds, language, canvasHeight) {
+  const margins = [0, 6, 12, 18, 24, 30, 36, 42, 48].flatMap(inset => [{ inset, far: false }, { inset, far: true }]);
+
+  function paintCoordinates(ctx, t, lines, bounds, language, blocked) {
     const { left, right, top, bottom } = bounds;
+    const placed = [];
     ctx.font = "11px Arial";
+    ctx.textBaseline = "alphabetic";
     ctx.fillStyle = "#365666";
     ctx.strokeStyle = ocean;
     ctx.lineWidth = 2.5;
     ctx.lineJoin = "round";
-    for (const { axis, minutes, points } of lines) {
+    for (const { axis, minutes, points, min, max } of lines) {
       const latitude = axis === "lat";
-      const x = latitude ? left + 6 : crossing(t, points, "y", top);
-      const y = latitude ? crossing(t, points, "x", left) - 3 : top + 14;
-      if (!(x >= left + 4 && x <= right - 4 && y >= top + 14 && y <= bottom - 4)) continue;
+      const offset = latitude ? t.y : t.x;
+      if (offset + max * t.scale < (latitude ? top : left) ||
+          offset + min * t.scale > (latitude ? bottom : right)) continue;
       const label = coordinateLabel(axis, minutes, language);
-      const labelWidth = ctx.measureText(label).width;
-      const start = latitude ? x : x - labelWidth / 2;
-      if (start < left + 4 || start + labelWidth > right - 4) continue;
-      // Keep screen-space furniture clear when the chart reaches the viewport edges.
-      if ((start < 50 && y < 54) || (latitude && x < 120 && y > canvasHeight - 38)) continue;
-      ctx.textAlign = latitude ? "left" : "center";
-      ctx.strokeText(label, x, y);
-      ctx.fillText(label, x, y);
+      const halfWidth = latitude ? 0 : ctx.measureText(label).width / 2;
+      // Recompute each crossing on the clipped curve. Opposite endpoints
+      // need not share a screen coordinate, especially after a pan.
+      for (const { inset, far } of margins) {
+        const edgeX = far ? right - inset : left + inset;
+        const edgeY = far ? bottom - inset : top + inset;
+        const x = latitude ? edgeX + (far ? -6 : 6) : crossing(t, points, "y", edgeY);
+        const y = latitude ? crossing(t, points, "x", edgeX) : edgeY;
+        if (!(x > left + halfWidth && x < right - halfWidth && y >= top && y <= bottom)) continue;
+        // A short whole-degree longitude can also sit immediately beside
+        // its meridian. Keep longer minute labels centered on the line.
+        const offsets = latitude ? [[0, -3], [0, 12], [0, 16]] : [[0, far ? -6 : 14]];
+        if (!latitude && minutes % 60 === 0) offsets.push([4, offsets[0][1]], [-4, offsets[0][1]]);
+        const drawn = offsets.some(([dx, dy]) => {
+          ctx.textAlign = latitude ? (far ? "right" : "left") : dx === 0 ? "center" : dx > 0 ? "left" : "right";
+          const box = textBox(ctx, label, x + dx, y + dy);
+          if (box.x < left + 1 || box.y < top + 1 || box.x + box.width > right - 1 ||
+              box.y + box.height > bottom - 1 || blocked(box) ||
+              placed.some(b => box.x < b.x + b.width + 2 && b.x < box.x + box.width + 2 &&
+                box.y < b.y + b.height + 2 && b.y < box.y + box.height + 2)) return false;
+          placed.push(box);
+          ctx.strokeText(label, x + dx, y + dy);
+          ctx.fillText(label, x + dx, y + dy);
+          return true;
+        });
+        if (drawn) break;
+      }
     }
+    return placed;
   }
 
-  function paintName(ctx, bounds, label, x, y, centered) {
+  // TextMetrics accounts for alignment and baseline. Include the round halo.
+  function textBox(ctx, label, x, y) {
+    const m = ctx.measureText(label);
+    const halo = ctx.lineWidth / 2;
+    return { x: x - m.actualBoundingBoxLeft - halo, y: y - m.actualBoundingBoxAscent - halo,
+      width: m.actualBoundingBoxLeft + m.actualBoundingBoxRight + 2 * halo,
+      height: m.actualBoundingBoxAscent + m.actualBoundingBoxDescent + 2 * halo };
+  }
+
+  function nameStyle(ctx, centered) {
     ctx.font = "bold 14px Arial";
     ctx.textAlign = centered ? "center" : "left";
     ctx.textBaseline = "alphabetic";
@@ -265,17 +299,14 @@ const MidwayChart = (() => {
     ctx.lineWidth = 3.5;
     ctx.strokeStyle = ocean;
     ctx.fillStyle = "#634a2e";
-    // TextMetrics already accounts for alignment and baseline. Include the
-    // round halo, then intersect with the same map and canvas clip as paint.
-    const metrics = ctx.measureText(label);
-    const halo = ctx.lineWidth / 2;
-    const left = Math.max(bounds.left, x - metrics.actualBoundingBoxLeft - halo);
-    const right = Math.min(bounds.right, x + metrics.actualBoundingBoxRight + halo);
-    const top = Math.max(bounds.top, y - metrics.actualBoundingBoxAscent - halo);
-    const bottom = Math.min(bounds.bottom, y + metrics.actualBoundingBoxDescent + halo);
+  }
+
+  function clippedBox(bounds, box) {
+    const left = Math.max(bounds.left, box.x);
+    const right = Math.min(bounds.right, box.x + box.width);
+    const top = Math.max(bounds.top, box.y);
+    const bottom = Math.min(bounds.bottom, box.y + box.height);
     if (left >= right || top >= bottom) return null;
-    ctx.strokeText(label, x, y);
-    ctx.fillText(label, x, y);
     return { x: left, y: top, width: right - left, height: bottom - top };
   }
 
@@ -302,18 +333,31 @@ const MidwayChart = (() => {
     const span = illustration ? Math.max(...xs) - Math.min(...xs) : 0;
     const top = Math.min(0, ...points.map(([, y]) => y));
 
-    function paint(ctx, t, language) {
+    function prepare(ctx, t, language) {
       const { width, height } = ctx.canvas;
       const right = t.x + dimensions.width * t.scale;
       const bottom = t.y + dimensions.height * t.scale;
       const bounds = { left: Math.max(0, t.x), right: Math.min(width, right),
         top: Math.max(0, t.y), bottom: Math.min(height, bottom) };
       if (bounds.left >= bounds.right || bounds.top >= bounds.bottom) return null;
-      const grid = gridAt(t.scale);
       const detail = illustration && t.scale * span >= illustration.minWidthPx;
+      const p = t.to(anchor);
+      const compact = !detail && dimensions.width * t.scale < 280 && p.y + 40 <= bounds.bottom;
+      const x = compact ? p.x : p.x + 9;
+      const y = p.y + (compact ? 36 : detail ? top * t.scale - 5 : -7);
+      ctx.save();
+      nameStyle(ctx, compact);
+      const nameBox = clippedBox(bounds, textBox(ctx, label, x, y));
+      ctx.restore();
+      return { nameBox, draw: blocked => draw(ctx, t, language, bounds, detail, { x, y, compact, nameBox }, blocked) };
+    }
+
+    function draw(ctx, t, language, bounds, detail, name, blocked) {
+      const grid = gridAt(t.scale);
+      const w = dimensions.width * t.scale, h = dimensions.height * t.scale;
       ctx.save();
       ctx.beginPath();
-      ctx.rect(t.x, t.y, right - t.x, bottom - t.y);
+      ctx.rect(t.x, t.y, w, h);
       ctx.clip();
       ctx.fillStyle = ocean;
       ctx.fillRect(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top);
@@ -336,23 +380,27 @@ const MidwayChart = (() => {
         }
       }
       ctx.restore();
-      if (grid) paintCoordinates(ctx, t, grid.lines, bounds, language, height);
-      const p = t.to(anchor);
-      // On a narrow overview keep the name below the marker, out of the
-      // lateral space used by counters. This layer never reads unit positions.
-      const compact = !detail && dimensions.width * t.scale < 280 && p.y + 40 <= bounds.bottom;
-      const x = compact ? p.x : p.x + 9;
-      const y = p.y + (compact ? 36 : detail ? top * t.scale - 5 : -7);
-      const nameBox = paintName(ctx, bounds, label, x, y, compact);
+      const coordinates = grid ? paintCoordinates(ctx, t, grid.lines, bounds, language, blocked) : [];
+      if (name.nameBox) {
+        nameStyle(ctx, name.compact);
+        ctx.strokeText(label, name.x, name.y);
+        ctx.fillText(label, name.x, name.y);
+      }
       ctx.restore();
       ctx.save();
       ctx.strokeStyle = "#8eaab7";
-      ctx.strokeRect(t.x, t.y, right - t.x, bottom - t.y);
+      ctx.strokeRect(t.x, t.y, w, h);
       ctx.restore();
-      return nameBox;
+      return coordinates;
     }
 
-    return { paint };
+    function paint(ctx, t, language) {
+      const layer = prepare(ctx, t, language);
+      layer?.draw(() => false);
+      return layer?.nameBox ?? null;
+    }
+
+    return { paint, prepare };
   }
 
   return { create };

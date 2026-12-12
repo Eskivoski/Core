@@ -183,6 +183,10 @@
     return .86;
   }
 
+  function scoutOffset(scale) {
+    return Math.max(reconMark.x * scale, (17 * scale + reconMark.radius + 2) / Math.SQRT2);
+  }
+
   function paintIcon(type, p, heading, color, scale = 1, outline = oceanColor) {
     const shape = profileFor(type);
     const path = paths[shape];
@@ -206,7 +210,7 @@
       ctx.save();
       ctx.beginPath();
       // Keep the marker clear of the largest rotated silhouette and its outline.
-      const offset = Math.max(reconMark.x * scale, (17 * scale + reconMark.radius + 2) / Math.SQRT2);
+      const offset = scoutOffset(scale);
       ctx.arc(p.x + offset, p.y - offset, reconMark.radius, 0, Math.PI * 2);
       ctx.fillStyle = oceanColor;
       ctx.fill();
@@ -840,6 +844,12 @@
       a.y < b.y + b.height + 2 && b.y < a.y + a.height + 2;
   }
 
+  function nearestDistance(box, p) {
+    const dx = Math.max(box.x - p.x, p.x - box.x - box.width, 0);
+    const dy = Math.max(box.y - p.y, p.y - box.y - box.height, 0);
+    return Math.hypot(dx, dy);
+  }
+
   function crosses(box, from, to) {
     let enter = 0, exit = 1;
     for (const [axis, size] of [["x", "width"], ["y", "height"]]) {
@@ -980,21 +990,21 @@
       } });
   }
 
-  function paintSearchPattern(t, pattern, color) {
+  function paintSearchPattern(route, pattern, color) {
     if (!pattern) return;
-    line(pattern.center, t, color);
-    line(pattern.left, t, "rgba(55,82,92,.66)", true);
-    line(pattern.right, t, "rgba(55,82,92,.66)", true);
+    route(pattern.center, color);
+    route(pattern.left, "rgba(55,82,92,.66)", true);
+    route(pattern.right, "rgba(55,82,92,.66)", true);
   }
 
-  function paintSearchPreview(t) {
+  function paintSearchPreview(route) {
     if (!searchMode()) return;
     const points = M.inMap(searchAim) && (!draft.length || M.distance(draft.at(-1), searchAim) > .1) ?
       [...draft, searchAim] : draft;
     if (!points.length) return;
     for (const g of selectedGroups().filter(g => M.TYPES[g.type].scout)) {
       const plan = M.searchPreview(game, g, { kind: "search", route: points });
-      paintSearchPattern(t, plan, factionColor[g.side]);
+      paintSearchPattern(route, plan, factionColor[g.side]);
     }
   }
 
@@ -1003,7 +1013,7 @@
     const color = factionColor[g.side];
     const scale = airIconScale(g.type) * marker;
     const radius = Math.max(13, 18 * scale + (M.TYPES[g.type].scout ? 4 : 0), (engaged ? 19 : selected ? 16 : 0) * marker + 2);
-    sprites.push({ p, radius: Math.ceil(radius), kind: "own", id: g.id, type: g.type, color, selected, engaged,
+    sprites.push({ p, radius: Math.ceil(radius), iconScale: scale, kind: "own", id: g.id, type: g.type, color, selected, engaged,
       unit: g, heading, label: label ? unitName(M.TYPES[g.type].label) : "", fontSize: 12,
       paint: at => {
         if (selected) ring(at, screen, 16 * marker, selectionColor);
@@ -1129,6 +1139,7 @@
       if (sprite.fixedLabel) furniture.push(sprite.fixedLabel);
     }
     const placed = [];
+    const symbols = new Map();
     const guides = [];
     const counters = new Set();
     const priority = sprite => 8 * Number(Boolean(sprite.selected)) + 4 * Number(Boolean(sprite.engaged)) +
@@ -1183,6 +1194,9 @@
         if (left) box.x -= width;
         box.width += width;
         if (!free(box, at, onAnchor, clearGuide)) return false;
+        const captionBox = width && centeredBox({ x: left ? box.x + width / 2 : at.x + radius + width / 2,
+          y: at.y }, width, fontSize + 8);
+        symbols.set(box, { at, sprite, captionBox });
         mark(box, at, () => {
           sprite.paint(at);
           if (width) caption(label, { x: left ? box.x + 2 : at.x + radius + 2, y: at.y + 4 }, sprite.color, fontSize);
@@ -1202,6 +1216,28 @@
       }
     }
 
+    const occupied = [...furniture, ...placed];
+    function blocked(box) {
+      return occupied.some(other => {
+        if (!overlaps(box, other)) return false;
+        // The hit target includes empty space above and below the caption
+        // and in the corners around a rotated aircraft.
+        const symbol = symbols.get(other);
+        if (!symbol) return true;
+        const { at, sprite, captionBox } = symbol;
+        if (captionBox && overlaps(box, captionBox)) return true;
+        const scale = sprite.iconScale;
+        if (!scale || sprite.selected || sprite.engaged) return overlaps(box, centeredBox(at, sprite.radius * 2));
+        if (nearestDistance(box, at) < 17 * scale + 2) return true;
+        const offset = scoutOffset(scale);
+        return M.TYPES[sprite.type].scout && overlaps(box, centeredBox({ x: at.x + offset, y: at.y - offset }, 7));
+      }) || anchors.some(anchor => overlaps(box, anchor.box)) || guides.some(guide => crosses(box, guide.p, guide.at));
+    }
+    return { occupied, blocked,
+      draw: () => drawMarkers(furniture, placed, ordered, guides, visible) };
+  }
+
+  function drawMarkers(furniture, placed, ordered, guides, visible) {
     // Guides are drawn below the symbols and end at their actual chart positions.
     ctx.save();
     for (const box of furniture) {
@@ -1228,7 +1264,6 @@
     }
     ctx.restore();
     for (const sprite of visible) sprite.draw?.();
-    return [...furniture, ...placed];
   }
 
   function spritesAt(point) {
@@ -1250,12 +1285,13 @@
     return contacts.values();
   }
 
-  function paintMeasure(t, furniture) {
+  function paintMeasure(t, furniture, overlays, route) {
     EskivoskiInterface.paintMeasure(measure, t, {
-      line, language: getLanguage(), label: amount => tr("mapScale", amount),
+      line: (points, _, color, dashed) => route(points, color, dashed),
+      language: getLanguage(), label: amount => tr("mapScale", amount),
       caption(text, p, color, size) {
         furniture.push({ x: p.x - 2, y: p.y - size - 2, width: captionWidth(text, size), height: size + 8 });
-        caption(text, p, color, size);
+        overlays.push(() => caption(text, p, color, size));
       }
     });
   }
@@ -1266,7 +1302,7 @@
     return tr(contactKind === "naval" ? "unknownNaval" : "unknownAircraft");
   }
 
-  function paintHoverLabel(occupied) {
+  function hoverLabel(occupied) {
     if (!hoverPoint || measurePointer !== null || (pan && dragged) || deploymentDrag?.moved) return;
     const [nearest] = spritesAt(hoverPoint);
     if (!nearest) return;
@@ -1279,14 +1315,19 @@
     const x = Math.max(4, Math.min(target.x, canvas.width - width - 4));
     const box = [target.y - height - 5, target.y + target.height + 5].map(y => ({ x, y, width, height }))
       .find(box => withinMap(box) && !occupied.some(other => overlaps(box, other)));
-    if (box) {
+    ctx.restore();
+    if (!box) return;
+    occupied.push(box);
+    return () => {
+      ctx.save();
+      ctx.font = "600 12px system-ui";
       ctx.fillStyle = "#162329";
       ctx.fillRect(box.x, box.y, width, height);
       ctx.fillStyle = "#ecf2ed";
       ctx.textBaseline = "middle";
       ctx.fillText(label, box.x + 6, box.y + height / 2, width - 12);
-    }
-    ctx.restore();
+      ctx.restore();
+    };
   }
 
   function paintContacts(t, marker, viewer, contacts, scouts = []) {
@@ -1351,12 +1392,46 @@
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     sprites = [];
     const furniture = [{ x: 9, y: 7, width: 30, height: 45 }];
+    const layer = chart?.prepare?.(ctx, t, getLanguage());
     if (chart) {
-      const label = paintChart(t);
+      const label = layer ? layer.nameBox : paintChart(t);
       if (label) furniture.push(label);
     } else paintChartFrame(t);
+    // Keep the existing paint order, but let operational layout finish
+    // before the chart chooses any marginal labels.
+    const overlays = [];
+    const traces = [];
+    function route(points, color, dashed) {
+      if (points.length < 2) return;
+      const path = points.map(t.to);
+      traces.push(box => path.some((p, i) => i && crosses(box, path[i - 1], p)));
+      overlays.push(() => line(points, t, color, dashed));
+    }
+
+    function range(pos, radius, color, dash) {
+      overlays.push(coordinates => {
+        // Break dashed range arcs under the coordinate halos only.
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, width, height);
+        for (const box of coordinates) ctx.rect(box.x - 1, box.y - 1, box.width + 2, box.height + 2);
+        ctx.clip("evenodd");
+        ring(pos, t, radius, color, dash);
+        ctx.restore();
+      });
+    }
+
+    function paintLayers() {
+      const markers = paintOperationalMarkers(furniture);
+      const hover = hoverLabel(markers.occupied);
+      const coordinates = layer?.draw(box => markers.blocked(box) || traces.some(crossesLabel => crossesLabel(box))) ?? [];
+      for (const draw of overlays) draw(coordinates);
+      markers.draw();
+      hover?.();
+    }
+
     const island = game.bases.midway;
-    if (game.phase === "setup") {
+    if (game.phase === "setup") overlays.push(() => {
       const zone = M.ZONES[game.human];
       const center = t.to(island.pos);
       const start = zone.axis - zone.half, end = zone.axis + zone.half;
@@ -1374,22 +1449,24 @@
       ctx.stroke();
       ctx.restore();
       if (game.human === "us") ring(island.pos, t, M.PATROL_RADIUS, "#6287a7", [3, 4]);
-    }
-    paintSearchPreview(t);
-    paintCompass();
+    });
+    paintSearchPreview(route);
+    overlays.push(paintCompass);
     const scaleY = height - 24;
     const scaleMiles = t.scale > 8 ? 5 : t.scale > 4 ? 10 : 20;
     const endX = 18 + scaleMiles * t.scale;
     const scaleLabel = tr("mapScale", scaleMiles);
     furniture.push({ x: 16, y: scaleY - 5, width: Math.max(endX - 14, captionWidth(scaleLabel, 11)), height: 24 });
-    line([{ x: 18, y: scaleY }, { x: endX, y: scaleY }], screen, mapInk);
-    for (const x of [18, endX]) line([{ x, y: scaleY - 3 }, { x, y: scaleY + 3 }], screen, mapInk);
-    caption(scaleLabel, { x: 18, y: scaleY + 15 }, mapInk, 11);
+    overlays.push(() => {
+      line([{ x: 18, y: scaleY }, { x: endX, y: scaleY }], screen, mapInk);
+      for (const x of [18, endX]) line([{ x, y: scaleY - 3 }, { x, y: scaleY + 3 }], screen, mapInk);
+      caption(scaleLabel, { x: 18, y: scaleY + 15 }, mapInk, 11);
+    });
     const replay = replayFrame();
     if (replay) {
       for (const b of replay.ships) {
         if (replayView !== "all" && b.side !== replayView && !b.island) continue;
-        if (b.hp > 0 && b.route.length) line([b.pos, ...b.route], t, factionColor[b.side], !selection.has(b.id));
+        if (b.hp > 0 && b.route.length) route([b.pos, ...b.route], factionColor[b.side], !selection.has(b.id));
         if (b.hp > 0 || b.island) paintBase(b.island && replayView === "jp" ? { ...b, hp: replay.midwayIntel.destroyed ? 0 : 100 } : b,
           t, selection.has(b.id) || marked === b.id, marker);
         else if (selection.has(b.id)) paintLoss(t, b.pos, b.lostAt, unitName(b.name), true);
@@ -1407,15 +1484,15 @@
         paintContacts(t, marker, replayView, viewContacts);
         paintContactLoss(t, viewContacts.find(c => c.id === marked));
       }
-      paintMeasure(t, furniture);
-      paintHoverLabel(paintOperationalMarkers(furniture));
+      paintMeasure(t, furniture, overlays, route);
+      paintLayers();
       return;
     }
     for (const b of bases()) {
       if (b.island || b.hp <= 0) continue;
-      line([b.pos, ...b.route], t, factionColor[b.side], !selection.has(b.id));
+      route([b.pos, ...b.route], factionColor[b.side], !selection.has(b.id));
       if (selection.has(b.id) && b.hp > 0 && b.kind === "cruiser" && b.side === "jp") {
-        ring(b.pos, t, M.shipVisualRange(b), factionColor[b.side], [4, 6]);
+        range(b.pos, M.shipVisualRange(b), factionColor[b.side], [4, 6]);
       }
       const preview = deploymentDrag?.unit.id === b.id && deploymentDrag.moved && deploymentDrag.valid;
       paintBase(preview ? { ...b, pos: deploymentDrag.pos } : b, t, selection.has(b.id), marker);
@@ -1427,18 +1504,18 @@
         const { pos, aim, heading } = M.patrolStart(preview ? deploymentDrag.preview : g);
         const color = factionColor[g.side];
         if (selection.has(g.id)) {
-          line([pos, aim], t, color, true);
+          route([pos, aim], color, true);
         }
         paintFlight(g, pos, heading, t, marker, selection.has(g.id), false, false);
       }
       const scout = game.flights[first()];
       if (scout?.firstLaunchAt && scout.order?.kind === "search" && !searchMode()) {
-        paintSearchPattern(t, M.searchPreview(game, scout, scout.order), factionColor[scout.side]);
+        paintSearchPattern(route, M.searchPreview(game, scout, scout.order), factionColor[scout.side]);
       }
     }
     if (game.phase !== "setup" && game.human === "us") {
       for (const id of selection) {
-        if (game.bases[id]?.hp > 0) ring(game.bases[id].pos, t, M.RADAR, "#41668a", [4, 6]);
+        if (game.bases[id]?.hp > 0) range(game.bases[id].pos, M.RADAR, "#41668a", [4, 6]);
       }
     }
     const scouts = followScouts();
@@ -1449,7 +1526,7 @@
         const active = airborne.some(e => e.kind === "search" && !e.returning && e.orbitSince == null);
         const pattern = active ? g.searchPattern :
           g.state !== "air" ? M.searchPreview(game, g, g.order) : null;
-        paintSearchPattern(t, pattern, factionColor[g.side]);
+        paintSearchPattern(route, pattern, factionColor[g.side]);
       }
       if (g.state !== "air" || !airborne.length) continue;
       if (M.TYPES[g.type].scout) {
@@ -1460,16 +1537,16 @@
           const pairScale = airborne.length > 1 ? marker * .82 : marker;
           for (const e of airborne) {
             const searching = e.kind === "search" && !e.returning && e.orbitSince == null;
-            ring(e.pos, t, (searching ? g.searchPattern?.radius : null) ?? M.TYPES[g.type].sea, "#496982", [4, 4]);
+            range(e.pos, (searching ? g.searchPattern?.radius : null) ?? M.TYPES[g.type].sea, "#496982", [4, 4]);
             if (e.returning && e.landing) {
-              line([e.pos, game.bases[e.landing].pos], t, "#496982", true);
+              route([e.pos, game.bases[e.landing].pos], "#496982", true);
             } else if (e.kind === "follow" && !e.returning) {
-              ring(e.pos, t, 20 * pairScale / t.scale, followColor, [3, 3]);
+              range(e.pos, 20 * pairScale / t.scale, followColor, [3, 3]);
               const c = game.intel[g.side][e.target];
-              if (c?.live && M.scoutSeesContact(g, e, c)) line([e.pos, c.pos], t, followColor);
-              else if (e.last) line([e.pos, e.last], t, followColor, true);
+              if (c?.live && M.scoutSeesContact(g, e, c)) route([e.pos, c.pos], followColor);
+              else if (e.last) route([e.pos, e.last], followColor, true);
             } else if (e.kind !== "search" && !searchMode() && e.route.length) {
-              line([e.pos, ...e.route], t, color);
+              route([e.pos, ...e.route], color);
             }
             paintFlight(g, e.pos, e.heading, t, pairScale, true, Boolean(e.engagement), airborne.length === 1);
           }
@@ -1482,11 +1559,11 @@
         const color = factionColor[g.side];
         if (selected) {
           if (e.returning && e.landing) {
-            line([e.pos, game.bases[e.landing].pos], t, "#496982", true);
+            route([e.pos, game.bases[e.landing].pos], "#496982", true);
           } else if (e.kind !== "search" && e.route.length) {
-            line([e.pos, ...e.route], t, color);
+            route([e.pos, ...e.route], color);
           } else if (e.kind !== "search" && e.last) {
-            line([e.pos, e.last], t, "#765436", true);
+            route([e.pos, e.last], "#765436", true);
           }
         }
         paintFlight(g, e.pos, e.heading, t, marker, selected, Boolean(e.engagement), selected && airborne.length === 1);
@@ -1504,29 +1581,31 @@
       if (b && !searchMode()) {
         const plans = M.coursePlan(game, game.human, [...selection], draft);
         for (const plan of plans ?? []) {
-          line([plan.pos, ...plan.route], t, M.validCourses(plans) ? selectionColor : "#a13d2f", true);
+          route([plan.pos, ...plan.route], M.validCourses(plans) ? selectionColor : "#a13d2f", true);
         }
-      } else if (origin && !searchMode()) line([origin, ...draft], t, selectionColor, true);
+      } else if (origin && !searchMode()) route([origin, ...draft], selectionColor, true);
       draft.forEach((p, index) => {
         const v = t.to(p);
         furniture.push(centeredBox(v, Math.max(16, 3.8 * t.scale + 3)));
-        ring(p, t, 1.9, selectionColor);
-        caption(String(index + 1), { x: v.x - 3, y: v.y + 4 }, selectionColor, 11);
+        range(p, 1.9, selectionColor);
+        overlays.push(() => caption(String(index + 1), { x: v.x - 3, y: v.y + 4 }, selectionColor, 11));
       });
     }
-    paintMeasure(t, furniture);
+    paintMeasure(t, furniture, overlays, route);
     if (game.phase === "setup" && deploymentDrag?.moved && !deploymentDrag.valid) {
       const { unit, pos } = deploymentDrag;
       const scale = unit.opening ? airIconScale(unit.type) * marker : marker;
-      ctx.save();
-      ctx.globalAlpha = .75;
       const p = t.to(pos);
       furniture.push(centeredBox(p, 40 * scale + 4));
-      paintIcon(unit.type ?? shipIcon(unit.kind, unit.id), p, unit.opening?.heading ?? unit.heading ?? 0, "#a13d2f", scale);
-      ctx.restore();
+      overlays.push(() => {
+        ctx.save();
+        ctx.globalAlpha = .75;
+        paintIcon(unit.type ?? shipIcon(unit.kind, unit.id), p, unit.opening?.heading ?? unit.heading ?? 0, "#a13d2f", scale);
+        ctx.restore();
+      });
     }
-    furniture.push(...mapNotes.paint(t));
-    paintHoverLabel(paintOperationalMarkers(furniture));
+    furniture.push(...mapNotes.paint(t, overlays));
+    paintLayers();
   }
 
   function select(id, multi, fromMap = false) {
@@ -2367,18 +2446,21 @@
         if (index >= 0) renderMap();
         return index >= 0;
       },
-      paint(t) {
+      paint(t, overlays) {
         const bounds = [];
         if (panel.hidden) return bounds;
         const notes = ownNotes();
         if (!notes.length && !position) return bounds;
-        ctx.save();
-        ctx.font = "bold 10px system-ui";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
         function marker(point, label, active) {
           const p = t.to(point);
           bounds.push(centeredBox(p, 2 * markerRadius + 2));
+          overlays.push(() => drawMarker(p, label, active));
+        }
+        function drawMarker(p, label, active) {
+          ctx.save();
+          ctx.font = "bold 10px system-ui";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
           ctx.beginPath();
           ctx.arc(p.x, p.y, active ? markerRadius : markerRadius - 2, 0, Math.PI * 2);
           ctx.fillStyle = active ? "#8edfc8" : "#f3c381";
@@ -2388,6 +2470,7 @@
           ctx.stroke();
           ctx.fillStyle = "#162329";
           ctx.fillText(label, p.x, p.y, 15);
+          ctx.restore();
         }
         notes.forEach((note, index) => {
           if (index !== selected) marker(note.point, String(note.number), false);
@@ -2397,7 +2480,6 @@
           marker(note.point, String(note.number), true);
         }
         if (position) marker(position, "+", true);
-        ctx.restore();
 
         if (selected >= 0) placeCard(t.to(notes[selected].point), usableWidth());
         if (position) {
