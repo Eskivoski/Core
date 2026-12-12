@@ -135,6 +135,8 @@ const MidwayText = (() => {
     "mapInitial": ["Selecciona tu posición de partida", "Choose your starting position", "Wähle deine Ausgangsposition", "选择起始位置", "Escolha sua posição inicial"],
     "distanceUnits": ["Distancias en millas náuticas", "Distances in nautical miles", "Entfernungen in Seemeilen", "距离单位：海里", "Distâncias em milhas náuticas"],
     "mapTools": ["Herramientas del mapa", "Map tools", "Kartenwerkzeuge", "地图工具", "Ferramentas do mapa"],
+    "contrast": ["Contraste", "Contrast", "Kontrast", "对比度", "Contraste"],
+    "highChartContrast": ["Contraste alto de la carta", "High chart contrast", "Hoher Kontrast der Karte", "海图高对比度", "Contraste alto da carta"],
     "mapNotes": ["Notas", "Notes", "Notizen", "笔记", "Notas"],
     "mapNotePlace": ["Marcar nota", "Mark note", "Notiz setzen", "标记笔记", "Marcar nota"],
     "mapNoteChoosePoint": ["Pulsa un punto del mapa", "Click a point on the map", "Punkt auf der Karte anklicken", "点击地图上的一点", "Clique num ponto do mapa"],
