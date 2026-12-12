@@ -196,6 +196,8 @@ canvas.placing-note{cursor:crosshair}
 #replay-position{flex:1;min-width:0;accent-color:var(--teal)}
 #replay-time{font-variant-numeric:tabular-nums;min-width:3.1rem;text-align:right}
 @media(max-width:600px){
+  .chart-body{grid-template-columns:minmax(0,1fr);grid-template-rows:clamp(16rem,72vw,21rem) auto;aspect-ratio:auto}
+  .aircraft-guide{position:relative;max-height:16rem;border-left:0;border-top:1px solid var(--border)}
   #replay-controls{flex-wrap:wrap}
   #replay-position{flex-basis:7rem}
 }
@@ -317,7 +319,7 @@ canvas.placing-note{cursor:crosshair}
   <div class="map-shell">
     <div class="map-head"><span id="map-mode" data-text="mapInitial">Choose your starting position</span><span class="small" data-text="distanceUnits">Distances in nautical miles</span><button id="zoom-out" type="button" aria-label="Zoom out" data-i18n-label="zoomOut">−</button><button id="zoom-in" type="button" aria-label="Zoom in" data-i18n-label="zoomIn">+</button><button id="zoom-reset" type="button" data-text="resetZoom">Reset zoom</button></div>
     <div class="chart-body">
-      <div class="map-viewport"><canvas id="map" width="900" height="497" role="img" aria-label="Operations map. Select units in the Units panel. Sightings appear in the Contacts panel." data-i18n-label="mapAria"></canvas>
+      <div class="map-viewport"><canvas id="map" width="900" height="497" role="img" tabindex="-1" aria-label="Operations map. Select units in the Units panel. Sightings appear in the Contacts panel." data-i18n-label="mapAria"></canvas>
         <form id="note-editor" class="note-editor" hidden>
           <label for="note-input" data-text="mapNoteText">Note text</label>
           <textarea id="note-input" rows="3" required></textarea>
