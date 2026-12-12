@@ -75,14 +75,18 @@ const EskivoskiInterface = (() => {
       zoomAt(factor, { x: canvas.width / 2, y: canvas.height / 2 }, resetZoom, renderMap);
     }
 
+    function moveCamera(x, y) {
+      const bounds = cameraBounds(projection().scale);
+      // Allow an existing margin to shrink smoothly after a cursor-anchored zoom.
+      camera.x = Math.max(Math.min(-bounds.x, camera.x), Math.min(Math.max(bounds.x, camera.x), x));
+      camera.y = Math.max(Math.min(-bounds.y, camera.y), Math.min(Math.max(bounds.y, camera.y), y));
+    }
+
     function panTo(pan, cursor) {
       const scale = projection().scale;
       const x = pan.x + (cursor.x - pan.start.x) / scale;
       const y = pan.y + (cursor.y - pan.start.y) / scale;
-      const bounds = cameraBounds(scale);
-      // Allow an existing margin to shrink smoothly after a cursor-anchored zoom.
-      camera.x = Math.max(Math.min(-bounds.x, camera.x), Math.min(Math.max(bounds.x, camera.x), x));
-      camera.y = Math.max(Math.min(-bounds.y, camera.y), Math.min(Math.max(bounds.y, camera.y), y));
+      moveCamera(x, y);
       // Re-anchor on the edge so reversing the drag moves the map immediately.
       if (camera.x !== x || camera.y !== y) {
         pan.start = cursor;
@@ -95,7 +99,7 @@ const EskivoskiInterface = (() => {
       Object.assign(camera, { zoom: 1, x: 0, y: 0 });
     }
 
-    return { camera, reset, cameraBounds, projection, syncCanvasSize, cursorPosition, mapPosition, zoomWithWheel, zoomWithButton, panTo };
+    return { camera, reset, cameraBounds, projection, syncCanvasSize, cursorPosition, mapPosition, zoomWithWheel, zoomWithButton, panTo, moveCamera };
   }
 
   function paintMeasure(measure, t, { line, caption, label, language }) {

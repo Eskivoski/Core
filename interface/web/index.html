@@ -52,7 +52,22 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 .side{order:4}
 .map-shell{display:flex;flex-direction:column;min-height:0}
 .map-head,.legend{flex:none;background:var(--panel);padding:.35rem .6rem}
-.map-head{flex-wrap:nowrap}
+/* Match the zoom row's original line box on desktop. Extend the touch
+   targets into the header padding without taking space from the chart. */
+.map-head{gap:.35rem}
+.map-navigation button{min-width:44px;min-height:44px;padding:calc(.48rem + 5px) .45rem}
+.map-navigation button[aria-disabled=true]{color:var(--muted);background:var(--panel);cursor:default}
+.map-navigation button:focus-visible,.fleet .map-return:focus-visible{outline-offset:-3px}
+.map-directions,.map-zoom{display:flex;gap:3px}
+.map-directions button{display:grid;place-items:center;min-height:44px;padding:0;font:1.35rem Arial}
+.map-navigation svg{display:block;width:18px;height:18px;margin:auto;fill:none;stroke:currentColor;stroke-width:2}
+@media(min-width:1250px){
+  .map-navigation button{margin-block:-5px}
+  .map-navigation{row-gap:12px}
+}
+#map:focus-visible{outline:3px solid var(--map-ink);outline-offset:-3px}
+.fleet .map-return{min-height:44px;justify-content:center;color:var(--teal);grid-column:1/-1}
+.base-row .map-return + .base-toggle{grid-area:1/2}
 .urgent-report{display:flex;align-items:flex-start;gap:.45rem;margin:0 0 .45rem;padding:.42rem .5rem;border:1px solid #ad7342;border-left:3px solid #ffb966;border-radius:4px;background:#382719;color:#ffd9a6;font-size:.79rem;line-height:1.35}
 .urgent-report p{flex:1;min-width:0;overflow-wrap:anywhere}.urgent-report button{padding:0 .25rem;line-height:1.1;color:inherit;background:transparent;border-color:transparent}
 .search-coverage{padding:.3rem .6rem;background:#e2edee;color:#294956;font-size:.75rem;border-top:1px solid #aabfc3}
@@ -186,8 +201,12 @@ canvas.placing-note{cursor:crosshair}
   .side-pane{max-height:48vh}
   .toolbar{gap:.35rem}
 }
-@media(max-width:430px){
-  .map-head{flex-wrap:wrap;gap:.15rem}
+@media(max-width:849px){
+  .map-head{padding-inline:.25rem;gap:.15rem}
+  .map-zoom{flex:auto;flex-wrap:wrap}
+  .map-zoom button{flex:auto}
+  .map-directions{flex:1 0 100%;margin-top:-.15rem;padding-top:4px;flex-wrap:wrap}
+  .map-directions button{flex:1}
 }
 #replay-controls{display:flex;align-items:center;gap:.6rem;padding:.5rem .7rem;background:var(--panel)}
 #map.panning{cursor:grabbing}
@@ -317,9 +336,27 @@ canvas.placing-note{cursor:crosshair}
 </aside>
 <section class="map-area" aria-label="Operations map" data-i18n-label="operationsMap">
   <div class="map-shell">
-    <div class="map-head"><span id="map-mode" data-text="mapInitial">Choose your starting position</span><span class="small" data-text="distanceUnits">Distances in nautical miles</span><button id="zoom-out" type="button" aria-label="Zoom out" data-i18n-label="zoomOut">−</button><button id="zoom-in" type="button" aria-label="Zoom in" data-i18n-label="zoomIn">+</button><button id="zoom-reset" type="button" data-text="resetZoom">Reset zoom</button></div>
+    <div class="map-head map-navigation" role="group" aria-label="Map navigation" data-i18n-label="mapNavigation">
+      <span id="map-mode" data-text="mapInitial">Choose your starting position</span>
+      <span class="small" data-text="distanceUnits">Distances in nautical miles</span>
+      <button id="map-center" type="button" aria-label="Center selected unit" data-i18n-label="centerUnit" data-i18n-title="centerUnit">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg>
+      </button>
+      <div class="map-zoom">
+        <button id="zoom-out" type="button" aria-label="Zoom out" data-i18n-label="zoomOut" data-i18n-title="zoomOut">−</button>
+        <button id="zoom-in" type="button" aria-label="Zoom in" data-i18n-label="zoomIn" data-i18n-title="zoomIn">+</button>
+        <button id="zoom-reset" type="button" data-text="resetZoom" data-i18n-title="resetZoom">Reset zoom</button>
+      </div>
+      <div class="map-directions">
+        <button type="button" data-pan="ArrowLeft" aria-label="Pan left" data-i18n-label="panLeft" data-i18n-title="panLeft">←</button>
+        <button type="button" data-pan="ArrowUp" aria-label="Pan up" data-i18n-label="panUp" data-i18n-title="panUp">↑</button>
+        <button type="button" data-pan="ArrowDown" aria-label="Pan down" data-i18n-label="panDown" data-i18n-title="panDown">↓</button>
+        <button type="button" data-pan="ArrowRight" aria-label="Pan right" data-i18n-label="panRight" data-i18n-title="panRight">→</button>
+      </div>
+    </div>
     <div class="chart-body">
-      <div class="map-viewport"><canvas id="map" width="900" height="497" role="img" tabindex="-1" aria-label="Operations map. Select units in the Units panel. Sightings appear in the Contacts panel." data-i18n-label="mapAria"></canvas>
+      <div class="map-viewport"><canvas id="map" width="900" height="497" role="img" tabindex="0" aria-describedby="map-keys" aria-label="Operations map. Select units in the Units panel. Sightings appear in the Contacts panel." data-i18n-label="mapAria"></canvas>
+        <span id="map-keys" hidden data-text="mapKeys">When zoomed in, use the arrow keys to pan. Home restores the full map.</span>
         <form id="note-editor" class="note-editor" hidden>
           <label for="note-input" data-text="mapNoteText">Note text</label>
           <textarea id="note-input" rows="3" required></textarea>
@@ -412,7 +449,9 @@ canvas.placing-note{cursor:crosshair}
   <p><strong><span data-text="deployment">Deployment</span>
     </strong><br><span data-text="controlsSetup">Choose a side and drag units directly on the map. Place ships in the shaded sector and Catalinas on the patrol circle. Click Start game when ready.</span></p>
   <p><strong><span data-text="resetZoom">Reset zoom</span>
-    </strong><br><span data-text="controlsMap">Click to select. Scroll to zoom around the pointer and drag the zoomed map. Reset zoom restores the full view.</span></p>
+    </strong><br><span data-text="controlsMap">Click to select. Scroll to zoom around the pointer and drag the zoomed map. Reset zoom restores the full view.</span>
+    <span data-text="mapKeys">When zoomed in, use the arrow keys to pan. Home restores the full map.</span>
+    <span data-text="mapReturnHelp">Use Back to map below a selected unit to focus the map and center its marker where possible.</span></p>
   <p><strong><span data-text="multiSelect">Multi-select</span>
     </strong><br><span data-text="controlsSelect">Use the checkbox or Shift-click to select several units. In Units, the number expands or collapses a base roster. Contacts shows enemy reports. Close the unit card with × or click an urgent report to locate its unit.</span> <span data-text="controlsReorderBases">In Units, drag a base row above or below another to reorder the list.</span></p>
   <p><strong><span data-text="route">Plot route</span> · <span data-text="stop">Stop ship</span> · <span data-text="confirm">Confirm route</span> · <span data-text="undo">Remove last waypoint</span> · <span data-text="back">Close order</span>

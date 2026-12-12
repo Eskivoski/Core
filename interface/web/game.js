@@ -413,6 +413,8 @@
       ? fleetOrder.map(id => finalFrame.ships.find(b => b.id === id))
       : replay ? replay.ships.filter(visibleSide) : fleetOrder.map(id => game.bases[id]);
     let fleetMarkup = "";
+    const mapReturn = id => selection.size === 1 && selection.has(id)
+      ? '<button type="button" class="map-return" data-key="return-map" aria-controls="map">' + esc(tr("backToMap")) + '</button>' : "";
     for (const b of ships) {
       const list = active.filter(g => g.base === b.id);
       const stateTime = replay?.time ?? game.time;
@@ -424,6 +426,7 @@
       fleetMarkup += '<div class="base-row"' + (replay ? "" : ' draggable="true" data-base="' + esc(b.id) + '"') + '><button type="button" class="base-button' + (b.island ? " land-marker" : "") + '" data-faction="' + b.side + '" data-key="' + esc(b.id) + '" aria-pressed="' + selection.has(b.id) +
         '"><span class="unit-label">' + counterMarkup(b, shipIcon(b.kind, b.id)) + '<span class="base-name">' +
         esc(unitName(b.name)) + '</span></span><span class="state' + (b.hp <= 0 ? ' danger' : '') + '">' + desc + '</span></button>';
+      fleetMarkup += mapReturn(b.id);
       fleetMarkup += '<button type="button" data-key="expand-' + esc(b.id) + '" class="base-toggle" aria-expanded="' + show +
         '" aria-label="' + esc(tr(show ? "collapseGroups" : "expandGroups", b.name)) + '">' + list.length + (show ? " −" : " +") + '</button></div>';
       if (!show) continue;
@@ -437,6 +440,7 @@
         fleetMarkup += '<button type="button" class="flight-button" data-faction="' + g.side + '" data-key="' + esc(g.id) + '" aria-pressed="' + selection.has(g.id) +
           '"><span class="group-name unit-label">' + counterMarkup(g, g.type) + '<span class="flight-name">' + esc(groupName(g.name)) + waveLabel + '</span></span><span class="state' +
           (state === tr("returnCritical") || state === tr("noRecoveryBase") || g.state === "lost" ? " danger" : "") + '">' + g.count + "/" + g.initial + " · " + esc(state) + "</span></button>";
+        fleetMarkup += mapReturn(g.id);
       }
     }
     if (!draggedBase) updateHTML($("fleet"), fleetMarkup);
@@ -1423,6 +1427,7 @@
 
     function paintLayers() {
       const markers = paintOperationalMarkers(furniture);
+      updateMapNavigation();
       const hover = hoverLabel(markers.occupied);
       const coordinates = layer?.draw(box => markers.blocked(box) || traces.some(crossesLabel => crossesLabel(box))) ?? [];
       for (const draw of overlays) draw(coordinates);
@@ -1803,6 +1808,60 @@
     renderMap();
   }
 
+  const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  const panButtons = document.querySelectorAll("[data-pan]");
+
+  // Use only markers projected for this frame and perspective. Their anchors
+  // survive clipping and displacement, even when the counter is off screen.
+  function selectedAnchor() {
+    if (selection.size !== 1) return null;
+    const id = first();
+    return sprites.find(s => s.kind === "own" && s.id === id && s.unit &&
+      Number.isFinite(s.p.x) && Number.isFinite(s.p.y))?.p;
+  }
+
+  function updateMapNavigation() {
+    const bounds = viewport.cameraBounds(projection().scale);
+    const disable = (button, disabled) => {
+      if (button.ariaDisabled !== String(disabled)) button.ariaDisabled = String(disabled);
+    };
+    for (const button of panButtons) {
+      const [x, y] = directions[button.dataset.pan];
+      disable(button, camera.zoom === 1 || (x ? camera.x * x <= -bounds.x : camera.y * y <= -bounds.y));
+    }
+    disable($("map-center"), camera.zoom === 1 || !selectedAnchor());
+  }
+
+  function panMap(key) {
+    if (camera.zoom === 1) return;
+    const [x, y] = directions[key];
+    const step = .25 / projection().scale;
+    viewport.moveCamera(camera.x - x * canvas.width * step, camera.y - y * canvas.height * step);
+    renderMap();
+  }
+
+  function centerUnit() {
+    // Selection may have changed since the last animation frame.
+    renderMap();
+    const anchor = selectedAnchor();
+    if (!anchor || camera.zoom === 1) return;
+    const pos = mapPosition(anchor);
+    viewport.moveCamera(M.MAP.width / 2 - pos.x, M.MAP.height / 2 - pos.y);
+    renderMap();
+  }
+
+  function navigateMap(event) {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (Object.hasOwn(directions, event.key)) panMap(event.key);
+    else if (event.key === "Home") resetZoom();
+    else return;
+    event.preventDefault();
+  }
+
+  canvas.addEventListener("keydown", navigateMap);
+  document.querySelector(".map-navigation").addEventListener("keydown", navigateMap);
+  for (const button of panButtons) button.addEventListener("click", () => panMap(button.dataset.pan));
+  $("map-center").addEventListener("click", centerUnit);
   $("zoom-reset").addEventListener("click", resetZoom);
   $("zoom-in").addEventListener("click", () => viewport.zoomWithButton(1.35, resetZoom, renderMap));
   $("zoom-out").addEventListener("click", () => viewport.zoomWithButton(1 / 1.35, resetZoom, renderMap));
@@ -2047,7 +2106,11 @@
     const b = event.target.closest("button[data-key]");
     if (!b) return;
     const key = b.dataset.key;
-    if (key.startsWith("expand-")) {
+    if (key === "return-map") {
+      centerUnit();
+      canvas.focus({ preventScroll: true });
+      canvas.scrollIntoView({ block: "center" });
+    } else if (key.startsWith("expand-")) {
       const id = key.slice(7);
       if (expanded.has(id)) expanded.delete(id);
       else expanded.add(id);
