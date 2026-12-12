@@ -122,7 +122,33 @@ const MidwayChart = (() => {
     land: { fill: "#d6ddb0", stroke: "#718676" }
   };
 
-  function projection({ dimensions, anchor, chart: { origin, radius } }) {
+  // B01 shipped in Core before Library had chart data. This snapshot belongs
+  // only to these two released definitions. Never borrow the active map or
+  // write a default into the configuration hashed by T03.
+  const b01Definitions = new Set([
+    "cb01841b472b6908579da6bb2a624e66c9fc088a57b21b8ca01beddbc7c0cc31", // db385da
+    "f803bcc05c2db6a54c3f75b8db08931e40d857d123da1225719dcc59143b43fd"  // e908087
+  ]);
+  const b01 = {
+    origin: { latitude: 28.2, longitude: -177 - 23 / 60 }, radius: 3440.065, label: "Midway",
+    graticule: { stepsMinutes: [5, 10, 15, 30, 60, 120], minSpacingPx: 64 },
+    illustration: { kind: "schematic", minWidthPx: 30, outlines: [
+      { surface: "reef", points: [[-3.1,-0.9],[-2.7,-2],[-1.8,-2.8],[-0.2,-3.1],[1.3,-2.8],[2.5,-2.1],[3.1,-0.9],[3.3,0.5],[2.8,1.8],[1.7,2.4],[0.4,2.3],[-1.2,2.2],[-2.6,1.6],[-3.1,0.6]] },
+      { surface: "lagoon", points: [[-2.65,-0.7],[-2.3,-1.7],[-1.4,-2.4],[-0.2,-2.65],[1.15,-2.4],[2.2,-1.75],[2.75,-0.7],[2.85,0.45],[2.35,1.65],[1.5,1.95],[0.4,1.7],[-0.9,1.85],[-2.25,1.3],[-2.7,0.3]] },
+      { surface: "land", points: [[-1.6,0.65],[-1.17,0.57],[-0.85,0.77],[-0.82,1.15],[-1.1,1.63],[-1.48,1.5],[-1.69,1.12]] },
+      { surface: "land", points: [[0.52,1.48],[0.94,1.06],[1.38,1.19],[1.28,1.66],[0.9,1.78]] }
+    ] }
+  };
+
+  function previousChart(scenarioId) {
+    // The configuration script runs after interface.js, before game.js.
+    if (scenarioId !== "midway-1942" || typeof MidwayIdentity === "undefined") return null;
+    const { scenario, definition } = MidwayIdentity;
+    return scenario?.id === scenarioId && definition?.schemaVersion === 1 &&
+      b01Definitions.has(definition.sha256) ? b01 : null;
+  }
+
+  function projection({ dimensions, anchor }, { origin, radius }) {
     const lat0 = origin.latitude * radians;
     const sinLat0 = Math.sin(lat0);
     const cosLat0 = Math.cos(lat0);
@@ -168,15 +194,17 @@ const MidwayChart = (() => {
     const path = new Path2D();
     const axes = [["lat", latitudes, longitudes], ["lon", longitudes, latitudes]];
     for (const [axis, [min, max], [from, to]] of axes) {
-      const segments = Math.max(1, Math.ceil((to - from) / .125));
+      // Sample at fixed eighth-degree intervals as in B01, independent of
+      // the extent. Cover the last segment even at a fractional edge.
+      const start = Math.floor(from * 8), end = Math.ceil(to * 8);
       for (let minutes = Math.ceil(min * 60 / step) * step; minutes <= max * 60; minutes += step) {
         const degrees = minutes / 60;
         const points = [];
-        for (let i = 0; i <= segments; i++) {
-          const value = from + (to - from) * i / segments;
+        for (let i = start; i <= end; i++) {
+          const value = i / 8;
           const p = axis === "lat" ? project(degrees, value) : project(value, degrees);
           points.push(p);
-          if (i === 0) path.moveTo(p.x, p.y);
+          if (i === start) path.moveTo(p.x, p.y);
           else path.lineTo(p.x, p.y);
         }
         lines.push({ axis, minutes, points });
@@ -229,10 +257,35 @@ const MidwayChart = (() => {
     }
   }
 
+  function paintName(ctx, bounds, label, x, y, centered) {
+    ctx.font = "bold 14px Arial";
+    ctx.textAlign = centered ? "center" : "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = ocean;
+    ctx.fillStyle = "#634a2e";
+    // TextMetrics already accounts for alignment and baseline. Include the
+    // round halo, then intersect with the same map and canvas clip as paint.
+    const metrics = ctx.measureText(label);
+    const halo = ctx.lineWidth / 2;
+    const left = Math.max(bounds.left, x - metrics.actualBoundingBoxLeft - halo);
+    const right = Math.min(bounds.right, x + metrics.actualBoundingBoxRight + halo);
+    const top = Math.max(bounds.top, y - metrics.actualBoundingBoxAscent - halo);
+    const bottom = Math.min(bounds.bottom, y + metrics.actualBoundingBoxDescent + halo);
+    if (left >= right || top >= bottom) return null;
+    ctx.strokeText(label, x, y);
+    ctx.fillText(label, x, y);
+    return { x: left, y: top, width: right - left, height: bottom - top };
+  }
+
   function create(scenarioId, map) {
-    if (!scenarioId || !map?.chart) return null;
-    const { dimensions, anchor, chart: { graticule, illustration, label } } = map;
-    const geo = projection(map);
+    if (!scenarioId || !map) return null;
+    const chart = Object.hasOwn(map, "chart") ? map.chart : previousChart(scenarioId);
+    if (!chart) return null;
+    const { dimensions, anchor } = map;
+    const { graticule, illustration, label } = chart;
+    const geo = projection(map, chart);
     const grids = new Map();
     function gridAt(scale) {
       if (!graticule) return null;
@@ -255,7 +308,7 @@ const MidwayChart = (() => {
       const bottom = t.y + dimensions.height * t.scale;
       const bounds = { left: Math.max(0, t.x), right: Math.min(width, right),
         top: Math.max(0, t.y), bottom: Math.min(height, bottom) };
-      if (bounds.left >= bounds.right || bounds.top >= bounds.bottom) return;
+      if (bounds.left >= bounds.right || bounds.top >= bounds.bottom) return null;
       const grid = gridAt(t.scale);
       const detail = illustration && t.scale * span >= illustration.minWidthPx;
       ctx.save();
@@ -290,18 +343,13 @@ const MidwayChart = (() => {
       const compact = !detail && dimensions.width * t.scale < 280 && p.y + 40 <= bounds.bottom;
       const x = compact ? p.x : p.x + 9;
       const y = p.y + (compact ? 36 : detail ? top * t.scale - 5 : -7);
-      ctx.font = "bold 14px Arial";
-      ctx.textAlign = compact ? "center" : "left";
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = ocean;
-      ctx.fillStyle = "#634a2e";
-      ctx.strokeText(label, x, y);
-      ctx.fillText(label, x, y);
+      const nameBox = paintName(ctx, bounds, label, x, y, compact);
       ctx.restore();
       ctx.save();
       ctx.strokeStyle = "#8eaab7";
       ctx.strokeRect(t.x, t.y, right - t.x, bottom - t.y);
       ctx.restore();
+      return nameBox;
     }
 
     return { paint };

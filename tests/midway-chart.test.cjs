@@ -18,10 +18,9 @@ class Path {
   closePath() {}
 }
 
-const { MidwayChart, EskivoskiInterface } = runInNewContext(
-  readFileSync(path.join(__dirname, "../interface/web/interface.js"), "utf8") +
-    "\n({ MidwayChart, EskivoskiInterface });",
-  { Path2D: Path });
+const source = readFileSync(path.join(__dirname, "../interface/web/interface.js"), "utf8") +
+  "\n({ MidwayChart, EskivoskiInterface });";
+const { MidwayChart, EskivoskiInterface } = runInNewContext(source, { Path2D: Path });
 const dimensions = { width: 275, height: 200 };
 const anchor = { x: 137.5, y: 100 };
 // Synthetic outlines keep this test independent of the installed Library.
@@ -41,7 +40,11 @@ function context(width, height) {
     canvas: { width, height },
     save() {}, restore() {}, beginPath() {}, clip() {}, rect() {},
     fillRect() {}, strokeRect() {}, strokeText() {}, scale() {},
-    measureText(text) { return { width: text.length * 5 }; },
+    measureText(text) {
+      const width = text.length * 5, shift = this.textAlign === "center" ? width / 2 : 0;
+      return { width, actualBoundingBoxLeft: shift - 1, actualBoundingBoxRight: width - shift + 2,
+        actualBoundingBoxAscent: 11, actualBoundingBoxDescent: 3 };
+    },
     translate(x, y) { calls.origins.push({ x, y }); },
     stroke(path) { calls.paths.push({ path, width: this.lineWidth }); },
     fill() {},
@@ -49,6 +52,58 @@ function context(width, height) {
   };
   return { ctx, calls };
 }
+
+test("only known Midway fingerprints without a chart inherit the B01 presentation", () => {
+  const plain = Object.freeze({ dimensions, anchor });
+  const renderer = (sha256, id = "midway-1942") => runInNewContext(source, {
+    Path2D: Path, MidwayIdentity: { scenario: { id }, definition: { schemaVersion: 1, sha256 } }
+  }).MidwayChart;
+  for (const hash of [
+    "cb01841b472b6908579da6bb2a624e66c9fc088a57b21b8ca01beddbc7c0cc31",
+    "f803bcc05c2db6a54c3f75b8db08931e40d857d123da1225719dcc59143b43fd"
+  ]) {
+    const client = renderer(hash);
+    assert.equal(client.create(synthetic, plain), null);
+    assert.equal(renderer(hash, synthetic).create("midway-1942", plain), null);
+    const { ctx, calls } = context(1600, 1200);
+    const camera = EskivoskiInterface.createMapViewport(ctx.canvas, dimensions).projection();
+    assert.ok(client.create("midway-1942", plain).paint(ctx, camera, "es"));
+    assert.equal(calls.paths.length, 5);
+    assert.ok(calls.labels.some(l => l.text === "Midway"));
+    assert.ok(calls.labels.some(l => l.text.endsWith(" O")));
+    const own = { ...plain, chart: { ...descriptor, label: "Puerto del Sur" } };
+    const custom = context(1600, 1200);
+    client.create("midway-1942", own).paint(custom.ctx, camera, "es");
+    assert.ok(custom.calls.labels.some(l => l.text === own.chart.label));
+    assert.ok(!custom.calls.labels.some(l => l.text === "Midway"));
+  }
+  assert.equal(renderer("0".repeat(64)).create("midway-1942", plain), null);
+  assert.equal(Object.hasOwn(plain, "chart"), false);
+});
+
+test("paint returns only the visible ink and halo, including partial clipping or no label", () => {
+  const chart = MidwayChart.create(synthetic, { ...map, chart: { ...descriptor, label: "Isla Azul" } });
+  function draw(width, height, scale, x, y) {
+    const { ctx, calls } = context(width, height);
+    const box = chart.paint(ctx, { x, y, scale, to: p => ({ x: x + p.x * scale, y: y + p.y * scale }) }, "es");
+    const name = calls.labels.find(l => l.text === "Isla Azul");
+    if (!name) assert.equal(box, null);
+    else {
+      assert.deepEqual(Object.keys(box).sort(), ["height", "width", "x", "y"]);
+      assert.equal(ctx.font, "bold 14px Arial");
+      assert.equal(ctx.textBaseline, "alphabetic");
+      assert.equal(ctx.lineWidth, 3.5);
+    }
+    return box && { ...box };
+  }
+  // Width 45, left bearing 1, right overhang 2, ascent 11, descent 3, halo 1.75.
+  assert.deepEqual(draw(304, 256, 1, 14.5, 28), { x: 128.75, y: 151.25, width: 49.5, height: 17.5 });
+  assert.deepEqual(draw(900, 600, 2, 0, 0), { x: 283.25, y: 180.25, width: 49.5, height: 17.5 });
+  assert.deepEqual(draw(900, 600, 6, -800, -570), { x: 33.25, y: 12.25, width: 49.5, height: 17.5 });
+  assert.deepEqual(draw(320, 256, 2, 10, -190), { x: 293.25, y: 0, width: 26.75, height: 7.75 });
+  assert.equal(draw(320, 256, 2, -400, 0), null);
+  assert.equal(draw(320, 256, 2, 400, 0), null);
+});
 
 test("the optional chart draws against the current camera and preserves measurements", () => {
   assert.equal(MidwayChart.create("another-scenario"), null);

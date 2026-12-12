@@ -101,7 +101,7 @@ async function fixture(t, { website, payments = false, pilot = false, legacy = f
   });
   auth.listen(0, "127.0.0.1");
   await once(auth, "listening");
-  async function start({ legacy = false } = {}) {
+  async function start({ legacy = false, coreServer = path.join(__dirname, "../server/server.cjs") } = {}) {
     await stop();
     // Isolate from machine deployment settings. PUBLIC_ORIGIN must be the
     // browser's actual origin, so reserve a loopback port before spawning.
@@ -111,7 +111,7 @@ async function fixture(t, { website, payments = false, pilot = false, legacy = f
     const port = listener.address().port;
     await new Promise(resolve => listener.close(resolve));
     origin = "http://127.0.0.1:" + port;
-    const server = legacy ? process.env.MIDWAY_LEGACY_SERVER : path.join(__dirname, "../server/server.cjs");
+    const server = legacy ? process.env.MIDWAY_LEGACY_SERVER : coreServer;
     child = spawn(process.execPath, [server], {
       env: { HOST: "127.0.0.1", PORT: String(port), PUBLIC_ORIGIN: origin, PUBLIC_BASE_PATH: legacy ? "/old" : bases[midway],
         PREVIOUS_BASE_PATHS: "/old", LIBRARY_DIR: library, DATA_DIR: saves, SCENARIO_CATALOG_FILE: catalogFile,
