@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "t05a-circuit.deployment",
+  "aircraft": [
+    { "id": "luna", "typeId": "test.glider" },
+    { "id": "sol", "typeId": "test.glider" }
+  ]
+}

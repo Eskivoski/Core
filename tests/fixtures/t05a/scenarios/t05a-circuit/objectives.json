@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "id": "t05a-circuit.objectives",
+  "route": ["nube", "arco"],
+  "rounds": 2
+}
