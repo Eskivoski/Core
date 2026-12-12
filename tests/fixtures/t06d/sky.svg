@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 510" fill="none">
+  <defs>
+    <pattern id="grid" width="38" height="38" patternUnits="userSpaceOnUse">
+      <path d="M38 0H0V38" stroke="#63909f" opacity=".23"/>
+      <path d="M35 0h3v3M0 3V0h3M35 38h3v-3M0 35v3h3" stroke="#63909f" opacity=".42"/>
+    </pattern>
+    <g id="cloud" stroke="#8ab1bd" stroke-width="1.2" stroke-linecap="round">
+      <path d="M0 49Q8 31 33 37C34 16 54 7 73 18C110-22 150 10 151 33Q177 17 194 43L207 49Z" fill="#fffdf3"/>
+      <path d="M54 35Q60 16 81 20M111 14Q135 7 143 34M32 43Q47 30 55 38M-13 49H227M5 55H124M140 55H180M57 61H94"/>
+    </g>
+    <g id="wind" stroke="#6b99a7" stroke-width="1.4" stroke-linecap="round">
+      <path d="M0 10H85C106 10 102-17 84-9M44 17H118M55 24H95C113 24 106 40 95 36"/>
+      <path d="M23 17H34M25 24H44"/>
+    </g>
+  </defs>
+  <rect width="760" height="510" fill="#d9ebec"/>
+  <rect width="760" height="510" fill="url(#grid)"/>
+  <g opacity=".68">
+    <use href="#cloud" transform="translate(-36 46) scale(1.13)"/>
+    <use href="#cloud" transform="translate(410 18) scale(.7)"/>
+    <use href="#cloud" transform="translate(550 322) scale(1.26)"/>
+    <use href="#cloud" transform="translate(103 325) scale(.9)"/>
+    <use href="#wind" transform="translate(53 295) scale(.87)"/>
+    <use href="#wind" transform="translate(490 85) scale(1.1)"/>
+    <path d="M-20 240C110 217 239 22 320 60S181 153 300 93S596 87 807 6M-30 460C112 529 282 359 363 439S247 429 450 389S726 374 794 306" stroke="#739aa4" stroke-dasharray="6 7" stroke-width="1.6"/>
+    <g transform="translate(679 61)" stroke="#517b88">
+      <circle r="31"/><circle r="22"/><circle r="28" stroke-width="4" stroke-dasharray="1 4.5"/>
+      <path d="M0 -43 6 -6 40 0 6 6 0 40 -6 6 -40 0 -6 -6Z" fill="#eef6f4"/>
+      <path d="M0 -43 6 -6 0 0 -6 -6Z" fill="#517b88"/>
+      <circle r="4" fill="#eef6f4"/>
+    </g>
+  </g>
+</svg>

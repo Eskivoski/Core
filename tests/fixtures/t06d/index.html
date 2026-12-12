@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paper Sky</title>
+  <link rel="icon" href="sky.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="sky.css">
+  <script type="module" src="sky.js"></script>
+</head>
+<body>
+  <header>
+    <div class="mast">
+      <svg viewBox="0 0 56 56" aria-hidden="true">
+        <circle cx="28" cy="28" r="26" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        <path d="M7 25 46 12 33 45 24 33 40 18 21 30z" fill="currentColor"/>
+        <path d="M22 33 22 42 27 37Z" fill="#e2af55"/>
+      </svg>
+      <div>
+        <h1>Paper Sky</h1>
+        <span class="overline" data-text="local"></span>
+      </div>
+      <strong id="seat"></strong>
+      <select id="language" data-label="language">
+        <option value="en" lang="en">English</option>
+        <option value="es" lang="es">Español</option>
+      </select>
+    </div>
+  </header>
+  <main>
+    <p id="error" role="alert"></p>
+    <div id="workspace" hidden>
+      <section class="board" aria-labelledby="board-title">
+        <div class="tools">
+          <h2 id="board-title"></h2>
+          <div class="zoom">
+            <button type="button" id="smaller" data-label="smaller">−</button>
+            <span id="scale" aria-live="polite">100%</span>
+            <button type="button" id="larger" data-label="larger">+</button>
+          </div>
+        </div>
+        <div id="counters" class="z100"></div>
+        <div class="timeline">
+          <span id="live" data-text="live"></span>
+          <div id="frames" hidden>
+            <button id="back" data-label="back">‹</button>
+            <strong id="frame" aria-live="polite"></strong>
+            <button id="next" data-label="next">›</button>
+          </div>
+          <button id="replay"></button>
+        </div>
+      </section>
+      <section id="panel" aria-labelledby="unit">
+        <div class="unit-title">
+          <h2 id="unit" tabindex="-1"></h2>
+          <span id="type"></span>
+        </div>
+        <dl class="facts">
+          <div><dt data-text="origin"></dt><dd id="origin"></dd></div>
+          <div><dt data-text="assigned"></dt><dd id="assigned"></dd></div>
+        </dl>
+        <div id="notice" role="status" tabindex="-1"></div>
+        <button id="retry" hidden data-text="retry"></button>
+        <form id="orders" hidden>
+          <label for="action" data-text="action"></label>
+          <select id="action"></select>
+          <div id="destination" hidden>
+            <label for="target" id="target-label"></label>
+            <select id="target"></select>
+          </div>
+          <fieldset id="selection" hidden>
+            <legend data-text="select"></legend>
+            <div id="choices"></div>
+          </fieldset>
+          <button id="send" type="submit"></button>
+        </form>
+        <div id="contents">
+          <span data-text="elements"></span>
+          <strong id="elements"></strong>
+        </div>
+        <details id="identity">
+          <summary data-text="identity"></summary>
+          <dl id="references"></dl>
+        </details>
+      </section>
+      <details class="guide">
+        <summary data-text="guide"></summary>
+        <p data-text="steps"></p>
+        <p data-text="demo"></p>
+      </details>
+    </div>
+  </main>
+  <template id="tile">
+    <button class="counter" type="button">
+      <span class="face">
+        <span class="line"><strong></strong><span class="fraction"></span></span>
+        <svg viewBox="0 0 100 60" aria-hidden="true">
+          <g class="kite">
+            <path d="M40 43C33 38 24 56 15 44S6 57 2 50" fill="none" stroke="currentColor" stroke-width="2"/>
+            <path d="M14 39 15 49 19 42 10 46Z M25 43 23 54 28 46 19 47Z"/>
+            <path d="M39 42 48 10 80 4Z M43 43 81 7 76 35Z"/>
+            <path d="M48 10 76 35" stroke="var(--ink)" stroke-width="2"/>
+          </g>
+          <path class="glider" d="M47 19Q50 -2 53 19L94 25 97 32 54 29 52 47 66 51 66 55 50 54 34 55 34 51 48 47 46 29 3 32 6 25Z"/>
+        </svg>
+        <span class="base"></span>
+      </span>
+      <span class="entry"></span>
+    </button>
+  </template>
+</body>
+</html>
