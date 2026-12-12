@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { validateChart } = require("./map-chart.cjs");
 
 const identifier = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 const profilePath = "units/visual-profiles.json";
@@ -47,6 +48,7 @@ function loadScenario(library, id, content = require("./adapters/midway-1942/con
   const deployment = loadAsset(manifest.deployment);
   const balance = loadAsset(manifest.balance);
   const map = loadAsset(manifest.map);
+  if (Object.hasOwn(map, "chart")) validateChart(map);
   const objectives = loadAsset(manifest.objectives);
 
   const registry = new Map();
