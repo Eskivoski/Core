@@ -118,6 +118,48 @@ test("H02 all pending choices yield identical public views and remain isolated a
   assert.deepEqual(untouched, create());
 });
 
+test("H02 labels only resolved choices by instance without changing a pre-label save after restart", t => {
+  const root = fixture(t);
+  const { create } = load(root);
+  const first = { round: 1, raf: { unitId: "one", sectorId: "a" },
+    lw: { unitId: "three", sectorId: "a" }, winner: "raf" };
+  const saved = {
+    ...create(),
+    state: { phase: "play", round: 2, active: "raf", scores: { raf: 3, lw: 0 }, winner: null,
+      resolved: [first], pending: { unitId: "two", sectorId: "b" } },
+    history: [
+      { actor: "lw", order: order("three", "a") },
+      { actor: "raf", order: order("one", "a") },
+      { actor: "lw", order: order("two", "b") }
+    ]
+  };
+  const { format, engine } = load(root);
+  const room = format.recover(deserialize(serialize(saved)), saved.id);
+  const before = serialize(room);
+  const expected = { round: 1, winner: "raf", raf: { ...first.raf, designation: "Group one" },
+    lw: { ...first.lw, designation: "Group three" } };
+  for (const seat of ["raf", "lw"]) {
+    const view = engine.project(room, seat);
+    assert.deepEqual(view.history, [expected]);
+    if (seat === "raf") assert.doesNotMatch(JSON.stringify(view), /Group two|"two"|lw-home/);
+    view.history[0].lw.designation = "changed";
+    view.history[0].raf.sectorId = "changed";
+    assert.deepEqual(serialize(room), before);
+    assert.deepEqual(room, saved);
+  }
+  engine.act(room, "raf", order("one", "a"));
+  const fresh = load(root);
+  const final = fresh.format.recover(deserialize(serialize(room)), room.id);
+  for (const seat of ["raf", "lw"]) {
+    assert.deepEqual(fresh.engine.project(final, seat).history, [expected, {
+      round: 2, winner: "lw", raf: { unitId: "one", sectorId: "a", designation: "Group one" },
+      lw: { unitId: "two", sectorId: "b", designation: "Group two" }
+    }]);
+  }
+  assert.deepEqual(final, room);
+  assert.doesNotMatch(JSON.stringify(final), /designation/);
+});
+
 test("H02 plays all two-round sector combinations through a fresh format after each order", t => {
   const root = fixture(t);
   const { engine, create } = load(root);
@@ -160,8 +202,8 @@ test("H02 plays all two-round sector combinations through a fresh format after e
       if (actor === "raf") {
         const winner = sector(turn - 1) === sector(turn) ? "raf" : "lw";
         scores[winner] += 3;
-        history.push({ round, winner, raf: { unitId: "one", sectorId: sector(turn) },
-          lw: { unitId: "two", sectorId: sector(turn - 1) } });
+        history.push({ round, winner, raf: { unitId: "one", sectorId: sector(turn), designation: "Group one" },
+          lw: { unitId: "two", sectorId: sector(turn - 1), designation: "Group two" } });
       }
     }
   }

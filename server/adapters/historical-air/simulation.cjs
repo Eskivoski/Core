@@ -47,6 +47,12 @@ function createSimulation(scenario) {
     room.state = next;
   }
 
+  // Resolve labels from the room's validated definition only for the public log.
+  const designations = new Map(units.map(unit => [unit.id, unit.designation]));
+  function publicChoice({ unitId, sectorId }) {
+    return { unitId, sectorId, designation: designations.get(unitId) };
+  }
+
   function project(room, seat) {
     if (!content.seats.includes(seat)) throw new Error("Unknown seat");
     const { phase, round, active, scores, winner, resolved } = room.state;
@@ -55,7 +61,9 @@ function createSimulation(scenario) {
       bases: bases.filter(base => base.side === seat),
       units: units.filter(unit => unit.side === seat),
       actions: active === seat ? choices[seat] : [],
-      history: resolved
+      history: resolved.map(({ round, raf, lw, winner }) => ({
+        round, raf: publicChoice(raf), lw: publicChoice(lw), winner
+      }))
     });
   }
 
