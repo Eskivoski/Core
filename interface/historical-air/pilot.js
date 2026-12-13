@@ -228,7 +228,7 @@ function draw(snapshot, focusTurn = false) {
   chart?.connect();
   const label = turn?.announcement ?? "";
   if (announcement.textContent !== label) announcement.textContent = label;
-  if (focusTurn) turn.focus.focus();
+  if (focusTurn && (document.activeElement === status || document.activeElement === document.body)) turn.focus.focus();
   else if (currentFocus) {
     (view.querySelector('[data-focus="' + CSS.escape(currentFocus) + '"]:not(:disabled)') ?? turn?.focus ?? title)
       .focus({ preventScroll: true });
@@ -296,9 +296,11 @@ async function update(input, manual = false) {
     current: () => active === ticket && clientIsVisible() };
   active = ticket;
   if (input) {
+    // Keep a focus target outside the inert view, including on a denied write.
+    setNotice("sending");
+    if (view.contains(document.activeElement)) status.focus();
     view.inert = true;
     refresh.disabled = true;
-    setNotice("sending");
   } else if (manual) {
     setNotice("loading");
   }

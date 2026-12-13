@@ -380,7 +380,12 @@
     node._markup = html;
     node.innerHTML = html;
     node.scrollTop = scroll;
-    if (held) [...node.querySelectorAll("button")].find(button => button.dataset.key === held)?.focus({ preventScroll: true });
+    if (held) {
+      const replacement = [...node.querySelectorAll("button")].find(button => button.dataset.key === held);
+      if (replacement) replacement.focus({ preventScroll: true });
+      // Another tab can reunite the part currently focused in the fleet.
+      else if (node === fleet) $("tab-units").focus();
+    }
   }
 
   function replayTime(value) {
@@ -389,6 +394,7 @@
 
   function renderPanels() {
     rememberSelection();
+    const organizing = organizationDialog.open || document.activeElement?.dataset.key === "organization";
     if (organizationDialog.open) checkOrganization();
     const replay = replayFrame();
     $("clock").textContent = replay ? replayTime(replay.time) : time(game.time);
@@ -564,6 +570,8 @@
     const feedback = notice ? notice() : "";
     if ($("feedback").textContent !== feedback) $("feedback").textContent = feedback;
     actions();
+    // The invalidated dialog may have lost its return button in this render.
+    if (organizing && notice && document.activeElement === document.body) $("feedback").focus();
   }
 
   function runwayStatus(intel) {
