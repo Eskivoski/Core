@@ -84,7 +84,7 @@ async function advance(p, room, until) {
 test("T06H scopes organization to new compatible rooms on an explicit local server", async t => {
   const local = { enabled: true, host: "127.0.0.1" };
   assert.equal(pilot.localPilot({ ...local, enabled: false }), false);
-  for (const change of [{ host: "0.0.0.0" }, { publicDemo: true }, { proxyIp: "127.0.0.1" },
+  for (const change of [{ host: "0.0.0.0" }, { publicDemo: true }, { proxyIp: "127.0.0.1" }, { environment: "production" },
     { origin: "https://example.test" }, { authUrl: "https://example.test" }]) {
     assert.throws(() => pilot.localPilot({ ...local, ...change }), /local test server/);
   }
@@ -93,6 +93,12 @@ test("T06H scopes organization to new compatible rooms on an explicit local serv
   assert.equal((await foreign.state()).game.organization, undefined);
   const room = await p.create("demo");
   const initial = await room.state();
+  for (const header of ["Forwarded", "X-Forwarded-Host"]) {
+    const response = await fetch(p.origin + "/pilot/api/partida/" + room.id + "/estado",
+      { headers: { Cookie: p.host, [header]: "example.test" } });
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), { error: "access" });
+  }
   assert.equal(initial.saveVersion, 2);
   assert.equal(initial.historyVersion, 2);
   assert.deepEqual(initial.game.organization.units.map(u => u.id), [first, second]);

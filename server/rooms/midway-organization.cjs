@@ -7,10 +7,10 @@ const { createRecovery } = require("../adapters/midway-1942/recovery.cjs");
 const organization = require("../adapters/midway-1942/organization.cjs");
 const { validateOrganization } = require("../adapters/midway-1942/organization-recovery.cjs");
 
-function localPilot({ enabled, host, origin, proxyIp, publicDemo, authUrl, paymentsFile }) {
+function localPilot({ enabled, host, origin, proxyIp, publicDemo, authUrl, paymentsFile, environment }) {
   if (!enabled) return false;
   const local = url => !url || new URL(url).hostname === "127.0.0.1";
-  if (host !== "127.0.0.1" || !local(origin) || proxyIp || publicDemo || !local(authUrl)) {
+  if (environment === "production" || host !== "127.0.0.1" || !local(origin) || proxyIp || publicDemo || !local(authUrl)) {
     throw new Error("Midway organization requires an unproxied local test server");
   }
   if (paymentsFile) {
@@ -21,6 +21,15 @@ function localPilot({ enabled, host, origin, proxyIp, publicDemo, authUrl, payme
     }
   }
   return true;
+}
+
+// A loopback listener may still sit behind a public reverse proxy.
+function localRequest(req) {
+  const { localPort, remoteAddress } = req.socket;
+  const host = req.headers.host;
+  return remoteAddress === "127.0.0.1" &&
+    (host === "127.0.0.1:" + localPort || (localPort === 80 && host === "127.0.0.1")) &&
+    !Object.keys(req.headers).some(key => key === "forwarded" || key.startsWith("x-forwarded-"));
 }
 
 const versions = { saveVersion: 2, historyVersion: 2 };
@@ -79,4 +88,4 @@ function changedHome(room) {
   return previous.length !== Object.keys(flights).length || previous.some(g => g.home !== flights[g.id]?.home);
 }
 
-module.exports = { localPilot, initialize, recover, submit, changedHome, available: organization.available };
+module.exports = { localPilot, localRequest, initialize, recover, submit, changedHome, available: organization.available };

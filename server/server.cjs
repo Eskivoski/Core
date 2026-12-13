@@ -80,7 +80,7 @@ if (pilotLogin && (host !== "127.0.0.1" || proxyIp || (origin && new URL(origin)
 }
 const organizationEnabled = organization.localPilot({
   enabled: process.env.MIDWAY_PILOT_ORGANIZATION === "1", host, origin, proxyIp, publicDemo,
-  authUrl: supabaseSettings.url, paymentsFile
+  authUrl: supabaseSettings.url, paymentsFile, environment: process.env.NODE_ENV
 });
 const lifetime = 7 * 24 * 3600_000;
 const disconnectGrace = 12_000;
@@ -695,6 +695,9 @@ async function dispatch(req, res) {
     return res.end(fs.readFileSync(file, "utf8").replaceAll("{{MIDWAY_BASE_PATH}}", route.base)
       .replace("{{MIDWAY_CONFIGURATION}}", resource("midway-configuration.js"))
       .replace("{{MIDWAY_ART}}", resource("unit-art.js")));
+  }
+  if (organizationEnabled && scenarioId === "midway-1942" && !organization.localRequest(req)) {
+    return json(res, 403, { error: "access" });
   }
   if (req.method === "POST" && pathname === "/api/partidas") {
     const input = await body(req);

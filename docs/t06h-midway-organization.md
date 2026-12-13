@@ -2,7 +2,8 @@
 
 Enable `MIDWAY_PILOT_ORGANIZATION=1` on a local Midway test server. Use
 `HOST=127.0.0.1`, no trusted proxy, no public demo and only loopback
-origins and sign-in services. Use disposable accounts and storage. The
+origins and sign-in services. Production mode and forwarded room requests
+are rejected. Use disposable accounts and storage. The
 optional P1 developer fixture must use sandbox mode with empty merchants,
 plans and subscriptions. No Website, scenario or Library edits are needed.
 
@@ -51,7 +52,8 @@ individual airframe identities.
 
 The friendly counter carries the scenario, type, instance, original
 `entryId`, origin, effective assignment, profile and designation. A
-user-created child also carries `parentId`. Derive the fraction from the
+user-created child also carries `parentId` and gets its own group number
+in the engine's reports. Derive the fraction from the
 surviving instances at the instant being viewed. Ordinary native diversions
 retain their existing display. Detached groups never become user parts.
 
