@@ -1,0 +1,227 @@
+"use strict";
+
+const { execFileSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { parseArgs } = require("node:util");
+
+const names = ["Core", "Website", "Library"];
+const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
+const write = (file, bytes) => fs.writeFileSync(file, bytes, { flag: "wx", mode: 0o600 });
+const fail = message => { throw new Error(message); };
+
+// Reject unfamiliar tracked material for review instead of silently omitting
+// parts of a tree. In particular, keep runtime JSON out of source directories.
+const sources = {
+  Core: [
+    /^(docs|engine|interface|scripts|server|tests)\/.+\.(md|cjs|js|html|css|svg|ico)$/,
+    /^interface\/(historical-air|circuit)\/assets\.json$/,
+    /^tests\/fixtures\/(t05a\/(units\/air\/glider|scenarios\/t05a-circuit\/(balance|deployment|map|objectives|scenario))|t06a\/scenario)\.json$/
+  ],
+  Website: [
+    /^[\w-]+\.(js|html|css)$/,
+    /^(assets|fixtures)\/.+\.(md|txt|png|jpg|webp|ico|woff2)$/,
+    /^(scripts|tests)\/.+\.(cjs|mjs)$/
+  ],
+  Library: [
+    /^(scenarios|units)\/.+\.(md|svg|js|html)$/,
+    /^units\/(visual-profiles|(air|land|naval)\/[\w-]+)\.json$/,
+    /^scenarios\/(midway-1942|battle-of-britain-1940)\/(scenario|objectives|map|deployment\/(balance|units))\.json$/
+  ]
+};
+
+function checkPath(name, relative) {
+  for (const part of relative.split("/")) {
+    if (!/^[\w-][\w.-]*$/.test(part) || part.endsWith(".") ||
+        /^(con|prn|aux|nul|com\d|lpt\d|node_modules|private|secrets?|credentials?|tmp|output|saves)(\.|$)/i.test(part)) {
+      fail("Unsafe source path in " + name);
+    }
+  }
+  if (relative !== "README.md" && !sources[name].some(pattern => pattern.test(relative))) {
+    fail("Unreviewed source path: " + name + "/" + relative);
+  }
+}
+
+function git(cwd, args, input) {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) if (/^GIT_/i.test(key)) delete env[key];
+  return execFileSync("git", ["--no-replace-objects", "--no-lazy-fetch", ...args], {
+    cwd, env, input, maxBuffer: 128 * 1024 * 1024, windowsHide: true
+  });
+}
+
+function exportTree(root, name, cwd, revision, files) {
+  if (!/^[0-9a-f]{40}$/i.test(revision)) fail("Expected a full commit SHA for " + name);
+  const commit = revision.toLowerCase();
+  if (git(cwd, ["cat-file", "-t", commit]).toString().trim() !== "commit") fail("Expected a commit for " + name);
+  const tree = git(cwd, ["rev-parse", "--verify", commit + "^{tree}"]).toString().trim();
+  const listing = git(cwd, ["ls-tree", "-rz", tree]).toString("utf8");
+  const entries = listing.split("\0").slice(0, -1).map(line => {
+    const match = /^100644 blob ([0-9a-f]{40})\t(.+)$/.exec(line);
+    if (!match) fail("Expected regular non-executable files in " + name);
+    const [, oid, relative] = match;
+    checkPath(name, relative);
+    return { oid, relative };
+  });
+  if (!entries.length) fail("Empty source tree for " + name);
+
+  // Raw blobs bypass checkout filters, export attributes and host line endings.
+  const input = entries.map(({ oid }) => oid + "\n").join("");
+  const batch = git(cwd, ["cat-file", "--batch"], input);
+  let offset = 0;
+  for (const { oid, relative } of entries) {
+    const end = batch.indexOf(10, offset);
+    const [id, type, size] = batch.toString("ascii", offset, end).split(" ");
+    if (id !== oid || type !== "blob" || !/^\d+$/.test(size)) fail("Missing Git blob " + oid);
+    offset = end + 1;
+    const blob = batch.subarray(offset, offset + Number(size));
+    offset += blob.length;
+    const hash = createHash("sha1").update("blob " + size + "\0").update(blob).digest("hex");
+    if (hash !== oid || batch[offset++] !== 10) fail("Invalid Git blob " + oid);
+    const key = name + "/" + relative;
+    const target = path.join(root, key);
+    fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+    write(target, blob);
+    files[key] = sha256(blob);
+  }
+  return { commit, tree };
+}
+
+function scenarioMetadata(root, files) {
+  const historical = [
+    "Core/tests/h06-browser.cjs",
+    "Core/server/adapters/historical-air/content.cjs",
+    "Core/server/rooms/historical-pilot.cjs",
+    "Core/interface/historical-air/index.html",
+    "Website/scripts/stage-historical-pilot.cjs",
+    "Library/scenarios/battle-of-britain-1940/scenario.json"
+  ];
+  const present = file => Object.hasOwn(files, file);
+  const air = historical.some(present);
+  if (air && !historical.every(present)) fail("Incomplete historical pilot across repositories");
+  for (const file of ["Core/tests/t07-browser.cjs", "Core/interface/circuit/index.html",
+    "Core/interface/web/index.html", "Core/server/server.cjs", "Website/scripts/stage-family-pilot.cjs"]) {
+    if (!present(file)) fail("Missing pilot source: " + file);
+  }
+
+  const libraryDir = path.join(root, "Library");
+  const entries = [
+    { id: "midway-1942", launchBase: "./", libraryDir },
+    { id: "t05a-circuit", launchBase: "circuit/", libraryDir: path.join(root, "Core/tests/fixtures/t05a") }
+  ];
+  if (air) entries.push({ id: "battle-of-britain-1940", launchBase: "britain/", libraryDir });
+
+  // Use the selected release's own adapter selection, validation and room
+  // format for both generations. The temporary catalog contains local paths.
+  const { createCatalog } = require(path.join(root, "Core/server/scenario-catalog.cjs"));
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "v05-"));
+  try {
+    const file = path.join(scratch, "catalog.json");
+    write(file, JSON.stringify(entries));
+    const catalog = createCatalog({ file }, { enableTestCircuit: true, enableHistoricalPilot: air });
+    return Object.fromEntries(entries.map(({ id }) => {
+      const { metadata } = catalog.resolve(catalog.bases[id] + "/").route.current.format;
+      if (metadata.scenario.id !== id) fail("Incorrect catalog route for " + id);
+      return [id, metadata];
+    }));
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+function regular(file) {
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || stat.nlink !== 1) fail("Expected an independent regular file: " + file);
+  return fs.readFileSync(file);
+}
+
+function verify(root, expected) {
+  if (!/^[a-f0-9]{64}$/.test(expected)) fail("Expected the trusted manifest SHA-256");
+  if (!fs.lstatSync(root).isDirectory()) fail("Expected a candidate directory");
+  const bytes = regular(path.join(root, "manifest.json"));
+  if (sha256(bytes) !== expected) fail("Manifest checksum mismatch");
+  const { schema, files } = JSON.parse(bytes);
+  if (schema !== 1) fail("Unsupported manifest schema");
+
+  // Derive the entire directory set, including case, from the pinned list.
+  // Never open paths taken directly from a candidate manifest.
+  const missing = new Set(Object.keys(files));
+  const directories = new Set();
+  for (const key of missing) {
+    for (let dir = path.posix.dirname(key); dir !== "."; dir = path.posix.dirname(dir)) {
+      if (dir === "/") fail("Invalid absolute manifest path");
+      directories.add(dir);
+    }
+  }
+  function visit(prefix) {
+    for (const entry of fs.readdirSync(path.join(root, prefix))) {
+      const key = prefix + entry;
+      if (key === "manifest.json") continue;
+      const file = path.join(root, key);
+      if (directories.has(key)) {
+        if (!fs.lstatSync(file).isDirectory()) fail("Expected directory: " + key);
+        visit(key + "/");
+      } else {
+        if (!missing.delete(key)) fail("Unexpected entry: " + key);
+        if (sha256(regular(file)) !== files[key]) fail("Content changed: " + key);
+      }
+    }
+  }
+  visit("");
+  if (missing.size) fail("Missing file: " + missing.values().next().value);
+  return { manifestSha256: expected, fileCount: Object.keys(files).length };
+}
+
+function newDestination(out) {
+  const absolute = path.resolve(out);
+  const parent = fs.realpathSync(path.dirname(absolute));
+  for (let dir = parent; ; dir = path.dirname(dir)) {
+    const has = name => fs.existsSync(path.join(dir, name));
+    if (has(".git") || (has("HEAD") && has("objects") && has("refs"))) fail("Destination inside Git storage");
+    if (path.dirname(dir) === dir) break;
+  }
+  const root = path.join(parent, path.basename(absolute));
+  fs.mkdirSync(root, { mode: 0o700 });
+  return root;
+}
+
+function exportCandidate(options) {
+  const root = newDestination(options.out);
+  try {
+    const repositories = {};
+    const files = {};
+    for (const name of names) {
+      const key = name.toLowerCase();
+      repositories[name] = exportTree(root, name, options[key], options[key + "-sha"], files);
+    }
+    const scenarios = scenarioMetadata(root, files);
+    const bytes = JSON.stringify({ schema: 1, repositories, scenarios, files }, null, 2) + "\n";
+    write(path.join(root, "manifest.json"), bytes);
+    return verify(root, sha256(bytes));
+  } catch (error) {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+    throw error;
+  }
+}
+
+function main([command, ...args]) {
+  if (!["export", "verify"].includes(command)) fail("Expected export or verify. See docs/v05-pilot-release.md");
+  const keys = command === "verify" ? ["dir", "sha256"] :
+    ["out", ...names.flatMap(name => [name.toLowerCase(), name.toLowerCase() + "-sha"])];
+  const options = Object.fromEntries(keys.map(key => [key, { type: "string", multiple: true }]));
+  const { values } = parseArgs({ options, args });
+  for (const key of keys) {
+    if (values[key]?.length !== 1 || !values[key][0]) fail("Supply --" + key + " exactly once");
+    values[key] = values[key][0];
+  }
+  return command === "verify" ? verify(path.resolve(values.dir), values.sha256) : exportCandidate(values);
+}
+
+try {
+  console.log(JSON.stringify(main(process.argv.slice(2))));
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}
