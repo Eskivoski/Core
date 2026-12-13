@@ -329,6 +329,9 @@ test("dense Midway map stays legible and selectable in play and replay", { skip:
             await button.press("Enter");
             assert.equal(await button.getAttribute("aria-pressed"), "true");
             assert.equal(await button.evaluate(node => node === document.activeElement), true);
+            // The panel updates synchronously, but the chart places the selected marker on the next paint.
+            await page.waitForFunction(id => window.readMap().sprites.some(s => s.id === id && s.bounds),
+              hidden.id, { polling: "raf", timeout: 2000 });
             assert((await read(page)).sprites.some(s => s.id === hidden.id && s.bounds));
           }
           await page.locator("#urgent-locate").click();

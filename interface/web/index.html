@@ -231,6 +231,19 @@ canvas.placing-note{cursor:crosshair}
 }
 .reference-dialog{width:min(44rem,calc(100% - 2rem));max-height:85vh;overflow:auto;
   padding:1rem 1.25rem;border:1px solid var(--border);border-radius:.5rem;background:#152329}
+#actions [data-key=organization]{min-height:44px;width:100%;border-color:var(--teal);color:var(--teal);overflow-wrap:anywhere}
+#organization{width:min(26rem,calc(100% - 1rem));padding:1rem;color:var(--text);line-height:1.4;overflow-wrap:anywhere}
+#organization :is(form,fieldset,label){display:grid;min-width:0;gap:.8rem;margin:0;padding:0;border:0}
+#organization h2{margin:0;font:700 1.3rem Georgia,serif;color:var(--gold)}
+#organization label{gap:.3rem;font-weight:600}
+#organization :is(input,select,button){min-width:0;min-height:44px;font:1rem Arial}
+#organization :is(input,select){width:100%;border:1px solid var(--muted);background:#203238;color:var(--text);padding:.5rem;border-radius:4px}
+#organization :is(input,#organization-review):focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#organization-source{display:flex;align-items:center;gap:.7rem;font:1rem/1.5 Arial}
+#organization-review{margin:0;padding:.75rem;border-left:3px solid var(--gold);background:var(--bg);font:1rem/1.6 Arial}
+#organization footer{display:flex;flex-wrap:wrap;gap:.5rem}
+#organization button{flex:auto;border-color:var(--muted)}
+#organization .primary{font-weight:bold}
 .reference-dialog::backdrop{background:#081317ab}
 .reference-header{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:.75rem}
 .reference-dialog h2,.reference-dialog strong{color:#edf8fa}
@@ -403,7 +416,7 @@ canvas.placing-note{cursor:crosshair}
             </div>
             <p id="selection-detail" class="small" data-text="selectUnit">Select a unit on the map or in Units.</p>
             <div id="actions" class="controls"></div>
-            <p id="feedback" class="alert" aria-live="polite" hidden></p>
+            <p id="feedback" tabindex="-1" class="alert" aria-live="polite" hidden></p>
           </section>
           <ul id="aircraft-guide-list" class="aircraft-guide-list" hidden></ul>
           <section id="map-notes" class="aircraft-guide-list note-panel" data-i18n-label="mapNotes" hidden aria-label="Notes">
@@ -457,6 +470,29 @@ canvas.placing-note{cursor:crosshair}
 
 </aside>
 </main>
+<dialog id="organization" class="reference-dialog" aria-labelledby="organization-title" aria-describedby="organization-source">
+  <form id="organization-form">
+    <h2 id="organization-title" data-text="organizeUnit">Organize unit</h2>
+    <div id="organization-source"></div>
+    <fieldset id="organization-fields">
+      <label><span data-text="organizationAction">Action</span>
+        <select id="organization-action" autofocus></select>
+      </label>
+      <label><span id="organization-destination"></span>
+        <select id="organization-target" required></select>
+      </label>
+      <label><span id="organization-quantity"></span>
+        <input id="organization-count" type="number" inputmode="numeric" min="1" step="1" required>
+      </label>
+    </fieldset>
+    <p id="organization-review" tabindex="-1" hidden></p>
+    <footer>
+      <button id="organization-cancel" type="button" data-text="back">Close order</button>
+      <button id="organization-edit" type="button" data-text="organizationEdit" hidden>Edit</button>
+      <button id="organization-submit" type="submit" class="primary" data-text="organizationReview">Review order</button>
+    </footer>
+  </form>
+</dialog>
 <dialog id="pane-controls" class="reference-dialog instructions" aria-labelledby="title-controls">
   <div class="reference-header">
     <h2 id="title-controls" data-text="controls">Controls</h2>
