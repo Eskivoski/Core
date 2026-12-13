@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="historical-base" content="{{HISTORICAL_BASE_PATH}}">
+  <title>Battle of Britain · Eskivoski</title>
+  <link rel="stylesheet" href="{{HISTORICAL_BASE_PATH}}/visual.css">
+  <script type="module" src="{{HISTORICAL_BASE_PATH}}/pilot.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand"><span class="emblem" aria-hidden="true"></span>Eskivoski</div>
+      <label class="locale"><span id="language-label">Language</span>
+        <select id="language">
+          <option value="en" lang="en">English</option>
+          <option value="es" lang="es">Español</option>
+          <option value="de" lang="de">Deutsch</option>
+          <option value="zh-CN" lang="zh-CN">简体中文</option>
+          <option value="pt-BR" lang="pt-BR">Português</option>
+        </select>
+      </label>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="title-row">
+      <div class="title-copy"><h1 id="title" tabindex="-1">Battle of Britain</h1></div>
+      <nav class="tools"><button type="button" id="contrast" aria-pressed="false"></button><a id="rooms" hidden></a><button type="button" id="refresh" hidden></button></nav>
+    </div>
+    <p id="status" role="status">Loading…</p>
+    <p id="announcement" class="visually-hidden" role="status"></p>
+    <div id="view"></div>
+  </main>
+</body>
+</html>
