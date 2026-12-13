@@ -104,9 +104,11 @@ function clear() {
 }
 
 function failure(key) {
+  const focusWasInView = view.contains(document.activeElement);
   clear();
   authorized = false;
   setNotice(key);
+  if (focusWasInView) status.focus();
 }
 
 async function request(path, signal, input) {
