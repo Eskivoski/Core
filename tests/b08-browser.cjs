@@ -76,11 +76,28 @@ async function exercise(browser, session, width, height, observations) {
     if (output) await page.screenshot({ scale: "css", path: path.join(output, width + "-" + label + ".png") });
     assert.deepEqual(errors, []);
   };
-  async function chart(label, id, part, assignment) {
+  async function paintedView(id, frame = null) {
+    // The surviving ID and assignment can already match before a merge is
+    // painted. T06F creates a fresh card array on every renderMap call.
+    const previous = await page.evaluateHandle(() => window.t06f().cards);
+    try {
+      await page.waitForFunction(({ previous, version, frame, id }) => {
+        const view = window.t06f();
+        return view.cards !== previous && view.version === version && view.frame === frame &&
+          view.cards.some(card => card.id === id);
+      }, { previous, version: snapshot.version, frame, id }, { polling: "raf", timeout: 2000 });
+    } finally {
+      await previous.dispose();
+    }
+    return page.evaluate(sample);
+  }
+
+  async function chart(label, id, part, assignment, frame = null) {
     await selected(id);
     await row(id).locator(".counter-assignment").filter({ hasText: assignment }).waitFor();
-    await page.waitForFunction(key => window.t06f().cards.some(c => c.id === key), id);
-    const view = await page.evaluate(sample);
+    const view = await paintedView(id, frame);
+    assert.equal(view.version, snapshot.version);
+    assert.equal(view.frame, frame);
     const card = view.cards.find(c => c.id === id);
     const texts = card.lines.map(l => l.text);
     assert.deepEqual(texts, ["VF-3", part, assignment].filter(Boolean));
@@ -258,9 +275,7 @@ async function exercise(browser, session, width, height, observations) {
     await activate(el("map-center"));
     await chart("parked", child, "2/2", "Yorktown");
     const pick = async key => {
-      // Selection changes the marker layout on the next paint.
-      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      const card = (await page.evaluate(sample)).cards.find(c => c.id === key);
+      const card = (await paintedView(key)).cards.find(c => c.id === key);
       const position = { x: card.x + card.width / 2, y: card.y + card.height / 2 };
       if (touch) await el("map").tap({ position });
       else await el("map").click({ position });
@@ -281,7 +296,7 @@ async function exercise(browser, session, width, height, observations) {
     await el("replay-position").press("ArrowRight");
     await activate(row(child));
     assert.equal(await open.count(), 0);
-    await chart("replay", child, "2/2", "Yorktown");
+    await chart("replay", child, "2/2", "Yorktown", 1);
     assert.equal(sent.length, 7);
     assert.deepEqual(errors, []);
   } finally {
