@@ -40,6 +40,16 @@ async function createAir(page, p) {
   return { id, scenario: air, target, hash, url };
 }
 
+// Look up the deployed instance in Library independently of the server projection.
+function resolvedChoice(aircraft, side, { unitId, sectorId }) {
+  const instance = aircraft.find(group => group.id === unitId && group.side === side);
+  assert.ok(instance, "Missing deployed group for " + side);
+  const { designation } = instance.historical;
+  assert.match(designation, /\S/);
+  assert.notEqual(designation, unitId);
+  return { unitId, sectorId, designation };
+}
+
 // Derive the public data from the selected Library release. Independently
 // score only the choices confirmed through the two real clients.
 function airGame(t, p, players, room) {
@@ -107,7 +117,9 @@ function airGame(t, p, players, room) {
     else {
       const winner = pending.sectorId === sectorId ? "raf" : "lw";
       scores[winner] += pointsPerRound;
-      history.push({ round: history.length + 1, raf: { unitId, sectorId }, lw: pending, winner });
+      const { aircraft } = scenario.deployment;
+      history.push({ round: history.length + 1, raf: resolvedChoice(aircraft, "raf", order),
+        lw: resolvedChoice(aircraft, "lw", pending), winner });
       pending = null;
       t.diagnostic("Resolved " + JSON.stringify(history.at(-1)) + ", scores " + JSON.stringify(scores));
     }

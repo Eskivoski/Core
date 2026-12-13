@@ -30,14 +30,17 @@ async function airScreen(page, view) {
   assert.deepEqual(await client.locator(".score dd").allTextContents(), [String(game.scores.lw), String(game.scores.raf)]);
   const entries = client.locator(".history .entry");
   assert.equal(await entries.count(), game.history.length);
+  const log = await client.locator(".history").innerText();
   for (const [index, round] of game.history.toReversed().entries()) {
     const row = entries.nth(index);
     assert.deepEqual(await row.locator("strong").allTextContents(),
       ["Round " + round.round + " of " + game.rounds, names[round.winner] + " wins"]);
     for (const [line, side] of ["lw", "raf"].entries()) {
-      const sector = game.sectors.find(item => item.id === round[side].sectorId);
+      const { unitId, sectorId, designation } = round[side];
+      const sector = game.sectors.find(item => item.id === sectorId);
       const description = await row.locator("span").nth(line).innerText();
-      assert.ok(description.startsWith(names[side] + " · ") && description.endsWith(" → " + sector.label));
+      assert.equal(description, names[side] + " · " + designation + " → " + sector.label);
+      assert.ok(!log.includes(unitId), "Internal group ID in the operations log: " + unitId);
     }
   }
   assert.equal(await client.locator("[data-historical-confirm]").count(), Number(ownTurn));
@@ -117,6 +120,7 @@ test("H06 Play, two historical clients, private turns and both recovered results
   t.diagnostic("Recovered all four projections and rejected the previous boot's legal RAF order");
   await capture(pages()[0], "06-recovered");
   let final = await flight.commit("raf", first);
+  for (const [i, page] of pages().entries()) await airScreen(page, final[i]);
   for (let round = 2; round <= flight.rounds; round++) {
     await flight.commit("lw", second);
     final = await flight.commit("raf", round === 2 ? first : second);
@@ -131,6 +135,10 @@ test("H06 Play, two historical clients, private turns and both recovered results
       await result.scrollIntoViewIfNeeded();
       assert.equal(await result.getAttribute("data-historical-result"), final[i].game.winner);
       await capture(page, prefix + "-air-" + final[i].seat);
+      if (process.env.H06_OUTPUT) {
+        await frame(page).locator(".history").scrollIntoViewIfNeeded();
+        await capture(page, prefix + "-history-" + final[i].seat);
+      }
       await returnToGames(page, p, games, final[i].seat, midwayFinished);
       await capture(page, prefix + "-games-" + final[i].seat);
     }
