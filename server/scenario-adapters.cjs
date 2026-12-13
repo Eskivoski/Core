@@ -15,14 +15,21 @@ const midwayAdapter = {
   }
 };
 
-// Only this exercise has a fixed scenario ID. Midway variants share the
+// Both local pilots have fixed scenario IDs. Midway variants share the
 // production rules and still go through the full Midway composition checks.
-function selectAdapter({ id, ruleset, rulesVersion }, enableTestCircuit) {
+function selectAdapter({ id, ruleset, rulesVersion }, { enableTestCircuit, enableHistoricalPilot } = {}) {
   if (id === "t05a-circuit") {
     if (enableTestCircuit === true && ruleset === "test.air-navigation" && rulesVersion === 1) {
       return {
         content: require("./adapters/air-navigation/content.cjs"),
         createSimulation: require("./adapters/air-navigation/simulation.cjs").createSimulation
+      };
+    }
+  } else if (id === "battle-of-britain-1940") {
+    if (enableHistoricalPilot === true && ruleset === "air.sector" && rulesVersion === 1) {
+      return {
+        content: require("./adapters/historical-air/content.cjs"),
+        createSimulation: require("./adapters/historical-air/simulation.cjs").createSimulation
       };
     }
   } else if (ruleset === "aeronaval.midway" && rulesVersion === 1) {

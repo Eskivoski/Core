@@ -19,22 +19,26 @@ const circuit = {
   project: ({ engine }, room, actor) => engine.project(room, actor)
 };
 
+// Groups are pieces. The two sides own the seats, even with multiple groups.
+const historical = { ...circuit, actors: () => ["lw", "raf"] };
+
 function familyOf(context) {
   switch (context.format.metadata.scenario.ruleset) {
     case "aeronaval.midway": return midway;
     case "test.air-navigation": return circuit;
+    case "air.sector": return historical;
     default: throw new Error("Unsupported room family");
   }
 }
 
 const token = () => randomBytes(24).toString("hex");
 
-function validateCircuitSeats(room, actors) {
+function validateTurnSeats(room, actors) {
   // The adapter has already replayed the entire history. Every accepted
   // order advances exactly one seat and there are no autonomous ticks.
   if (room.version !== room.history.length || actors.some(actor =>
     room.seats[actor].revision !== room.history.filter(turn => turn.actor === actor).length ||
-    !same(room.seats[actor].recent, []))) throw new Error("Invalid circuit revisions");
+    !same(room.seats[actor].recent, []))) throw new Error("Invalid turn revisions");
 }
 
 function participants(context, room) {
@@ -50,7 +54,7 @@ function participants(context, room) {
 
 // Single writer, private directory. Each operation works on a disposable
 // recovery. Only a successful command or clock step replaces an existing file.
-function createRoomLifecycle(catalog, directory, { seatKeyFor } = {}) {
+function createRoomLifecycle(catalog, directory, { seatKeyFor, scenarioId } = {}) {
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   const file = id => path.join(directory, id + ".bin");
   const bootKey = randomBytes(32);
@@ -72,7 +76,7 @@ function createRoomLifecycle(catalog, directory, { seatKeyFor } = {}) {
   // Trusted setup only. Deliver each key privately to its assigned account.
   function create(route, options) {
     const context = route.current;
-    if (context.route !== route || catalog.context(context.format.metadata) !== context) {
+    if ((scenarioId && route.id !== scenarioId) || context.route !== route || catalog.context(context.format.metadata) !== context) {
       throw new Error("Unknown catalog route");
     }
     const actors = participants(context, options);
@@ -96,6 +100,7 @@ function createRoomLifecycle(catalog, directory, { seatKeyFor } = {}) {
       const source = file(id);
       if (!fs.lstatSync(source).isFile()) throw new Error();
       const room = deserialize(fs.readFileSync(source));
+      if (scenarioId && room.scenario?.id !== scenarioId) throw new Error("Wrong scenario");
       catalog.recover(room, id);
       const context = catalog.context(room);
       const actors = participants(context, room);
@@ -106,7 +111,7 @@ function createRoomLifecycle(catalog, directory, { seatKeyFor } = {}) {
         throw new Error("Invalid seats");
       }
       const family = familyOf(context);
-      if (family === circuit) validateCircuitSeats(room, actors);
+      if (family === circuit || family === historical) validateTurnSeats(room, actors);
       if (seatKeyFor && actors.some(actor =>
         digest(seatKeyFor(id, actor, room.players[actor])) !== room.seats[actor].hash)) {
         throw new Error("Invalid seat binding");
