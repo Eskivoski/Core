@@ -299,6 +299,7 @@
     mode = null; draft = []; marked = null; notice = null; paused = room.paused;
     lastFrame = performance.now(); lastPanel = 0; riskConfirmed = false;
     $("multi").checked = false;
+    rememberSelection(true);
     showTab("units");
     renderPanels();
     renderMap();
@@ -387,6 +388,8 @@
   }
 
   function renderPanels() {
+    rememberSelection();
+    if (organizationDialog.open) checkOrganization();
     const replay = replayFrame();
     $("clock").textContent = replay ? replayTime(replay.time) : time(game.time);
     $("replay-controls").hidden = !replay || Boolean(finalFrame && !INTERNAL_REPLAY);
@@ -656,6 +659,210 @@
     canvas.focus({ preventScroll: true });
   });
 
+  const organizationDialog = $("organization");
+  const operation = $("organization-action");
+  const destination = $("organization-target");
+  const quantity = $("organization-count");
+  const review = $("organization-review");
+  const operationLabels = {
+    split: "organizationSplit", reorganize: "organizationReorganize",
+    merge: "organizationMerge", reassign: "organizationReassign"
+  };
+  let proposal, rememberedUnit;
+
+  function organizationAvailable() {
+    return !replayFrame() && (game.phase === "play" || game.phase === "setup" && !room.ready[game.human]) &&
+      Array.isArray(game.organization?.units);
+  }
+
+  // Remember only a single live instance in this tab. The room view must
+  // still contain that instance before the client can select it again.
+  function rememberSelection(restore = false) {
+    if (!organizationAvailable()) return;
+    const key = ["midway-selection", scenarioId, roomId, game.human].join(":");
+    try {
+      if (restore) {
+        const id = sessionStorage.getItem(key);
+        const unit = id && game.flights[id];
+        if (unit?.side === game.human) {
+          selection = new Set([id]);
+          expanded.add(unit.base);
+        }
+      }
+      const id = selection.size === 1 && game.flights[first()]?.side === game.human ? first() : null;
+      if (id === rememberedUnit) return;
+      if (id) sessionStorage.setItem(key, id);
+      else sessionStorage.removeItem(key);
+      rememberedUnit = id;
+    } catch { /* Tab storage is optional. */ }
+  }
+
+  function organizationOptions() {
+    if (!organizationAvailable() || mode || selection.size !== 1) return;
+    const from = first();
+    const flight = game.flights[from];
+    if (!flight?.counter || flight.side !== game.human || !Number.isSafeInteger(flight.count) || flight.count < 1) return;
+    const unit = game.organization.units.find(u => u?.id === from);
+    if (!Array.isArray(unit?.actions)) return;
+    const options = {};
+    for (const action of Object.keys(operationLabels)) {
+      if (!unit.actions.includes(action)) continue;
+      if ((action === "split" || action === "reorganize") && flight.count < 2) continue;
+      if (action === "split") {
+        options.split = [];
+        continue;
+      }
+      const base = action === "reassign";
+      const ids = base ? unit.assignments : unit.targets?.[action];
+      if (!Array.isArray(ids)) continue;
+      const targets = [];
+      for (const id of new Set(ids)) {
+        if (typeof id !== "string" || !id || id === from) continue;
+        const target = base ? game.bases[id] : game.flights[id];
+        if (target?.side !== game.human) continue;
+        if (base) targets.push([id, unitName(target.name)]);
+        else if (target.counter) {
+          const { name, part, assignment } = counterText(target.counter);
+          targets.push([id, [name, part, assignment].filter(Boolean).join(" · ") + " (" + target.count + ")"]);
+        }
+      }
+      if (targets.length) options[action] = targets;
+    }
+    if (!Object.keys(options).length) return;
+    // A normal clock tick changes version. Invalidate only on a command
+    // revision, epoch, capability or relevant counter change.
+    const { count, counter } = flight;
+    return { from, count, options, stamp: JSON.stringify([room.epoch, room.revision, game.phase, from, count, counter, options]) };
+  }
+
+  function organizationButton() {
+    return organizationOptions() ? '<button type="button" data-key="organization" aria-haspopup="dialog">' +
+      esc(tr("organizeUnit")) + '</button>' : "";
+  }
+
+  function editOrganization() {
+    $("organization-fields").hidden = false;
+    review.hidden = $("organization-edit").hidden = true;
+    $("organization-submit").textContent = tr("organizationReview");
+    proposal.cmd = null;
+  }
+
+  function configureOrganization() {
+    const action = operation.value;
+    const targets = proposal.options[action];
+    destination.replaceChildren(...targets.map(([id, label]) => new Option(label, id)));
+    destination.parentElement.hidden = destination.disabled = !targets.length;
+    $("organization-destination").textContent = tr(action === "reassign" ? "organizationBase" : "organizationPart");
+    quantity.parentElement.hidden = quantity.disabled = action !== "split" && action !== "reorganize";
+    quantity.max = proposal.count - 1;
+    quantity.value = "1";
+    $("organization-quantity").textContent = tr("organizationQuantity", quantity.max);
+  }
+
+  function openOrganization() {
+    if (!connected || busy || organizationDialog.open) return;
+    proposal = organizationOptions();
+    if (!proposal) return;
+    const flight = game.flights[proposal.from];
+    const origin = displayedBase(flight.counter.originId);
+    updateHTML($("organization-source"), counterMarkup(flight, flight.type) + "<span>" +
+      [groupName(flight.name), tr("organizationStrength", flight.count), origin && tr("counterOrigin", origin.name)]
+        .filter(Boolean).map(esc).join("<br>") + "</span>");
+    operation.replaceChildren(...Object.keys(proposal.options).map(key => new Option(tr(operationLabels[key]), key)));
+    editOrganization();
+    configureOrganization();
+    organizationDialog.showModal();
+  }
+
+  function checkOrganization() {
+    if (!organizationDialog.open) return false;
+    if (connected && !busy && proposal.stamp === organizationOptions()?.stamp) return true;
+    organizationDialog.close();
+    notice = message(connected ? "onlineStateChanged" : "onlineReconnecting");
+    return false;
+  }
+
+  function reviewOrganization() {
+    const { from, count, options } = proposal;
+    const action = operation.value;
+    if (!Object.hasOwn(options, action)) return;
+    const cmd = { kind: "organization", action, from };
+    if (action === "split" || action === "reorganize") {
+      cmd.count = quantity.valueAsNumber;
+      if (!Number.isSafeInteger(cmd.count) || cmd.count < 1 || cmd.count >= count) return;
+    }
+    let summary;
+    if (action === "split") summary = tr("organizationDetach", cmd.count, count - cmd.count);
+    else {
+      const target = options[action].find(([id]) => id === destination.value);
+      if (!target) return;
+      if (action === "reassign") {
+        cmd.assignmentId = target[0];
+        summary = tr("organizationRequest", counterText(game.flights[from].counter).assignment, target[1]);
+      } else {
+        cmd.to = target[0];
+        summary = action === "merge" ? tr("organizationJoin", count, target[1]) :
+          tr("organizationMove", cmd.count, target[1], count - cmd.count);
+      }
+    }
+    proposal.cmd = cmd;
+    review.textContent = tr(operationLabels[action]) + " · " + summary;
+    $("organization-fields").hidden = true;
+    review.hidden = $("organization-edit").hidden = false;
+    $("organization-submit").textContent = tr("organizationConfirm");
+    review.focus();
+  }
+
+  async function sendOrganization(cmd) {
+    const before = game.flights;
+    const source = before[cmd.from];
+    organizationDialog.close();
+    notice = message("organizationWaiting");
+    renderPanels();
+    $("feedback").focus();
+    const reply = await remote(cmd);
+    if (leaving || replayFrame() || game.phase === "end") return;
+    // Do not steal a selection the player made while waiting for Core.
+    if (selection.size !== 1 || first() !== cmd.from || mode) return;
+    if (!reply?.game) {
+      if (!game.flights[cmd.from]) selection.clear();
+      notice = message(roomError || "cannotOrder");
+    } else {
+      let id = cmd.action === "merge" ? cmd.to : cmd.from;
+      if (cmd.action === "split") {
+        const added = roster().filter(g => !Object.hasOwn(before, g.id) && g.counter?.part && !g.name.diverted &&
+          g.counter.entryId === source.counter.entryId && (!g.counter.parentId || g.counter.parentId === cmd.from));
+        if (added.length === 1) id = added[0].id;
+      }
+      const unit = game.flights[id];
+      if (unit?.side === game.human) {
+        selection = new Set([id]);
+        expanded.add(unit.base);
+      } else selection.clear();
+      notice = () => {
+        const counter = game.flights[cmd.from]?.counter;
+        return cmd.assignmentId && counter && counter.assignmentId === source.counter.assignmentId ?
+          tr("organizationPending", counterText(counter).assignment) : tr("organizationAccepted");
+      };
+    }
+    renderPanels();
+    if (document.activeElement === $("feedback")) $("feedback").scrollIntoView({ block: "nearest" });
+  }
+
+  operation.addEventListener("change", configureOrganization);
+  $("organization-cancel").addEventListener("click", () => organizationDialog.close());
+  $("organization-edit").addEventListener("click", () => { editOrganization(); operation.focus(); });
+  organizationDialog.addEventListener("keydown", event => {
+    event.stopPropagation();
+    if (event.key === "Enter" && event.repeat) event.preventDefault();
+  });
+  $("organization-form").addEventListener("submit", event => {
+    event.preventDefault();
+    if (!checkOrganization()) return;
+    if (!proposal.cmd) reviewOrganization();
+    else sendOrganization(proposal.cmd);
+  });
+
   function actions() {
     const groups = selectedGroups();
     const ships = selectedShips();
@@ -690,7 +897,7 @@
       if (mode) commands.push(action("back"));
       renderSelectionTitle(title, selection.size === 1 ? (groups[0] ?? selected) : null);
       showSelectionDetail(detail, g, !g?.opening);
-      updateHTML($("actions"), commands.join(""));
+      updateHTML($("actions"), organizationButton() + commands.join(""));
       return;
     }
     if (ships.length > 1) {
@@ -760,7 +967,7 @@
     if (mode) commands.push(action("back"));
     renderSelectionTitle(title, selection.size === 1 ? (groups[0] ?? selected) : null);
     showSelectionDetail(detail, groups.length === 1 && !selected ? groups[0] : null);
-    updateHTML($("actions"), game.phase === "play" || loss ? commands.join("") : "");
+    updateHTML($("actions"), game.phase === "play" || loss ? organizationButton() + commands.join("") : "");
   }
 
   function renderSelectionTitle(title, unit) {
@@ -1146,15 +1353,31 @@
     const detailed = camera.zoom >= (narrowMap() ? 7 : 6);
     // Anchor a selected ground operation at its base. Only its counter can be
     // placed there, so overflow cannot make a parked flight appear airborne.
-    if (detailed) {
+    const pilot = Array.isArray(game.organization?.units);
+    if (detailed || (pilot && camera.zoom >= counterZoom)) {
       const replay = replayFrame();
-      for (const id of selection) {
-        const unit = replay ? replay.flights.find(g => g.id === id) : game.flights[id];
-        const countdown = unit?.counter && counterCountdown(unit);
-        if (!countdown) continue;
+      const flight = id => replay ? replay.flights.find(g => g.id === id) : game.flights[id];
+      const selected = selection.size === 1 && flight(first());
+      const ids = new Set(selection);
+      // Show parked siblings from this projection at their respective bases.
+      // A shared designation or an automatic diversion is not a player split.
+      if (pilot && selected?.counter?.part && !selected.name.diverted) {
+        for (const peer of replay?.flights ?? roster()) {
+          if (peer.counter?.part && !peer.name.diverted && peer.side === selected.side &&
+              peer.counter.entryId === selected.counter.entryId) ids.add(peer.id);
+        }
+      }
+      for (const id of ids) {
+        const unit = flight(id);
+        const countdown = detailed && selection.has(id) && unit?.counter && counterCountdown(unit);
+        const organized = pilot && unit?.counter && !unit.name.diverted && unit.state !== "lost" && unit.state !== "air" &&
+          (replay ? replayView === "all" || unit.side === replayView : unit.side === game.human) &&
+          (unit.counter.part || unit.counter.parentId || (!replay && game.organization.units.some(u => u?.id === id))) &&
+          !sprites.some(sprite => sprite.id === id);
+        if (!countdown && !organized) continue;
         const base = sprites.find(sprite => sprite.kind === "own" && sprite.id === unit.base);
         if (base) sprites.push({ p: base.p, kind: "own", unit, id, type: unit.type, color: factionColor[unit.side],
-          selected: true, counterOnly: true, countdown });
+          selected: selection.has(id), counterOnly: true, organized, countdown });
       }
     }
     const area = { x: 0, y: 0, width: canvas.width, height: canvas.height };
@@ -1212,7 +1435,7 @@
           });
         };
         if (detailed && placeCounter(true)) continue;
-        if (!sprite.fixed && !sprite.counterOnly && placeCounter(false)) continue;
+        if (!sprite.fixed && (!sprite.counterOnly || sprite.organized) && placeCounter(false)) continue;
       }
       if (sprite.fixed || sprite.counterOnly) continue;
 
@@ -1772,6 +1995,7 @@
   }
 
   async function action(key) {
+    if (key === "organization") return openOrganization();
     if (key === "noteLoss") {
       const ship = game.bases[first()];
       const group = game.flights[first()];
@@ -1925,8 +2149,13 @@
   function selectedAnchor() {
     if (selection.size !== 1) return null;
     const id = first();
-    return sprites.find(s => s.kind === "own" && s.id === id && s.unit &&
+    const marker = key => sprites.find(s => s.kind === "own" && s.id === key && s.unit &&
       Number.isFinite(s.p.x) && Number.isFinite(s.p.y))?.p;
+    const anchor = marker(id);
+    if (anchor || !organizationAvailable()) return anchor;
+    const unit = game.flights[id];
+    if (unit?.state === "ready" && game.organization.units.some(u => u?.id === id)) return marker(unit.base);
+    return null;
   }
 
   function updateMapNavigation() {
@@ -2151,7 +2380,9 @@
         } else notice = message("patrolInvalidPoint");
         renderPanels(); return;
       }
-      const hit = deploymentUnitAt(click)?.id;
+      // Parked counters can be selected during setup but never dragged
+      // as if they were ships or opening patrols.
+      const hit = spritesAt(click).find(sprite => sprite.organized)?.id ?? deploymentUnitAt(click)?.id;
       if (hit && hit !== first()) select(hit, false);
       return;
     }
@@ -2973,7 +3204,19 @@
       $("online-lobby").hidden = true;
       $("game-header").hidden = $("game-area").hidden = false;
       init(room.game);
-    } else if (changed) game = room.game;
+    } else if (changed) {
+      const previous = game;
+      game = room.game;
+      if (previous.organization && !replayFrame() && !busy) {
+        for (const id of selection) {
+          if (previous.flights[id] && !game.flights[id]) {
+            selection.delete(id);
+            mode = null; draft = []; searchAim = null; riskConfirmed = false;
+            notice = message("onlineStateChanged");
+          }
+        }
+      }
+    }
     if (phaseChanged) {
       deploymentDrag = null;
       mapNotes.clearPlacement();
@@ -3012,6 +3255,7 @@
     // Drop the old perspective, chat and invitation before rechecking access.
     if (leaving) return;
     leaving = true;
+    if (organizationDialog.open) organizationDialog.close();
     clearMapStatus();
     mapView.textContent = "";
     connected = false;
