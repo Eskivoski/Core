@@ -97,8 +97,9 @@ Website's connected IDs and relative bases. Keep Midway at the account base
 (`PUBLIC_BASE_PATH`). Use one unique child segment with a trailing slash for
 each additional entry. API, login, demo, room and preview paths are reserved.
 The default server accepts the Midway v1 rules adapter. The
-[local circuit pilot](../docs/t05h-circuit-pilot.md) adds one fictional
-exercise under explicit loopback-only settings. Startup validates all
+[local circuit pilot](../docs/t05h-circuit-pilot.md) and
+[historical air pilot](../docs/h03-historical-rooms.md) each require a
+separate loopback-only opt-in and private roster. Startup validates all
 configured releases. Omit an unavailable archive to keep unrelated rooms running.
 
 Use `?scenarioId=<id>` on Play, demo and room links and include `scenarioId` in

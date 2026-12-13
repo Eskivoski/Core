@@ -12,8 +12,9 @@ const reserved = new Set(["api", "partida", "demo", "login", "web"]);
 
 // Only operator-supplied paths enter the loader. A route selects the current
 // release for creation. Existing rooms are indexed by their T03 fingerprint.
-function createCatalog({ file, library, singleId = midway, basePath = "" }, { enableTestCircuit = false } = {}) {
-  const choose = identity => selectAdapter(identity, enableTestCircuit);
+function createCatalog({ file, library, singleId = midway, basePath = "" },
+  { enableTestCircuit, enableHistoricalPilot } = {}) {
+  const choose = identity => selectAdapter(identity, { enableTestCircuit, enableHistoricalPilot });
   const entries = file ? JSON.parse(fs.readFileSync(file, "utf8")) : [{ id: singleId, launchBase: "./" }];
   assert.ok(Array.isArray(entries) && entries.length, "Empty scenario catalog");
   const routes = new Map();
