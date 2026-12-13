@@ -1,5 +1,11 @@
 # Check scenario revisions before activation or rollback
 
+This inventory supports unversioned IC 004 and standard Midway 1 / 1
+rooms. It rejects organized Midway 2 / 2 and catalogs that require the
+circuit or historical air adapters. It does not descend into either
+pilot's save directory. See the [reader matrix and compatibility tests](v02-compatibility.md)
+for the separate recovery paths and their prerequisites.
+
 Run from the intended Core checkout with Node 24 and **trusted, offline copies**.
 Use a complete, stable snapshot of the private catalog, all its Library roots
 and the top level of the saves directory. Keep the relative layout. Do not
