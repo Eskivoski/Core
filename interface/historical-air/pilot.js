@@ -1,5 +1,6 @@
 // Use the T05I session and Play lifecycle on the historical family route.
 import { render, sides, validate } from "./game.js";
+import { overview } from "./chart.js";
 import { messages } from "./messages.js";
 
 const scenario = "battle-of-britain-1940";
@@ -10,7 +11,8 @@ const idPattern = /^[a-f0-9]{24}$/;
 const room = /^\/partida\/([a-f0-9]{24})$/.exec(location.pathname.slice(base.length))?.[1];
 const roomPath = id => base + (id ? "/partida/" + id : "/") + query;
 const playFrame = window.frameElement?.hasAttribute("data-demo-frame") ? parent : null;
-const clientIsVisible = () => !document.hidden && !leaving && (!playFrame || playRouteMatches());
+const clientIsVisible = () => !document.hidden && !leaving && location.pathname + location.search === roomPath(room) &&
+  (!playFrame || playRouteMatches());
 const preference = "midway-language";
 const pollMs = 2000;
 const languageMenu = document.querySelector("#language");
@@ -166,13 +168,21 @@ function roomView(data) {
 }
 
 function drawLobby(root, snapshot) {
-  root.append(element("p", text("lobbyHelp"), "intro"));
+  const briefing = element("section", "", "briefing panel");
+  const copy = element("div");
+  const sheet = element("div", "", "sheet");
+  sheet.setAttribute("aria-hidden", "true");
+  sheet.append(element("canvas"));
+  const date = new Intl.DateTimeFormat(language, { dateStyle: "long" }).format(new Date(1940, 8, 15));
+  copy.append(element("h2", date), element("p", text("lobbyHelp"), "intro"), element("p", text("rules"), "intro"));
   const create = button(text("create"), () => {
     if (display === snapshot && authorized && !active?.writing) update({ scenarioId: scenario, mode: "local" });
   }, "primary");
   create.dataset.historicalCreate = "";
   create.dataset.focus = "create";
-  root.append(create);
+  copy.append(create);
+  briefing.append(copy, sheet);
+  root.append(briefing);
   const list = element("section", "", "panel saved");
   list.append(element("h2", text("rooms")));
   if (snapshot.length === 0) list.append(element("p", text("empty")));
@@ -191,6 +201,7 @@ function drawLobby(root, snapshot) {
     list.append(entries);
   }
   root.append(list);
+  return { chart: overview(sheet), focus: create };
 }
 
 function draw(snapshot, focusTurn = false) {
@@ -207,7 +218,7 @@ function draw(snapshot, focusTurn = false) {
     };
     turn = render(next, snapshot, { text, element, button, submit, presentation });
   } else {
-    drawLobby(next, snapshot);
+    turn = drawLobby(next, snapshot);
   }
   display = snapshot;
   view.replaceChildren(next);
@@ -217,7 +228,7 @@ function draw(snapshot, focusTurn = false) {
   if (announcement.textContent !== label) announcement.textContent = label;
   if (focusTurn) turn.focus.focus();
   else if (currentFocus) {
-    (view.querySelector('[data-focus="' + CSS.escape(currentFocus) + '"]') ?? turn?.focus ?? title)
+    (view.querySelector('[data-focus="' + CSS.escape(currentFocus) + '"]:not(:disabled)') ?? turn?.focus ?? title)
       .focus({ preventScroll: true });
   }
 }

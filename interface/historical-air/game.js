@@ -13,13 +13,15 @@ export function validate(game, seat) {
   const own = id => units.some(item => item.id === id);
   const resolved = entry => isSide(entry.winner) && ["raf", "lw"].every(side =>
     typeof entry[side]?.unitId === "string" && sector(entry[side].sectorId)) && own(entry[seat].unitId);
-  if (!(finished ? active === null && (winner === "draw" || isSide(winner))
+  if (!(finished ? active === null && round === rounds && (winner === "draw" || isSide(winner))
     : phase === "play" && isSide(active) && winner === null) ||
+    !Object.keys(sides).every(side => Number.isSafeInteger(game.scores[side]) && game.scores[side] >= 0) ||
     !Number.isInteger(round) || round < 1 || round > rounds || !Number.isInteger(rounds) ||
     !sectors.length || !sectors.every(point) || !bases.every(base => base.side === seat && point(base)) ||
     !units.length || !units.every(unit => unit.side === seat && bases.some(base => unit.base === base.id) &&
       color(unit.face) && color(unit.ink) && /^data:image\/svg\+xml[;,]/i.test(unit.silhouette)) ||
-    !actions.every(order => seat === active && order.action === "commit" && own(order.unitId) && sector(order.sectorId)) ||
+    !actions.every(order => seat === active && Object.keys(order).length === 3 &&
+      order.action === "commit" && own(order.unitId) && sector(order.sectorId)) ||
     history.length !== (finished ? rounds : round - 1) ||
     !history.every((entry, index) => entry.round === index + 1 && resolved(entry))) {
     throw new Error("Invalid seat projection");
@@ -144,7 +146,8 @@ export function render(root, { game, seat }, tools) {
     row.append(element("strong", text("round", { ...game, round: entry.round })));
     for (const side of ["lw", "raf"]) {
       const { unitId, sectorId } = entry[side];
-      row.append(element("span", sides[side] + " · " + unitName(unitId) + " → " + sectorName(sectorId)));
+      const label = side === seat ? unitName(unitId) : unitId;
+      row.append(element("span", sides[side] + " · " + label + " → " + sectorName(sectorId)));
     }
     row.append(element("strong", text("win", { side: sides[entry.winner] })));
     log.append(row);

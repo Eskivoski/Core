@@ -31,7 +31,7 @@ function draw(surface, pins, zoom) {
   const height = surface.clientHeight;
   const canvas = surface.querySelector("canvas");
   const ctx = canvas.getContext("2d");
-  const ratio = Math.min(devicePixelRatio, 2);
+  const ratio = Math.min(devicePixelRatio, 2, 4096 / width, 3072 / height);
   canvas.width = width * ratio;
   canvas.height = height * ratio;
   ctx.scale(ratio, ratio);
@@ -59,7 +59,12 @@ function draw(surface, pins, zoom) {
   }
   ctx.lineJoin = "round";
   for (const coast of [england, wight, france]) {
+    // Narrow, parallel tints like the water lines on a printed chart.
+    line(coast, "shoal", 17, "land");
+    line(coast, "sea", 14, "land");
     line(coast, "shoal", 10, "land");
+    line(coast, "sea", 7, "land");
+    line(coast, "shoal", 5, "land");
     line(coast, "coast", 1.6, "land");
   }
   line(thames, "coast", zoom);
@@ -75,8 +80,8 @@ function draw(surface, pins, zoom) {
   }
   for (let lat = Math.floor(south) - 5; lat < north + 5; lat += step) {
     line([[west - 5, lat], [east + 5, lat]], "grid", 1);
-    if (y(lat) > 72 && y(lat) < height - 12 && lat % (step * 2) === 0) {
-      ctx.fillText(lat + "°N", 29, y(lat) - 4);
+    if (width > 380 && y(lat) > 72 && y(lat) < height - 12 && lat % (step * 2) === 0) {
+      ctx.fillText(lat + "°N", 32, y(lat) - 4);
     }
   }
   ctx.fillText("N", 26, 19);
@@ -87,7 +92,11 @@ function draw(surface, pins, zoom) {
   ctx.lineTo(18, 52);
   ctx.fill();
 
-  const boxes = [];
+  const boxes = [{ left: 0, top: 0, right: 36, bottom: 52 }];
+  for (const { point } of pins) {
+    const px = x(point.lon), py = y(point.lat);
+    boxes.push({ left: px - 3, top: py - 3, right: px + 3, bottom: py + 3 });
+  }
   function free(left, top, w, h) {
     return left >= 8 && top >= 8 && left + w <= width - 8 && top + h <= height - 8 &&
       boxes.every(b => left + w + 9 < b.left || left > b.right + 9 || top + h + 9 < b.top || top > b.bottom + 9);
@@ -97,8 +106,8 @@ function draw(surface, pins, zoom) {
     const w = node.offsetWidth, h = node.offsetHeight;
     const px = x(point.lon), py = y(point.lat);
     let best = Infinity, left = 0, top = 0;
-    for (let row = 10; row <= height - h - 8; row += 8) {
-      for (let col = 10; col <= width - w - 8; col += 8) {
+    for (let row = 30; row <= height - h - 10; row += 8) {
+      for (let col = width > 380 ? 60 : 10; col <= width - w - 10; col += 8) {
         const d = (col + w / 2 - px) ** 2 + (row + h / 2 - py) ** 2;
         if (d < best && free(col, row, w, h)) {
           left = col;
@@ -111,7 +120,7 @@ function draw(surface, pins, zoom) {
     node.style.top = top + "px";
     boxes.push({ left, top, right: left + w, bottom: top + h });
     ctx.strokeStyle = ctx.fillStyle = color("ink");
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(px, py);
     ctx.lineTo(left + w / 2, top + h / 2);
@@ -125,13 +134,47 @@ function draw(surface, pins, zoom) {
     ["Folkestone", 1.17, 51.08], ["Rye", .73, 50.95], ["Boulogne", 1.61, 50.73]];
   ctx.fillStyle = color("cartography");
   for (const [name, lon, lat] of towns.slice(0, zoom * 3)) {
+    if (pins.some(pin => pin.point.label === name)) continue;
     const w = ctx.measureText(name).width;
     const left = x(lon) - w / 2, top = y(lat) - 20;
     if (left < 54 || top < 26 || !free(left, top, w, 24)) continue;
     boxes.push({ left, top, right: left + w, bottom: top + 24 });
     ctx.fillRect(x(lon) - 2, y(lat) - 2, 4, 4);
+    ctx.strokeStyle = color("land");
+    ctx.lineWidth = 3;
+    ctx.strokeText(name, x(lon), y(lat) - 7);
     ctx.fillText(name, x(lon), y(lat) - 7);
   }
+}
+
+// Show the same geographic sheet before a seat projection is available.
+export function overview(surface) {
+  const paint = () => draw(surface, [], 1);
+  return watch(surface, paint);
+}
+
+function watch(target, layout) {
+  const observer = new ResizeObserver(layout);
+  const palette = new MutationObserver(layout);
+  return {
+    connect() {
+      layout();
+      observer.observe(target);
+      palette.observe(document.documentElement, { attributeFilter: ["class"] });
+    },
+    disconnect() {
+      observer.disconnect();
+      palette.disconnect();
+    }
+  };
+}
+
+function centered(nodes, offset, size, available) {
+  const start = Math.min(...nodes.map(node => node[offset]));
+  const end = Math.max(...nodes.map(node => node[offset] + node[size]));
+  if (end - start + 20 <= available) return (start + end - available) / 2;
+  const last = nodes.at(-1);
+  return last[offset] + (last[size] - available) / 2;
 }
 
 export function operationsChart(pins, { button, element, presentation, text }) {
@@ -148,6 +191,7 @@ export function operationsChart(pins, { button, element, presentation, text }) {
   for (const { node, kind, point } of pins) {
     node.className = "pin " + kind;
     node.title = point.label + " · " + point.lat + "°, " + point.lon + "°";
+    if (node.tagName === "BUTTON") node.setAttribute("aria-description", node.title);
     surface.append(node);
   }
   viewport.append(surface);
@@ -160,7 +204,11 @@ export function operationsChart(pins, { button, element, presentation, text }) {
       const top = viewport.scrollTop * factor + viewport.clientHeight * (factor - 1) / 2;
       presentation.zoom += delta;
       layout();
-      viewport.scrollTo(left, top);
+      const selected = [...surface.querySelectorAll("[aria-pressed=true]")];
+      if (selected.length) viewport.scrollTo(
+        centered(selected, "offsetLeft", "offsetWidth", viewport.clientWidth),
+        centered(selected, "offsetTop", "offsetHeight", viewport.clientHeight));
+      else viewport.scrollTo(left, top);
       if (control.disabled) (delta > 0 ? minus : plus).focus({ preventScroll: true });
     });
     control.dataset.focus = key;
@@ -182,19 +230,15 @@ export function operationsChart(pins, { button, element, presentation, text }) {
     surface.style.height = z * 100 + "%";
     draw(surface, pins, z);
   }
-  const observer = new ResizeObserver(layout);
-  const palette = new MutationObserver(layout);
+  const watcher = watch(viewport, layout);
   return {
     panel,
     connect() {
-      layout();
+      watcher.connect();
       viewport.scrollTo(presentation.left, presentation.top);
-      observer.observe(viewport);
-      palette.observe(document.documentElement, { attributeFilter: ["class"] });
     },
     disconnect() {
-      observer.disconnect();
-      palette.disconnect();
+      watcher.disconnect();
       presentation.left = viewport.scrollLeft;
       presentation.top = viewport.scrollTop;
     }
