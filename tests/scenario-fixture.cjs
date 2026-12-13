@@ -75,8 +75,25 @@ function temporary(t) {
   return root;
 }
 
-async function fixture(t, { website, payments = false, pilot = false, legacy = false } = {}) {
+function fixture(t, { website, payments, pilot, legacy } = {}) {
+  return localServer(t, { payments, pilot, legacy, prepare({ root }) {
+    const original = variant(root, "old", 2, 2);
+    const catalogFile = catalog(root, original, [], legacy ? legacyLibrary(t) : library);
+    return { original, catalogFile, website };
+  } });
+}
+
+// Keep the test identities, OTP stub, isolated process and restart semantics
+// common to both catalogs. Prepare private files once, before the first boot.
+async function localServer(t, { prepare, payments = false, pilot = false, legacy = false,
+  basePath = bases[midway], serverFile = path.join(__dirname, "../server/server.cjs") }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "t04b-server-"));
+  t.after(async () => {
+    await stop();
+    auth?.close();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  });
+  let child, origin, logs, auth;
   const file = path.join(root, "access.json");
   const saves = path.join(root, "saves");
   const secret = path.join(root, "auth.key");
@@ -87,15 +104,14 @@ async function fixture(t, { website, payments = false, pilot = false, legacy = f
   const grant = { status: "approved", expiresAt: Date.now() + 3600000 };
   const host = { enabled: true, subscriptions: { [midway]: grant, [synthetic]: grant } };
   const store = { schemaVersion: 1, references: {}, accounts: { [hostId]: host } };
+  const { original, catalogFile, website, settings } = prepare({ root, users, host, store });
   const saveStore = () => write(file, store);
   saveStore();
   fs.writeFileSync(secret, randomBytes(32).toString("hex"));
   // P1 developer path, with no merchants, plans or subscriptions to call.
   write(config, { version: 2, environment: "sandbox", merchants: {}, plans: {}, subscriptions: {},
     developers: { [hostId]: "host@example.test" } });
-  const original = variant(root, "old", 2, 2);
-  const catalogFile = catalog(root, original, [], legacy ? legacyLibrary(t) : library);
-  const auth = http.createServer(async (req, res) => {
+  auth = http.createServer(async (req, res) => {
     let source = "";
     for await (const chunk of req) source += chunk;
     const { email, token } = JSON.parse(source);
@@ -107,21 +123,15 @@ async function fixture(t, { website, payments = false, pilot = false, legacy = f
     res.end(JSON.stringify(req.url === "/otp" ? {} : { access_token: "local", expires_in: 3600,
       user: { id: users[email], email, email_confirmed_at: new Date().toISOString() } }));
   });
-  let child, origin, logs;
   async function stop() {
     if (!child || child.exitCode !== null || child.signalCode !== null) return;
     const closed = once(child, "close");
     child.kill();
     await closed;
   }
-  t.after(async () => {
-    await stop();
-    auth.close();
-    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
-  });
   auth.listen(0, "127.0.0.1");
   await once(auth, "listening");
-  async function start({ legacy = false, coreServer = path.join(__dirname, "../server/server.cjs") } = {}) {
+  async function start({ legacy = false, coreServer = serverFile } = {}) {
     await stop();
     // Isolate from machine deployment settings. PUBLIC_ORIGIN must be the
     // browser's actual origin, so reserve a loopback port before spawning.
@@ -133,7 +143,7 @@ async function fixture(t, { website, payments = false, pilot = false, legacy = f
     origin = "http://127.0.0.1:" + port;
     const server = legacy ? process.env.MIDWAY_LEGACY_SERVER : coreServer;
     child = spawn(process.execPath, [server], {
-      env: { HOST: "127.0.0.1", PORT: String(port), PUBLIC_ORIGIN: origin, PUBLIC_BASE_PATH: legacy ? "/old" : bases[midway],
+      env: { ...settings, HOST: "127.0.0.1", PORT: String(port), PUBLIC_ORIGIN: origin, PUBLIC_BASE_PATH: legacy ? "/old" : basePath,
         PREVIOUS_BASE_PATHS: "/old", LIBRARY_DIR: library, DATA_DIR: saves, SCENARIO_CATALOG_FILE: catalogFile,
         MIDWAY_ACCESS_FILE: file,
         ...(pilot ? { MIDWAY_PILOT_LOGIN: "1" } : {
@@ -176,4 +186,4 @@ async function fixture(t, { website, payments = false, pilot = false, legacy = f
     get origin() { return origin; } };
 }
 
-module.exports = { library, legacyLibrary, midway, synthetic, bases, variant, catalog, temporary, fixture };
+module.exports = { library, legacyLibrary, midway, synthetic, bases, variant, catalog, temporary, fixture, localServer };
