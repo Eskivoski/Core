@@ -118,7 +118,7 @@ test("H02 all pending choices yield identical public views and remain isolated a
   assert.deepEqual(untouched, create());
 });
 
-test("H02 plays every two-round path through a fresh format after each order", t => {
+test("H02 plays all two-round sector combinations through a fresh format after each order", t => {
   const root = fixture(t);
   const { engine, create } = load(root);
   const fresh = load(root);
@@ -166,4 +166,204 @@ test("H02 plays every two-round path through a fresh format after each order", t
     }
   }
   assert.deepEqual(outcomes, { raf: 4, lw: 4, draw: 8 });
+});
+
+test("H02 rejects incompatible scenarios, groups, map entries and scoring before play", t => {
+  const { scenario } = load(fixture(t));
+  for (const [edit, error] of [
+    [s => s.manifest.id = "t05a-circuit", /scenario/],
+    [s => s.manifest.ruleset = "aeronaval.midway", /ruleset/],
+    [s => s.manifest.rulesVersion++, /ruleset/],
+    [s => s.manifest.modes.push("demo"), /local mode/],
+    [s => s.deployment.surface = [], /aircraft-only/],
+    [s => s.deployment.aircraft[0].demoCount = 1, /group field/],
+    [s => s.deployment.aircraft.shift(), /Missing group/],
+    [s => s.deployment.aircraft[0].base = "lw-home", /group base/],
+    [s => s.deployment.aircraft[0].base = "missing", /group base/],
+    [s => s.deployment.aircraft[0].side = "other", /group base/],
+    [s => s.deployment.aircraft[0].typeId = "other", /group reference/],
+    [s => s.deployment.aircraft.push(s.deployment.aircraft[1]), /group reference/],
+    [s => s.elements.clear(), /group reference/],
+    [s => s.elements.set("unused", "test.tile"), /Unbound group/],
+    [s => s.counters.delete("two"), /counter reference/],
+    [s => s.counters.get("two").designation = "Other", /counter reference/],
+    [s => s.counters.get("two").origin = "raf-home", /counter reference/],
+    [s => s.units["test.tile"].kind = "air", /aircraft type/],
+    [s => s.units["test.tile"].capabilities = ["advance", "circle"], /capability/],
+    [s => s.units["test.tile"].capabilities = { commit: false }, /capability/],
+    [s => s.units["test.tile"].capabilities = "commit", /capability/],
+    [s => s.units["test.tile"].capabilities = ["commit", false], /capability/],
+    [s => s.artwork["test.tile"].paths[0].d += '" onload="run()', /path data/],
+    [s => s.artwork["test.tile"].paths[0].rule = "unexpected", /fill rule/],
+    [s => s.map.bases[1].id = "raf-home", /Duplicate location/],
+    [s => s.map.bases[1].side = "other", /base side/],
+    [s => s.map.sectors.pop(), /distinct/],
+    [s => s.map.sectors[1].id = "a", /Duplicate location/],
+    [s => s.map.sectors[0].lat = -91, /coordinates/],
+    [s => s.map.bases[1].lon = 181, /coordinates/],
+    [s => s.map.bases[1].lat = "1", /coordinates/],
+    [s => s.objectives.rounds = 0, /round count/],
+    [s => s.objectives.rounds = 1.5, /round count/],
+    [s => s.objectives.rounds = Number.MAX_SAFE_INTEGER, /round count/],
+    [s => s.balance.pointsPerRound = -1, /scoring/],
+    [s => s.balance.pointsPerRound = 1.5, /scoring/],
+    [s => s.balance.pointsPerRound = Number.MAX_SAFE_INTEGER, /scoring/]
+  ]) {
+    const broken = structuredClone(scenario);
+    edit(broken);
+    assert.throws(() => createSimulation(broken), error);
+  }
+});
+
+test("H02 uses the configured round limit and points regardless of group order or unrelated capabilities", t => {
+  const { scenario } = load(fixture(t));
+  scenario.deployment.aircraft.reverse();
+  scenario.objectives.rounds = 1;
+  scenario.balance.pointsPerRound = 7;
+  scenario.units["test.tile"].capabilities = { commit: true, advance: true };
+  const { engine } = createSimulation(scenario);
+  const room = engine.create();
+  assert.equal(room.state.active, "lw");
+  assert.ok(engine.project(room, "lw").actions.every(action => action.action === "commit"));
+  engine.act(room, "lw", order("three", "b"));
+  engine.act(room, "raf", order("one", "a"));
+  assert.equal(room.state.winner, "lw");
+  assert.deepEqual(room.state.scores, { raf: 0, lw: 7 });
+});
+
+test("H02 validates references through the common loader and honors a per-group profile", t => {
+  const root = fixture(t);
+  const dir = path.join(root, "scenarios", id);
+  const file = path.join(dir, "deployment.json");
+  const { scenario, format } = load(root);
+  for (const [edit, error] of [
+    [d => d.aircraft[0].id = "two", /Duplicate content ID/],
+    [d => d.aircraft[0].typeId = "test.missing", /Unknown unit ID/],
+    [d => delete d.aircraft[0].historical, /counter reference/],
+    [d => d.aircraft[0].historical.affiliation = "other", /Unknown counter affiliation/],
+    [d => d.aircraft[0].historical.profileId = "other", /Unknown visual profile/],
+    [d => d.aircraft[0].historical.designation = "", /Invalid historical designation/],
+    [d => d.unitOverrides = { "test.tile": { speed: 42 } }, /Invalid unit override/]
+  ]) {
+    const broken = structuredClone(scenario.deployment);
+    edit(broken);
+    fs.writeFileSync(file, JSON.stringify(broken));
+    assert.throws(() => load(root), error);
+  }
+  const changed = structuredClone(scenario.deployment);
+  changed.aircraft[2].historical.profileId = "light";
+  fs.writeFileSync(file, JSON.stringify(changed));
+  const variant = load(root);
+  assert.notDeepEqual(variant.format.metadata.definition, format.metadata.definition);
+  const [first, second] = variant.engine.project(variant.create(), "lw").units;
+  assert.equal(first.ink, "#eeeeee");
+  assert.equal(second.ink, "#111111");
+  assert.notEqual(first.silhouette, second.silhouette);
+});
+
+test("H02 rejects nonlocal artwork and active SVG content even beside a valid path", t => {
+  const root = fixture(t);
+  const file = path.join(root, "units/air/silhouettes/tile.svg");
+  for (const source of [
+    svg.replace("<svg ", '<svg onload="run()" '),
+    svg.replace("<path ", '<path onclick="run()" '),
+    svg.replace("#ffffff", "url(#other)"),
+    svg.replace("<path ", '<path style="display:block" '),
+    svg.replace("</svg>", '<image href="https://example.test/other.svg"/></svg>'),
+    svg.replace("</svg>", '<use href="#external"/></svg>'),
+    svg.replace("</svg>", "<script>run()</script></svg>"),
+    svg.replace("</svg>", '<animate attributeName="d"/></svg>'),
+    svg.replace("<title>", "<title><script>run()</script>"),
+    '<!DOCTYPE svg>' + svg,
+    svg + svg,
+    svg.replace("M1", "M&#49;"),
+    svg.replace("0 0 10 10", "0 0 10 0"),
+    svg.replace("M1 1L9 5L1 9Z", "invalid"),
+    svg.replace("M1 1L9 5L1 9Z", "M1 1 L2 Z"),
+    svg.replace("M1 1L9 5L1 9Z", "M1 1 L1e999 2Z"),
+    svg.replace("M1 1L9 5L1 9Z", "M1 1Z4"),
+    svg.replace(/<path.*?\/>/, "")
+  ]) {
+    fs.writeFileSync(file, source);
+    assert.throws(() => load(root), assert.AssertionError);
+  }
+  for (const silhouette of ["units/naval/tile.svg", "units/air/../tile.svg", "units/air/tile.json",
+    "https://example.test/tile.svg", "data:image/svg+xml,test"]) {
+    assert.throws(() => content.loadArtwork([{ id: "test.tile", silhouette }], () => assert.fail("Unexpected read")),
+      /Invalid air silhouette reference/);
+  }
+});
+
+test("H02 uses only static geometry, preserves curves and supports multiple paths", t => {
+  const root = fixture(t);
+  const file = path.join(root, "units/air/silhouettes/tile.svg");
+  fs.writeFileSync(file, svg.replace("</svg>",
+    '<path fill-rule="evenodd" d="M-1,2 Q2 -1 4 2 C2-1 2 0 3 2 Z"/></svg>'));
+  const { engine, create } = load(root);
+  const view = engine.project(create(), "raf");
+  const image = Buffer.from(view.units[0].silhouette.split(",")[1], "base64").toString();
+  assert.ok(image.includes('<path fill-rule="evenodd" d="M-1,2 Q2 -1 4 2 C2-1 2 0 3 2 Z"/>'));
+  assert.doesNotMatch(image, /title|#ffffff/);
+});
+
+test("H02 malformed orders, wrong seats, unknown targets and repeated turns leave both records intact", t => {
+  const { engine, create } = load(fixture(t));
+  const room = create();
+  for (const [actor, own, other] of [["lw", "two", "one"], ["raf", "one", "two"]]) {
+    const before = structuredClone(room);
+    const valid = order(own, "b");
+    for (const wrong of ["other", actor === "lw" ? "raf" : "lw", null]) {
+      assert.throws(() => engine.act(room, wrong, valid), { message: "Out of turn" });
+    }
+    for (const bad of [null, [], 1, { action: "commit" }, { ...valid, action: "advance" },
+      { ...valid, actor }, { ...valid, round: 1 }, order(other, "a"), order("unknown", "a"),
+      order(own, "missing"), order(own, ["a"]), order(own, null), order(own, "raf-home")]) {
+      assert.throws(() => engine.act(room, actor, bad), { message: "Invalid order" });
+      assert.deepEqual(room, before);
+    }
+    engine.act(room, actor, valid);
+    const after = structuredClone(room);
+    assert.throws(() => engine.act(room, actor, valid), { message: "Out of turn" });
+    assert.deepEqual(room, after);
+  }
+});
+
+test("H02 recovery rejects divergent metadata, orders, pending choices, results and extra fields without repair", t => {
+  const root = fixture(t);
+  const { engine, create, format } = load(root);
+  const room = create();
+  function reject(changes) {
+    for (const edit of changes) {
+      const bad = structuredClone(room);
+      edit(bad);
+      const before = structuredClone(bad);
+      assert.throws(() => format.recover(bad, room.id));
+      assert.deepEqual(bad, before);
+    }
+  }
+  engine.act(room, "lw", order("three", "a"));
+  reject([
+    r => { delete r.definition; delete r.saveVersion; delete r.historyVersion; },
+    r => delete r.definition, r => r.historyVersion++, r => r.saveVersion++, r => r.scenario.version++,
+    r => r.mode = "demo", r => delete r.mode, r => r.history = {}, r => r.history[0] = null,
+    r => r.history[0].actor = "raf", r => r.history[0].order.unitId = "one",
+    r => r.history[0].order.unitId = "two", r => r.history[0].order.sectorId = "b",
+    r => r.history[0].extra = true, r => r.history[0].order.extra = true,
+    r => r.state.active = "lw", r => r.state.pending = null, r => r.state.pending.sectorId = "b",
+    r => r.state.scores.raf++, r => r.state.round++, r => r.state.extra = true
+  ]);
+  engine.act(room, "raf", order("one", "a"));
+  engine.act(room, "lw", order("two", "b"));
+  engine.act(room, "raf", order("one", "a"));
+  reject([
+    r => r.history.pop(), r => r.history.push(r.history[0]), r => r.history.reverse(),
+    r => r.history[0].order.unitId = "two", r => r.history[1].order.sectorId = "b",
+    r => r.state.resolved[0].winner = "lw", r => r.state.resolved[1].lw.unitId = "three",
+    r => r.state.resolved.pop(), r => r.state.phase = "play", r => r.state.active = "raf",
+    r => r.state.winner = "raf", r => r.state.scores.lw++, r => r.state.pending = {}
+  ]);
+  const before = structuredClone(room);
+  fs.writeFileSync(path.join(root, "units/air/silhouettes/tile.svg"), svg.replace("L9", "L8"));
+  assert.throws(() => load(root).format.recover(room, room.id), /Incompatible definition/);
+  assert.deepEqual(room, before);
 });

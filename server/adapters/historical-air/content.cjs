@@ -7,10 +7,16 @@ const seats = Object.freeze(["raf", "lw"]);
 const identifier = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 const labelText = /^[^\s\p{C}](?:[^\p{C}]*[^\s\p{C}])?$/u;
 const color = /^#[0-9a-f]{6}$/i;
+// Bound replay work for this short, two-orders-per-round pilot.
+const maxRounds = 100;
 
 function instances(deployment) {
   assert.ok(Array.isArray(deployment.aircraft) && Object.keys(deployment).every(field =>
     ["schemaVersion", "id", "aircraft", "unitOverrides"].includes(field)), "Expected an aircraft-only deployment");
+  for (const group of deployment.aircraft) {
+    assert.ok(Object.keys(group).every(field => ["id", "typeId", "side", "base", "historical"].includes(field)),
+      "Unexpected group field");
+  }
   return deployment.aircraft;
 }
 
@@ -38,8 +44,7 @@ function geometry(svg) {
   assert.ok(document, "Expected a static SVG silhouette");
   const root = attributes(document[1], ["xmlns", "width", "height", "viewBox", "role", "fill"]);
   assert.equal(root.xmlns, "http://www.w3.org/2000/svg");
-  const box = root.viewBox.trim().split(/[\s,]+/).map(Number);
-  assert.ok(box.length === 4 && box.every(Number.isFinite) && box[2] > 0 && box[3] > 0, "Invalid viewBox");
+  assert.ok(root.viewBox, "Missing viewBox");
   const body = document[2].trim().replace(/^<title>[^<>&]*<\/title>\s*/, "");
   const paths = [];
   const path = /<path(\s[^<>]*?)\/>\s*/y;
@@ -48,12 +53,10 @@ function geometry(svg) {
     assert.ok(match, "Expected static silhouette paths");
     const attrs = attributes(match[1], ["d", "fill", "fill-rule", "stroke", "stroke-width"]);
     const { d, "fill-rule": rule = "nonzero" } = attrs;
-    assert.match(d, /^[Mm]\s*[-+.\d][MmZzLlHhVvCcSsQqTtAaEe\d.,+\s-]+$/, "Invalid path data");
-    assert.ok(["evenodd", "nonzero"].includes(rule), "Invalid fill rule");
-    paths.push({ d: d.replace(/\s+/g, " "), rule });
+    assert.ok(d, "Missing path data");
+    paths.push({ d: d.trim().replace(/\s+/g, " "), rule });
   }
-  assert.ok(paths.length, "Empty silhouette");
-  return { viewBox: box.join(" "), paths };
+  return { viewBox: root.viewBox.trim().replace(/[\s,]+/g, " "), paths };
 }
 
 function loadArtwork(types, read) {
@@ -63,9 +66,36 @@ function loadArtwork(types, read) {
   }));
 }
 
+// This subset covers straight edges and quadratic or cubic curves. Check
+// parameter counts as well as characters before emitting a path attribute.
+function staticPath({ d, rule }) {
+  const arity = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, Z: 0 };
+  assert.ok(["evenodd", "nonzero"].includes(rule), "Invalid fill rule");
+  assert.match(d, /^[Mm]/, "Missing initial move");
+  const segment = /([MmLlHhVvCcSsQqTtZz])([+\-.,\d eE]*)/y;
+  while (segment.lastIndex < d.length) {
+    const match = segment.exec(d);
+    assert.ok(match, "Invalid path data");
+    const count = arity[match[1].toUpperCase()];
+    const args = match[2].trim();
+    if (count === 0) {
+      assert.equal(args, "", "Unexpected close-path parameters");
+      continue;
+    }
+    const values = args.split(/ *, *| +|(?<![eE])(?=[+-])/);
+    assert.ok(values.length % count === 0 && values.every(value => value && Number.isFinite(Number(value))),
+      "Invalid path parameters");
+  }
+  return '<path fill-rule="' + rule + '" d="' + d + '"/>';
+}
+
 function image({ viewBox, paths }, ink) {
-  const body = paths.map(({ d, rule }) => '<path fill-rule="' + rule + '" d="' + d + '"/>').join("");
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + viewBox + '" fill="' + ink + '">' + body + '</svg>';
+  const box = viewBox.split(" ").map(Number);
+  assert.ok(box.length === 4 && box.every(Number.isFinite) && box[2] > 0 && box[3] > 0, "Invalid viewBox");
+  assert.ok(Array.isArray(paths) && paths.length, "Empty silhouette");
+  const body = paths.map(staticPath).join("");
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + box.join(" ") + '" fill="' + ink + '">' +
+    body + '</svg>';
   return "data:image/svg+xml;base64," + Buffer.from(svg).toString("base64");
 }
 
@@ -91,7 +121,7 @@ function validateDefinition({ manifest, deployment, map, objectives, balance, un
   assert.deepEqual(manifest.modes, ["local"], "Expected local mode only");
   const { rounds } = objectives;
   const { pointsPerRound } = balance;
-  assert.ok(Number.isSafeInteger(rounds) && rounds > 0 && rounds <= 100, "Invalid round count");
+  assert.ok(Number.isSafeInteger(rounds) && rounds > 0 && rounds <= maxRounds, "Invalid round count");
   assert.ok(Number.isSafeInteger(pointsPerRound) && pointsPerRound > 0 &&
     Number.isSafeInteger(rounds * pointsPerRound), "Invalid scoring");
 
@@ -108,8 +138,10 @@ function validateDefinition({ manifest, deployment, map, objectives, balance, un
     assert.match(type.key, identifier);
     assert.match(type.label, labelText);
     const { capabilities } = type;
-    assert.ok(Array.isArray(capabilities) ? capabilities.includes("commit") : capabilities?.commit === true,
-      "Missing commit capability");
+    const canCommit = Array.isArray(capabilities)
+      ? capabilities.includes("commit") && capabilities.every(action => typeof action === "string" && identifier.test(action))
+      : capabilities?.commit === true;
+    assert.ok(canCommit, "Missing commit capability");
     const counter = counters.get(id);
     assert.ok(historical && counter && counter.typeId === typeId && counter.key === type.key &&
       counter.origin === base && counter.affiliation === historical.affiliation &&
@@ -122,6 +154,7 @@ function validateDefinition({ manifest, deployment, map, objectives, balance, un
       face, ink, silhouette: image(artwork[typeId], ink) };
   });
   assert.ok(seats.every(seat => groups.some(group => group.side === seat)), "Missing group for seat");
+  assert.ok(elements.size === groups.length && counters.size === groups.length, "Unbound group reference");
   return { bases, sectors, units: groups };
 }
 
