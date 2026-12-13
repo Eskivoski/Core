@@ -176,7 +176,9 @@ test("H06 Play, two historical clients, private turns and both recovered results
   await guest.locator(".menu-toggle").tap();
   await guest.locator("[data-pilot-logout]").tap();
   await guest.locator("[data-demo-frame][src]").waitFor({ state: "detached" });
-  await api(guest, p, room.url("estado"), 401);
-  await api(guest, p, naval.url("estado"), 401);
+  assert.deepEqual(await api(guest, p, room.url("estado"), 401), { error: "access" });
+  // The scoped Midway seat cookie survives logout but cannot authorize a read.
+  assert.deepEqual(await api(guest, p, naval.url("estado"), 403), { error: "access" });
+  assert.deepEqual(await api(guest, p, p.basePath + "/api/partidas", 401), { error: "access" });
   t.diagnostic("Mobile sign-out removed both room permissions");
 });
