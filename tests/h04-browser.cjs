@@ -85,6 +85,50 @@ async function empty(page) {
   assert.equal(await page.textContent("#announcement"), "");
 }
 
+async function checkCounter(page, zoom, designation, label, base) {
+  const marker = page.locator('.pin.group[aria-pressed="true"]');
+  assert.equal(await marker.getAttribute("aria-label"), [designation, label, base].join(" · "));
+  assert.equal(await page.getAttribute(".surface", "data-zoom"), String(zoom));
+  assert.equal(await page.locator(unit + '[aria-pressed="true"] strong').innerText(), designation);
+  assert.equal(await page.locator(unit + '[aria-pressed="true"] .counter span').innerText(), label);
+  const actual = await marker.evaluate(pin => {
+    const face = pin.querySelector(".counter");
+    const reference = document.querySelector('.choices [aria-pressed="true"] .counter');
+    const style = getComputedStyle(face);
+    const rect = face.getBoundingClientRect();
+    const viewport = document.querySelector(".viewport").getBoundingClientRect();
+    const parts = [...face.children].filter(child => child.offsetHeight);
+    const boxes = parts.map(child => child.getBoundingClientRect());
+    const image = face.querySelector("img").getBoundingClientRect();
+    return {
+      parts: parts.map(child => child.tagName === "IMG" ? "image" : child.textContent),
+      profile: style.backgroundColor === getComputedStyle(reference).backgroundColor &&
+        style.color === getComputedStyle(reference).color &&
+        parts.every(child => getComputedStyle(child).color === style.color),
+      intact: pin.childElementCount === 1 && getComputedStyle(pin).boxShadow === "none" &&
+        getComputedStyle(pin).borderWidth === "0px" && style.borderWidth === "0px" &&
+        rect.left >= viewport.left && rect.right <= viewport.right &&
+        rect.top >= viewport.top && rect.bottom <= viewport.bottom &&
+        boxes.every((box, i) => box.left >= rect.left && box.top >= rect.top && box.right <= rect.right &&
+          box.bottom <= rect.bottom && (!i || box.top >= boxes[i - 1].bottom)),
+      centered: Math.abs(image.left + image.right - rect.left - rect.right) < 2 &&
+        Math.abs(image.top + image.bottom - rect.top - rect.bottom) < 2
+    };
+  });
+  assert.deepEqual(actual, { parts: zoom === 1 ? ["image"] : [designation, "image", base],
+    profile: true, intact: true, centered: true }, designation + " at " + zoom + "x");
+}
+
+async function checkLog(page) {
+  const entries = page.locator(".entry");
+  await entries.first().waitFor();
+  for (const row of await entries.all()) {
+    assert.match(await row.locator("span").first().textContent(), /^Luftwaffe · KG 76 → (London|Kent)$/);
+    assert.match(await row.locator("span").last().textContent(), /^RAF · 504 Sqn → (London|Kent)$/);
+  }
+  assert.doesNotMatch(await page.innerHTML(".history"), /lw-kg76|raf-504/i);
+}
+
 if (process.env.H04_JOINT === "1") test("H04 plays and recovers the published historical pilot", { timeout: 90000 }, async t => {
   const { localServer, midway, library } = require("./scenario-fixture.cjs");
   const p = await localServer(t, { prepare({ root: dir, users, host, store }) {
@@ -113,11 +157,20 @@ if (process.env.H04_JOINT === "1") test("H04 plays and recovers the published hi
   const roomPath = lw.url().slice(p.origin.length);
   assert.match(roomPath, /^\/pilot\/britain\/partida\/[a-f0-9]{24}\?scenarioId=battle-of-britain-1940$/);
   await keyboard(lw, unit);
+  for (const level of [1, 2, 3]) {
+    if (level > 1) await lw.click('[data-focus="in"]');
+    await checkCounter(lw, level, "KG 76", "Do 17", "Calais");
+    await capture(lw, "02-1440-" + level + "x");
+  }
+  await lw.click('[data-focus="out"]');
+  await lw.click('[data-focus="out"]');
   await keyboard(lw, sector);
   await capture(lw, "02-1440-selected");
   await keyboard(lw, confirm);
   await lw.waitForSelector(confirm, { state: "detached" });
   assert.equal(await lw.evaluate(() => document.activeElement.dataset.focus), "turn");
+  assert.doesNotMatch(await lw.content(), /504 Sqn|raf-504|Hendon|Hurricane/);
+  assert.equal(await lw.locator(".entry").count(), 0);
   await raf.click("#refresh");
   await raf.tap(".saved a");
   await raf.waitForSelector(unit);
@@ -132,13 +185,22 @@ if (process.env.H04_JOINT === "1") test("H04 plays and recovers the published hi
   await raf.tap(".pin.sector");
   await raf.tap("#contrast");
   await raf.selectOption("#language", "es");
+  const british = ["504 Sqn", "Hurricane", "Hendon"];
+  await checkCounter(raf, 1, ...british);
   await capture(raf, "04-390-contrast");
   await raf.getByRole("button", { name: "Acercar" }).tap();
+  await checkCounter(raf, 2, ...british);
   await capture(raf, "05-390-zoom");
   await raf.getByRole("button", { name: "Acercar" }).tap();
+  await checkCounter(raf, 3, ...british);
+  await capture(raf, "05-390-detail");
   await raf.setViewportSize({ width: 320, height: 700 });
   await raf.tap('[data-focus="out"]');
+  await checkCounter(raf, 2, ...british);
+  await capture(raf, "05-320-zoom");
   await raf.tap('[data-focus="in"]');
+  await checkCounter(raf, 3, ...british);
+  assert.equal(await raf.textContent(".summary"), "504 Sqn → London");
   assert.ok(await raf.evaluate(() => {
     const viewport = document.querySelector(".viewport").getBoundingClientRect();
     return [...document.querySelectorAll(".pin[aria-pressed=true]")].every(node => {
@@ -149,9 +211,16 @@ if (process.env.H04_JOINT === "1") test("H04 plays and recovers the published hi
   }), "The selected nearby group and sector fit at 320px and 3x");
   await capture(raf, "05-320-detail");
   await raf.setViewportSize({ width: 390, height: 844 });
-  await raf.tap(confirm);
-  await raf.waitForSelector(".entry");
-  assert.match(await raf.textContent(".entry"), /lw-kg76/);
+  const [submitted] = await Promise.all([
+    raf.waitForRequest(request => request.url().endsWith("/orden" + query)),
+    raf.tap(confirm)
+  ]);
+  assert.deepEqual(submitted.postDataJSON().order, { action: "commit", unitId: "raf-504", sectorId: "london" });
+  await checkLog(raf);
+  await lw.click("#refresh");
+  await checkLog(lw);
+  assert.doesNotMatch(await raf.content(), /Calais|Do 17|lw-kg76/);
+  assert.doesNotMatch(await lw.content(), /Hendon|Hurricane|raf-504/);
   for (let round = 2; round <= 4; round++) {
     for (const page of [lw, raf]) {
       await page.click("#refresh");
@@ -166,6 +235,7 @@ if (process.env.H04_JOINT === "1") test("H04 plays and recovers the published hi
     await page.waitForSelector(result);
     assert.equal(await page.getAttribute(result, "data-historical-result"), "draw");
     assert.equal(await page.locator(".entry").count(), 4);
+    await checkLog(page);
   }
   await lw.reload();
   await lw.waitForSelector(result);
@@ -248,7 +318,9 @@ test("H04 limits writes, refreshes conflicts and discards private or late views"
   assert.ok(await page.isDisabled(sector));
   await page.locator(sector).nth(1).tap();
   await page.tap('[data-focus="in"]');
+  await checkCounter(page, 2, "Green", "Test", "Field");
   await page.tap('[data-focus="in"]');
+  await checkCounter(page, 3, "Green", "Test", "Field");
   await capture(page, "10-320-detail");
   assert.equal(await page.getAttribute(".surface", "data-zoom"), "3");
   await page.tap('[data-focus="out"]');
@@ -300,6 +372,24 @@ test("H04 limits writes, refreshes conflicts and discards private or late views"
     Object.assign(data, original);
     await page.click("#refresh");
     await page.getByRole("heading", { name: "RAF to play" }).waitFor();
+  }
+  const resolved = {
+    round: 1, winner: "raf",
+    lw: { unitId: "Blue", sectorId: "s0", designation: "Blue" },
+    raf: { unitId: "private-key-72", sectorId: "s0", designation: "Demo Sqn" }
+  };
+  data.game = { ...game, round: 2, history: [resolved] };
+  await page.click("#refresh");
+  await page.getByText("RAF · Demo Sqn → A", { exact: true }).waitFor();
+  assert.doesNotMatch(await page.content(), /private-key-72/);
+  delete resolved.raf.designation;
+  await page.click("#refresh");
+  await page.getByText("RAF · Unidentified group → A", { exact: true }).waitFor();
+  for (const [locale, fallback] of [["es", "Grupo sin identificar"], ["pt-BR", "Grupo não identificado"],
+    ["de", "Unbekannte Gruppe"], ["zh-CN", "未识别机群"], ["en", "Unidentified group"]]) {
+    await page.selectOption("#language", locale);
+    assert.equal(await page.locator(".entry span").last().innerText(), "RAF · " + fallback + " → A");
+    assert.doesNotMatch(await page.content(), /private-key-72|Demo Sqn/);
   }
   status = 401;
   await page.click("#refresh");

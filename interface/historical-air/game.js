@@ -28,14 +28,16 @@ export function validate(game, seat) {
   }
 }
 
-function aircraft(unit, element) {
+function aircraft(unit, element, assignment) {
   const face = element("span", "", "counter");
   face.style.backgroundColor = unit.face;
   face.style.color = unit.ink;
   const image = element("img");
   image.alt = "";
   image.src = unit.silhouette;
-  face.append(image, element("span", unit.label));
+  if (assignment) {
+    face.append(element("span", unit.designation, "designation"), image, element("span", assignment, "base"));
+  } else face.append(image, element("span", unit.label));
   return face;
 }
 
@@ -43,7 +45,7 @@ export function render(root, { game, seat }, tools) {
   const { text, element, button, presentation, submit } = tools;
   const { units, bases, sectors, active, winner, history, scores, actions } = game;
   const ownTurn = active === seat;
-  const unitName = id => units.find(unit => unit.id === id)?.designation ?? id;
+  const unitName = id => units.find(unit => unit.id === id)?.designation || text("unknownGroup");
   const sectorName = id => sectors.find(item => item.id === id).label;
   const band = element("section", "", "band");
   const turn = element("div");
@@ -121,8 +123,11 @@ export function render(root, { game, seat }, tools) {
     row.append(aircraft(unit, element), detail);
     groupList.append(row);
     const marker = control("unit", unit.id, true, name);
-    marker.append(aircraft(unit, element), element("span", unit.designation, "designation"),
-      element("span", base.label, "base"));
+    marker.append(aircraft(unit, element, base.label));
+    if (!ownTurn) {
+      marker.setAttribute("role", "img");
+      marker.setAttribute("aria-label", name);
+    }
     pins.push({ node: marker, point: base, kind: "group" });
   }
   sectors.forEach((sector, i) => {
@@ -145,8 +150,9 @@ export function render(root, { game, seat }, tools) {
     const row = element("div", "", "entry");
     row.append(element("strong", text("round", { ...game, round: entry.round })));
     for (const side of ["lw", "raf"]) {
-      const { unitId, sectorId } = entry[side];
-      const label = side === seat ? unitName(unitId) : unitId;
+      const { unitId, sectorId, designation } = entry[side];
+      const label = typeof designation === "string" && designation.trim()
+        ? designation : side === seat ? unitName(unitId) : text("unknownGroup");
       row.append(element("span", sides[side] + " · " + label + " → " + sectorName(sectorId)));
     }
     row.append(element("strong", text("win", { side: sides[entry.winner] })));

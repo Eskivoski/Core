@@ -19,8 +19,10 @@ In particular, Calais is a game anchor. Scores describe the proposed game.
 
 The chart and list use the same seat projection. A dot marks the projected
 coordinate and a leader connects it to the nearest free label or counter.
-The three scales show icons, aircraft labels with designations, then larger
-silhouettes with base labels. The grid and reference towns become more
+At 1× the chart shows the silhouette alone. At 2× and 3× the group
+designation, silhouette and assignment share a single counter face and
+profile ink. The list and accessible name retain the model at every
+scale. The grid and reference towns become more
 detailed. Narrow overview sectors use numbers matching the list. The
 roster and sector list remain available independently of panning. This
 layout targets H01's two sectors and one group per seat. Test denser
@@ -49,9 +51,10 @@ The visible client checks the room two seconds after each response.
 Revocation takes effect on the next server check. Hidden pages and failed
 reads clear the projection. A single write locks the controls. Conflicts
 refresh the state and a lost response leads only to reads. Changed views
-clear selection. A confirmed round shows the local designation and the
-opposing unit ID supplied in the resolved history. The contract supplies
-no opposing designation. No opponent roster is reconstructed.
+clear selection. The log reads both designations from resolved rounds.
+For older views the player's own roster can supply their designation.
+Missing opponent labels use a localized neutral description. Internal
+IDs stay out of the log. No opponent roster is reconstructed.
 
 ## Reproduction
 
