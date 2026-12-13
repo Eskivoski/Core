@@ -28,7 +28,18 @@ async function airScreen(page, view) {
   await client.getByRole("heading", { name: title, exact: true }).waitFor();
   await client.locator(".band").filter({ hasText: "Round " + game.round + " of " + game.rounds }).waitFor();
   assert.deepEqual(await client.locator(".score dd").allTextContents(), [String(game.scores.lw), String(game.scores.raf)]);
-  assert.equal(await client.locator(".history .entry").count(), game.history.length);
+  const entries = client.locator(".history .entry");
+  assert.equal(await entries.count(), game.history.length);
+  for (const [index, round] of game.history.toReversed().entries()) {
+    const row = entries.nth(index);
+    assert.deepEqual(await row.locator("strong").allTextContents(),
+      ["Round " + round.round + " of " + game.rounds, names[round.winner] + " wins"]);
+    for (const [line, side] of ["lw", "raf"].entries()) {
+      const sector = game.sectors.find(item => item.id === round[side].sectorId);
+      const description = await row.locator("span").nth(line).innerText();
+      assert.ok(description.startsWith(names[side] + " · ") && description.endsWith(" → " + sector.label));
+    }
+  }
   assert.equal(await client.locator("[data-historical-confirm]").count(), Number(ownTurn));
   assert.deepEqual(await client.locator(".orders .choices:first-of-type strong").allTextContents(),
     game.units.map(unit => unit.designation));
@@ -37,7 +48,7 @@ async function airScreen(page, view) {
     "Air client overflows horizontally");
 }
 
-async function returnToGames(page, p, games) {
+async function returnToGames(page, p, games, seat, midwayFinished) {
   const endpoint = p.origin + p.basePath + "/api/partidas";
   const [response] = await Promise.all([
     page.waitForResponse(r => r.url() === endpoint && r.frame() === page.mainFrame()),
@@ -49,6 +60,12 @@ async function returnToGames(page, p, games) {
   const links = page.locator("[data-games-list] a");
   assert.deepEqual((await links.evaluateAll(nodes => nodes.map(n => n.getAttribute("href")))).sort(),
     games.map(game => game.hash).sort());
+  const label = game => page.locator('[data-games-list] a[href="' + game.hash + '"]').innerText();
+  const [naval, historical] = games;
+  assert.ok((await label(historical)).includes("Battle of Britain · Local · " +
+    (seat === "raf" ? "Royal Air Force" : "Luftwaffe") + " · Finished"));
+  assert.ok((await label(naval)).includes("Midway · Multiplayer · " +
+    (seat === "raf" ? "United States" : "Japan") + " · " + (midwayFinished ? "Finished" : "Deployment")));
   assert.equal(await page.locator("[data-demo-frame]").getAttribute("src"), null);
 }
 
@@ -78,7 +95,7 @@ test("H06 Play, two historical clients, private turns and both recovered results
     await api(page, p, naval.url("estado").replace(naval.id, room.id), 404);
     await api(page, p, room.url("estado").replace(room.id, naval.id), 404);
   }
-  await api(pages()[1], p, room.url("orden"), 409, stale);
+  assert.deepEqual(await api(pages()[1], p, room.url("orden"), 409, stale), { error: "rejected" });
   assert.deepEqual(await flight.views(), half);
   await capture(pages()[0], "05-private");
   for (const page of pages()) await myGames(page, p, games);
@@ -95,7 +112,7 @@ test("H06 Play, two historical clients, private turns and both recovered results
   }
   const restored = await flight.views();
   restored.forEach((view, i) => recovered(half[i], view));
-  await api(pages()[0], p, room.url("orden"), 409, stale);
+  assert.deepEqual(await api(pages()[0], p, room.url("orden"), 409, stale), { error: "rejected" });
   assert.deepEqual(await flight.views(), restored);
   t.diagnostic("Recovered all four projections and rejected the previous boot's legal RAF order");
   await capture(pages()[0], "06-recovered");
@@ -105,7 +122,8 @@ test("H06 Play, two historical clients, private turns and both recovered results
     final = await flight.commit("raf", round === 2 ? first : second);
   }
 
-  async function showAirResults(prefix) {
+  async function showAirResults(midwayFinished) {
+    const prefix = midwayFinished ? "08-reopened" : "07-final";
     for (const [i, page] of pages().entries()) {
       await airScreen(page, final[i]);
       const result = frame(page).locator("[data-historical-result]");
@@ -113,12 +131,12 @@ test("H06 Play, two historical clients, private turns and both recovered results
       await result.scrollIntoViewIfNeeded();
       assert.equal(await result.getAttribute("data-historical-result"), final[i].game.winner);
       await capture(page, prefix + "-air-" + final[i].seat);
-      await returnToGames(page, p, games);
+      await returnToGames(page, p, games, final[i].seat, midwayFinished);
       await capture(page, prefix + "-games-" + final[i].seat);
     }
   }
 
-  await showAirResults("07-final");
+  await showAirResults(false);
   await players.openMidway();
   await players.readyGuest();
   const results = await players.restart(games, true);
@@ -130,7 +148,7 @@ test("H06 Play, two historical clients, private turns and both recovered results
     await myGames(page, p, games);
     await reopen(page, p, room);
   }
-  await showAirResults("08-reopened");
+  await showAirResults(true);
   await players.restart(games);
   (await players.showResult(results)).forEach((view, i) => recovered(ended[i], view));
   (await flight.views()).forEach((view, i) => recovered(after[i], view));
@@ -155,4 +173,10 @@ test("H06 Play, two historical clients, private turns and both recovered results
   await frame(guest).locator("[data-historical-result]").waitFor();
   assert.deepEqual((await api(guest, p, room.url("estado"))).game, final[1].game);
   t.diagnostic("Revoked RAF, denied reads and writes, retained US and LW access");
+  await guest.locator(".menu-toggle").tap();
+  await guest.locator("[data-pilot-logout]").tap();
+  await guest.locator("[data-demo-frame][src]").waitFor({ state: "detached" });
+  await api(guest, p, room.url("estado"), 401);
+  await api(guest, p, naval.url("estado"), 401);
+  t.diagnostic("Mobile sign-out removed both room permissions");
 });
