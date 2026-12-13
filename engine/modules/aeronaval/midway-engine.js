@@ -1788,7 +1788,7 @@ function createMidwayEngine({ computerFactory, flightOperations, configuration, 
     scoutSeesContact: (g, e, c) => Boolean(c?.live && !e.engagement && searchCanSee({ e, g }, c.pos)) };
 
   // BEGIN SERVER SIMULATION
-  Object.assign(api, { create, attachRandom, normalizeLoadedMidway, start, deploy, tick, point, shadow,
+  Object.assign(api, { create, attachRandom, nextAircraftNumber, normalizeLoadedMidway, start, deploy, tick, point, shadow,
     returnWave, sectorPoint, setCourse, setCourses, order, retargetWave, cancelOrder, score, launchCanReach });
   // END SERVER SIMULATION
   return api;

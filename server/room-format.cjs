@@ -23,11 +23,11 @@ function unversioned(room) {
   return !["saveVersion", "historyVersion", "definition"].some(key => Object.hasOwn(room, key));
 }
 
-function createRoomFormat(content, restore) {
+function createRoomFormat(content, restore, { saveVersion = 1, historyVersion = 1 } = {}) {
   const { id, version, ruleset, rulesVersion } = content.manifest;
   const metadata = Object.freeze({
     scenario: Object.freeze({ id, version, ruleset, rulesVersion }),
-    definition: definitionFor(content), saveVersion: 1, historyVersion: 1
+    definition: definitionFor(content), saveVersion, historyVersion
   });
 
   function recover(room, roomId) {

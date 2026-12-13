@@ -14,6 +14,7 @@ const { createEmailLimiter, createSupabaseAuth } = require("./authorization/supa
 const { createPayments } = require("./authorization/paypal.cjs");
 const { openInvitations } = require("./authorization/invitations.cjs");
 const { projectCounters } = require("./adapters/midway-1942/counters.cjs");
+const organization = require("./rooms/midway-organization.cjs");
 
 const modulePath = name => path.join(__dirname, "../engine/modules/aeronaval", name);
 const source = fs.readFileSync(modulePath("midway-engine.js"), "utf8").replace(/\r\n/g, "\n");
@@ -88,6 +89,10 @@ if ((publicDemo || payments) && (!supabase || pilotLogin || !basePath || host !=
 if (pilotLogin && (host !== "127.0.0.1" || proxyIp || (origin && new URL(origin).hostname !== "127.0.0.1"))) {
   throw new Error("Pilot reference entry is only available on a local, unproxied server");
 }
+const organizationEnabled = organization.localPilot({
+  enabled: process.env.MIDWAY_PILOT_ORGANIZATION === "1", host, origin, proxyIp, publicDemo,
+  authUrl: supabaseSettings.url, paymentsFile, environment: process.env.NODE_ENV
+});
 const lifetime = 7 * 24 * 3600_000;
 const disconnectGrace = 12_000;
 const chatLimit = 80;
@@ -145,9 +150,10 @@ for (const name of fs.readdirSync(dataDir).filter(name => /^[a-f0-9]{24}\.bin$/.
   let room;
   try {
     room = v8.deserialize(fs.readFileSync(file));
-    catalog.recover(room, id);
+    if (room?.organization) organization.recover(catalog.context(room), room, id, organizationEnabled);
+    else catalog.recover(room, id);
     // Retention applies only to files this process can actually recover.
-    if (Date.now() - room.activeAt > lifetime) {
+    if (Date.now() - Math.max(room.activeAt, room.lastOrganizationAt ?? 0) > lifetime) {
       fs.unlinkSync(file);
       continue;
     }
@@ -261,6 +267,7 @@ function visibleState(room, side) {
   });
   return {
     time: s.time, phase: s.phase, human: side, bases, flights,
+    ...(room.organization ? { organization: { units: organization.available(contextOf(room), room, side) } } : {}),
     intel: { [side]: Object.fromEntries(contacts) }, midwayIntel: side === "jp" ? s.midwayIntel : null,
     events: { [side]: s.events[side] },
     results: s.phase === "end" ? s.results : null,
@@ -277,6 +284,8 @@ function capture(room) {
   }));
   const flights = Object.values(game.flights).map(g => ({
     id: g.id, side: g.side, name: g.name, type: g.type, base: g.base, home: g.home, origin: g.origin,
+    ...(g.lineage ? { lineage: g.lineage } : {}),
+    ...(room.organization && g.transferDestination ? { transferDestination: g.transferDestination } : {}),
     count: g.count, initial: g.initial, state: g.state,
     pos: g.state === "air" ? M.getPosition(g) : null,
     lostAt: g.lostAt, lostPosition: g.lostPosition,
@@ -302,7 +311,8 @@ function replayCounters(scenario, frame) {
 function seat(secret) {
   return { hash: hash(secret), revision: 0, recent: [] };
 }
-function create({ engine: M, format }, side, speed, mode, accountId) {
+function create(context, side, speed, mode, accountId) {
+  const { engine: M, format } = context;
   const hostKey = token();
   const computerSide = mode !== "pvp" ? M.other(side) : null;
   const invitation = computerSide ? null : token();
@@ -315,6 +325,7 @@ function create({ engine: M, format }, side, speed, mode, accountId) {
     pauseVote: null, paused: false, pauseReason: null, speed, version: 0, clock: 0, activeAt: Date.now(),
     seen: { [side]: Date.now() }, history: [], state: M.create({ human: side, computerSide, demo: mode === "demo" })
   };
+  if (organizationEnabled) organization.initialize(context, room, capture);
   persist(room);
   rooms.set(room.id, room);
   return { room, hostKey };
@@ -327,7 +338,7 @@ function snapshot(room, side) {
   const starts = hostAccount ? payments.invitationStart(hostAccount, invitations.createdAt(hostAccount)) : null;
   return {
     game: visibleState(room, side), mode: room.mode, ...roomMetadata(room),
-    epoch: epochFor(room, side), roomId: room.id, version: room.version,
+    epoch: epochFor(room, side), roomId: room.id, version: room.version + (room.seats[side].organization?.size ?? 0),
     revision: room.seats[side].revision, ready: room.ready,
     joined: room.mode !== "pvp" || Boolean(room.seats[M.other(side)]), rivalConnected: isPresent(room, M.other(side)),
     paused: room.paused, pauseReason: room.pauseReason, pauseVote: room.pauseVote,
@@ -522,7 +533,8 @@ function clientAsset(res, context, pathname, roomId = null) {
   if (pathname === "/unit-art.js") return res.end(art);
   const values = {
     MidwayBasePath: route.base, MidwayPreviousBasePaths: route === catalog.main ? previousBasePaths : [],
-    MidwayScenarioBases: catalog.bases, MidwayIdentity: format.metadata, MidwayRoomId: roomId
+    MidwayScenarioBases: catalog.bases, MidwayIdentity: roomId ? roomMetadata(rooms.get(roomId)) : format.metadata,
+    MidwayRoomId: roomId
   };
   const bindings = Object.entries(values).map(([name, value]) => "const " + name + " = " + JSON.stringify(value) + ";\n");
   return res.end(bindings.join("") + clientScript);
@@ -715,6 +727,9 @@ async function dispatch(req, res) {
       .replace("{{MIDWAY_CONFIGURATION}}", resource("midway-configuration.js"))
       .replace("{{MIDWAY_ART}}", resource("unit-art.js")));
   }
+  if (organizationEnabled && scenarioId === "midway-1942" && !organization.localRequest(req)) {
+    return json(res, 403, { error: "access" });
+  }
   if (req.method === "POST" && pathname === "/api/partidas") {
     const input = await body(req);
     if (!matchesInput(input, scenarioId) || (route !== catalog.main && input?.scenarioId !== scenarioId)) {
@@ -833,9 +848,13 @@ async function dispatch(req, res) {
     return json(res, 200, snapshot(room, side));
   }
   if (endpoint === "orden" && req.method === "POST") {
-    if (!input?.cmd || !/^[a-f0-9-]{36}$/.test(input.id) || !Number.isSafeInteger(input.revision))
+    if (!input?.cmd || typeof input.id !== "string" || !/^[a-f0-9-]{36}$/.test(input.id) || !Number.isSafeInteger(input.revision))
       return json(res, 400, { error: "invalid" });
     const entry = room.seats[side];
+    if (room.organization && (input.cmd.kind === "organization" || entry.organization?.has(input.id))) {
+      const status = organization.submit(context, room, side, input, epochFor(room, side), capture, persist);
+      return json(res, status, snapshot(room, side));
+    }
     const previous = entry.recent.find(item => item.id === input.id);
     if (previous) return json(res, previous.ok ? 200 : 422, { ...snapshot(room, side), accepted: previous.accepted });
     if (input.epoch !== epochFor(room, side) || entry.revision !== input.revision) return json(res, 409, snapshot(room, side));
@@ -882,7 +901,7 @@ setInterval(() => {
       M.tick(room.state);
       room.version++;
       const ended = room.state.phase === "end";
-      if (ended || room.state.time % 1 === 0) capture(room);
+      if (ended || room.state.time % 1 === 0 || (room.organization && organization.changedHome(room))) capture(room);
       if (ended) {
         room.activeAt = Date.now();
         persist(room);
@@ -892,7 +911,7 @@ setInterval(() => {
   if (now - lastSave >= 5000) {
     lastSave = now;
     for (const room of rooms.values()) {
-      if (Date.now() - room.activeAt > lifetime) {
+      if (Date.now() - Math.max(room.activeAt, room.lastOrganizationAt ?? 0) > lifetime) {
         fs.rmSync(path.join(dataDir, room.id + ".bin"), { force: true });
         rooms.delete(room.id);
       } else if (room.state.phase === "play" && !room.paused) persist(room);
