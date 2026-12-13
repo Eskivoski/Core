@@ -21,8 +21,10 @@ function pilotPlayers(env, { name, playersFile, seats }) {
     throw new Error(name + " pilot requires a local catalog, loopback origin and mock email service without a proxy");
   }
   const players = JSON.parse(fs.readFileSync(env[playersFile], "utf8"));
-  if (!players || !same(Object.keys(players).sort(), seats) || players[seats[0]] === players[seats[1]] ||
-      seats.some(seat => typeof players[seat] !== "string" || !account.test(players[seat]))) {
+  if (!players || Object.keys(players).length !== seats.length ||
+      new Set(Object.values(players)).size !== seats.length ||
+      seats.some(seat => !Object.hasOwn(players, seat) ||
+        typeof players[seat] !== "string" || !account.test(players[seat]))) {
     throw new Error(name + " pilot requires two distinct test accounts");
   }
   return players;

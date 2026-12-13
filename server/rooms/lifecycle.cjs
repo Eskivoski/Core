@@ -9,8 +9,8 @@ const { digest } = require("../authorization/policy.cjs");
 const { roomMetadata } = require("../room-format.cjs");
 const midway = require("./midway.cjs");
 
-const circuit = {
-  actors: ({ scenario }) => scenario.deployment.aircraft.map(entry => entry.id),
+const turnBased = {
+  validateSeats: validateTurnSeats,
   create: ({ engine }, { mode }) => engine.create(mode),
   command({ engine }, room, actor, order) {
     engine.act(room, actor, order);
@@ -19,8 +19,9 @@ const circuit = {
   project: ({ engine }, room, actor) => engine.project(room, actor)
 };
 
-// Groups are pieces. The two sides own the seats, even with multiple groups.
-const historical = { ...circuit, actors: () => ["lw", "raf"] };
+const circuit = { ...turnBased, actors: ({ scenario }) => scenario.deployment.aircraft.map(entry => entry.id) };
+// In the historical pilot a side may control more than one group.
+const historical = { ...turnBased, actors: () => ["lw", "raf"] };
 
 function familyOf(context) {
   switch (context.format.metadata.scenario.ruleset) {
@@ -76,7 +77,8 @@ function createRoomLifecycle(catalog, directory, { seatKeyFor, scenarioId } = {}
   // Trusted setup only. Deliver each key privately to its assigned account.
   function create(route, options) {
     const context = route.current;
-    if ((scenarioId && route.id !== scenarioId) || context.route !== route || catalog.context(context.format.metadata) !== context) {
+    if ((scenarioId && route.id !== scenarioId) || context.route !== route ||
+        catalog.context(context.format.metadata) !== context) {
       throw new Error("Unknown catalog route");
     }
     const actors = participants(context, options);
@@ -111,7 +113,7 @@ function createRoomLifecycle(catalog, directory, { seatKeyFor, scenarioId } = {}
         throw new Error("Invalid seats");
       }
       const family = familyOf(context);
-      if (family === circuit || family === historical) validateTurnSeats(room, actors);
+      family.validateSeats?.(room, actors);
       if (seatKeyFor && actors.some(actor =>
         digest(seatKeyFor(id, actor, room.players[actor])) !== room.seats[actor].hash)) {
         throw new Error("Invalid seat binding");
