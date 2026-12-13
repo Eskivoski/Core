@@ -57,7 +57,7 @@ function exportTree(root, name, cwd, revision, files) {
   const commit = revision.toLowerCase();
   if (git(cwd, ["cat-file", "-t", commit]).toString().trim() !== "commit") fail("Expected a commit for " + name);
   const tree = git(cwd, ["rev-parse", "--verify", commit + "^{tree}"]).toString().trim();
-  const listing = git(cwd, ["ls-tree", "-rz", tree]).toString("utf8");
+  const listing = git(cwd, ["ls-tree", "--full-tree", "-rz", tree]).toString("utf8");
   const entries = listing.split("\0").slice(0, -1).map(line => {
     const match = /^100644 blob ([0-9a-f]{40})\t(.+)$/.exec(line);
     if (!match) fail("Expected regular non-executable files in " + name);
@@ -89,7 +89,7 @@ function exportTree(root, name, cwd, revision, files) {
   return { commit, tree };
 }
 
-function scenarioMetadata(root, files) {
+function pilotEntries(root, files) {
   const historical = [
     "Core/tests/h06-browser.cjs",
     "Core/server/adapters/historical-air/content.cjs",
@@ -112,7 +112,11 @@ function scenarioMetadata(root, files) {
     { id: "t05a-circuit", launchBase: "circuit/", libraryDir: path.join(root, "Core/tests/fixtures/t05a") }
   ];
   if (air) entries.push({ id: "battle-of-britain-1940", launchBase: "britain/", libraryDir });
+  return entries;
+}
 
+function scenarioMetadata(root, files) {
+  const entries = pilotEntries(root, files);
   // Use the selected release's own adapter selection, validation and room
   // format for both generations. The temporary catalog contains local paths.
   const { createCatalog } = require(path.join(root, "Core/server/scenario-catalog.cjs"));
@@ -120,11 +124,16 @@ function scenarioMetadata(root, files) {
   try {
     const file = path.join(scratch, "catalog.json");
     write(file, JSON.stringify(entries));
-    const catalog = createCatalog({ file }, { enableTestCircuit: true, enableHistoricalPilot: air });
+    const catalog = createCatalog({ file }, { enableTestCircuit: true,
+      enableHistoricalPilot: entries.some(entry => entry.id === "battle-of-britain-1940") });
     return Object.fromEntries(entries.map(({ id }) => {
-      const { metadata } = catalog.resolve(catalog.bases[id] + "/").route.current.format;
-      if (metadata.scenario.id !== id) fail("Incorrect catalog route for " + id);
-      return [id, metadata];
+      const { scenario, definition, saveVersion, historyVersion } =
+        catalog.resolve(catalog.bases[id] + "/").route.current.format.metadata;
+      const { version, ruleset, rulesVersion } = scenario;
+      const { schemaVersion, sha256 } = definition;
+      if (scenario.id !== id) fail("Incorrect catalog route for " + id);
+      return [id, { scenario: { id, version, ruleset, rulesVersion },
+        definition: { schemaVersion, sha256 }, saveVersion, historyVersion }];
     }));
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
@@ -142,16 +151,30 @@ function verify(root, expected) {
   if (!fs.lstatSync(root).isDirectory()) fail("Expected a candidate directory");
   const bytes = regular(path.join(root, "manifest.json"));
   if (sha256(bytes) !== expected) fail("Manifest checksum mismatch");
-  const { schema, files } = JSON.parse(bytes);
+  const { schema, repositories, scenarios, files } = JSON.parse(bytes);
   if (schema !== 1) fail("Unsupported manifest schema");
+  for (const name of names) {
+    const { commit, tree } = repositories[name];
+    if (![commit, tree].every(oid => /^[0-9a-f]{40}$/.test(oid))) fail("Invalid Git identity for " + name);
+  }
+  const entries = pilotEntries(root, files);
+  if (Object.keys(scenarios).length !== entries.length) fail("Unexpected scenario inventory");
+  for (const { id } of entries) {
+    const { scenario, definition, saveVersion, historyVersion } = scenarios[id];
+    const versions = [scenario.version, scenario.rulesVersion, definition.schemaVersion, saveVersion, historyVersion];
+    if (scenario.id !== id || !scenario.ruleset || !/^[0-9a-f]{64}$/.test(definition.sha256) ||
+        !versions.every(value => Number.isSafeInteger(value) && value > 0)) fail("Invalid room metadata for " + id);
+  }
 
   // Derive the entire directory set, including case, from the pinned list.
   // Never open paths taken directly from a candidate manifest.
   const missing = new Set(Object.keys(files));
   const directories = new Set();
   for (const key of missing) {
+    const name = key.split("/")[0];
+    if (!names.includes(name)) fail("Invalid manifest path");
+    checkPath(name, key.slice(name.length + 1));
     for (let dir = path.posix.dirname(key); dir !== "."; dir = path.posix.dirname(dir)) {
-      if (dir === "/") fail("Invalid absolute manifest path");
       directories.add(dir);
     }
   }
