@@ -43,11 +43,7 @@ async function visit(page, p, hash = "") {
   if (await consent.isVisible()) await consent.click();
 }
 
-async function signIn(page, name, p) {
-  if (p) {
-    await visit(page, p);
-    await page.locator("[data-pilot-login]").first().click();
-  }
+async function signIn(page, name) {
   const form = page.locator("[data-play-login] .play-login-form");
   const submit = form.locator("button[type=submit]");
   await form.locator("input[type=email]").fill(name + "@example.test");
@@ -94,16 +90,37 @@ async function view(page, p, game) {
   if (game.scenario === midway) await frame(page).locator("#game-area").waitFor();
 }
 
-async function myGames(page, p, games) {
+async function openProfile(page, p, login) {
   await visit(page, p, "#my-games");
-  const links = page.locator("[data-games-list] a");
-  await page.locator("[data-profile-games]").waitFor();
-  for (const game of games) await links.and(page.locator('[href="' + game.hash + '"]')).waitFor();
-  assert.deepEqual((await links.evaluateAll(nodes => nodes.map(n => n.getAttribute("href")))).sort(),
-    games.map(game => game.hash).sort());
-  const { games: rows } = await api(page, p, p.basePath + "/api/partidas");
+  if (login) {
+    // Sign in on the destination so no second hash change starts a competing refresh.
+    await page.locator("[data-pilot-login]").first().click();
+    await signIn(page, login);
+  }
+}
+
+async function myGames(page, p, games, login) {
+  // A hash change can expose the previous list before showAccount clears it.
+  // Observe the new top-level request, never a lobby read or a separate probe.
+  const endpoint = p.origin + p.basePath + "/api/partidas";
+  const [request] = await Promise.all([
+    page.waitForRequest(r => r.url() === endpoint && r.method() === "GET" && r.frame() === page.mainFrame()),
+    openProfile(page, p, login)
+  ]);
+  const response = await request.response();
+  assert.equal(response?.status(), 200, "Website could not load My Games");
+  const { games: rows } = await response.json();
   assert.deepEqual(rows.map(row => [row.id, row.scenario.id]).sort(), games.map(g => [g.id, g.scenario]).sort());
   assert.doesNotMatch(JSON.stringify(rows), /supabase:|@example\.test|seatKey|invite|epoch|secret/i);
+
+  // Website sets the loading status before fetching and clears it only
+  // after replacing all entries for a successful, non-empty list.
+  await page.locator("[data-profile-games]").waitFor();
+  await page.locator("[data-games-status]:empty").waitFor({ state: "attached" });
+  const links = page.locator("[data-games-list] a");
+  assert.deepEqual((await links.evaluateAll(nodes => nodes.map(n => n.getAttribute("href")))).sort(),
+    games.map(game => game.hash).sort());
+  for (const game of games) await links.and(page.locator('[href="' + game.hash + '"]')).waitFor();
 }
 
 async function reopen(page, p, game) {
@@ -227,5 +244,5 @@ async function secondInvitation(host, guest, p) {
   assert.equal(after.invitationQuota.used, 1);
 }
 
-module.exports = { frame, capture, browserTest, signIn, play, myGames, reopen, submit, create,
+module.exports = { frame, capture, browserTest, play, myGames, reopen, submit, create,
   api, state, sponsoredGame, secondInvitation };

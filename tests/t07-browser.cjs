@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { pilot, circuit } = require("./fixtures/t07/pilot.cjs");
-const { frame, capture, browserTest, signIn, play, myGames, reopen, submit, create,
+const { frame, capture, browserTest, play, myGames, reopen, submit, create,
   api, state, sponsoredGame, secondInvitation } = require("./fixtures/t07/browser.cjs");
 
 const flight = (page, id) => frame(page).locator('.flight-button[data-key="' + id + '"]');
@@ -99,8 +99,7 @@ async function firstTurn(p, host, sol, naval) {
   await circuitView(host, "luna", 1);
   assert.equal(await frame(host).locator(".orders button").count(), 0);
   await capture(host, "05-turn");
-  await signIn(sol, "two", p);
-  await myGames(sol, p, [race]);
+  await myGames(sol, p, [race], "two");
   await reopen(sol, p, race);
   await circuitView(sol, "sol", 1);
   const other = await state(sol, p, race);
@@ -155,8 +154,7 @@ test("T07 staged Play and real Core share two room families across a restart", {
   await sol.goto("about:blank");
   await p.start();
   host = await profile();
-  await signIn(host, "host", p);
-  await myGames(host, p, [naval, race]);
+  await myGames(host, p, [naval, race], "host");
   await reopen(host, p, race);
   await circuitView(host, "luna", 2);
   recovered(turn, await state(host, p, race));
