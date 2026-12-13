@@ -96,8 +96,10 @@ to the catalog file. The default root is `LIBRARY_DIR`. The catalog must match
 Website's connected IDs and relative bases. Keep Midway at the account base
 (`PUBLIC_BASE_PATH`). Use one unique child segment with a trailing slash for
 each additional entry. API, login, demo, room and preview paths are reserved.
-Only the Midway v1 rules adapter is available. Startup validates all configured
-releases. Omit an unavailable archive to keep unrelated rooms running.
+The default server accepts the Midway v1 rules adapter. The
+[local circuit pilot](../docs/t05h-circuit-pilot.md) adds one fictional
+exercise under explicit loopback-only settings. Startup validates all
+configured releases. Omit an unavailable archive to keep unrelated rooms running.
 
 Use `?scenarioId=<id>` on Play, demo and room links and include `scenarioId` in
 creation requests. Legacy Midway paths still work. A new game uses the active

@@ -81,6 +81,7 @@ async function fixture(t, { website, payments = false, pilot = false, legacy = f
   const saves = path.join(root, "saves");
   const secret = path.join(root, "auth.key");
   const config = path.join(root, "p1.json");
+  const overrides = {};
   const users = Object.fromEntries(["host", "one", "two", "other"].map(name => [name + "@example.test", randomUUID()]));
   const hostId = "supabase:" + users["host@example.test"];
   const grant = { status: "approved", expiresAt: Date.now() + 3600000 };
@@ -140,7 +141,7 @@ async function fixture(t, { website, payments = false, pilot = false, legacy = f
           MIDWAY_SUPABASE_PUBLISHABLE_KEY: "local", MIDWAY_SESSION_SECRET_FILE: secret
         }),
         ...(payments ? { MIDWAY_PAYMENTS_FILE: config } : {}),
-        ...(website ? { MIDWAY_WEBSITE_PREVIEW_DIR: website } : {}) },
+        ...(website ? { MIDWAY_WEBSITE_PREVIEW_DIR: website } : {}), ...overrides },
       stdio: ["ignore", "pipe", "pipe"]
     });
     logs = "";
@@ -154,15 +155,15 @@ async function fixture(t, { website, payments = false, pilot = false, legacy = f
       });
     });
   }
-  async function request(url, cookie, body, status = 200) {
+  async function request(url, cookie, body, status = 200, headers = {}) {
     const res = await fetch(origin + url, {
       method: body === undefined ? "GET" : "POST", redirect: "error", signal: AbortSignal.timeout(5000),
-      headers: { "Content-Type": "application/json", "X-Midway": "1", Cookie: cookie ?? "" },
+      headers: { "Content-Type": "application/json", "X-Midway": "1", Cookie: cookie ?? "", ...headers },
       body: JSON.stringify(body)
     });
     const data = res.headers.get("content-type").includes("application/json") ? await res.json() : await res.text();
     assert.equal(res.status, status, url + " " + res.status + " " + (data?.error ?? "") + (res.status >= 500 ? logs : ""));
-    return { data, cookie: res.headers.get("set-cookie") };
+    return { data, cookie: res.headers.get("set-cookie"), headers: res.headers };
   }
   async function login(name, scenario = midway) {
     const result = await request(bases[scenario] + "/api/access/email/verify", null,
@@ -171,7 +172,7 @@ async function fixture(t, { website, payments = false, pilot = false, legacy = f
     return result.cookie.split(";")[0];
   }
   await start({ legacy });
-  return { root, saves, original, hostId, host, store, users, saveStore, login, request, start, stop,
+  return { root, saves, original, hostId, host, store, users, saveStore, login, request, start, stop, overrides,
     get origin() { return origin; } };
 }
 

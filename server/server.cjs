@@ -7,6 +7,7 @@ const path = require("node:path");
 const v8 = require("node:v8");
 const { performance } = require("node:perf_hooks");
 const { createCatalog } = require("./scenario-catalog.cjs");
+const circuit = require("./rooms/circuit-pilot.cjs");
 const { roomMetadata } = require("./room-format.cjs");
 const { cookieName, createPolicy } = require("./authorization/policy.cjs");
 const { createEmailLimiter, createSupabaseAuth } = require("./authorization/supabase.cjs");
@@ -29,10 +30,20 @@ const secure = origin?.startsWith("https://") ?? false;
 const basePathPattern = /^(?:\/[a-zA-Z0-9_-]+)+$/;
 const basePath = process.env.PUBLIC_BASE_PATH || "";
 if (basePath && !basePathPattern.test(basePath)) throw new Error("Invalid PUBLIC_BASE_PATH");
-const catalog = createCatalog({
+const circuitPlayers = circuit.pilotPlayers(process.env);
+const scenarios = createCatalog({
   file: process.env.SCENARIO_CATALOG_FILE, basePath, singleId: process.env.SCENARIO_ID || "midway-1942",
   library: path.resolve(process.env.LIBRARY_DIR || path.join(__dirname, "../../Library"))
-});
+}, { enableTestCircuit: Boolean(circuitPlayers) });
+// Only Midway saves may enter the root directory's clock and retention loop,
+// even if a circuit binary is accidentally copied into that directory.
+const catalog = {
+  ...scenarios,
+  recover(room, id) {
+    scenarios.recover(room, id);
+    if (room.scenario.ruleset !== "aeronaval.midway") throw new Error("Expected a Midway room");
+  }
+};
 if (!process.env.MIDWAY_ACCESS_FILE) throw new Error("Set MIDWAY_ACCESS_FILE to a private authorization store");
 const contextOf = catalog.context;
 const publicDemo = process.env.MIDWAY_PUBLIC_DEMO_ONLY === "1";
@@ -45,7 +56,7 @@ const supabase = Object.values(supabaseSettings).some(Boolean)
   ? createSupabaseAuth({ ...supabaseSettings, cookiePath: basePath || "/", secure,
     emailDomain: process.env.MIDWAY_AUTH_EMAIL_DOMAIN }) : null;
 const paymentsFile = process.env.MIDWAY_PAYMENTS_FILE;
-const payments = paymentsFile ? createPayments(paymentsFile) : null;
+const payments = paymentsFile ? createPayments(paymentsFile, undefined, { developerOnly: Boolean(circuitPlayers) }) : null;
 const invitationsLimit = process.env.MIDWAY_INVITATIONS_LIMIT ?? "3";
 if (payments && (!/^\d+$/.test(invitationsLimit) || !Number.isSafeInteger(Number(invitationsLimit)))) {
   throw new Error("MIDWAY_INVITATIONS_LIMIT must be a non-negative integer");
@@ -105,6 +116,11 @@ const websiteTypes = new Map([
   [".js", "text/javascript; charset=utf-8"], [".png", "image/png"], [".webp", "image/webp"],
   [".svg", "image/svg+xml"], [".ico", "image/x-icon"], [".woff2", "font/woff2"]
 ]);
+const circuitPilot = circuitPlayers && circuit.createCircuitPilot({
+  catalog: scenarios, directory: path.join(dataDir, "circuit"), players: circuitPlayers, supabase,
+  secretFile: supabaseSettings.secretFile, accessFile: process.env.MIDWAY_ACCESS_FILE,
+  client: circuit.circuitClient(path.join(__dirname, "../interface/circuit"), websiteTypes)
+});
 
 function canonicalIp(address) {
   if (typeof address !== "string") return undefined;
@@ -517,6 +533,7 @@ async function dispatch(req, res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("Content-Security-Policy", contentSecurityPolicy + "'none'");
+  if (circuitPilot && !circuit.localRequest(req)) return json(res, 403, { error: "access" });
   const url = new URL(req.url, "http://localhost");
   for (const previous of previousBasePaths) {
     if (!url.pathname.startsWith(previous + "/")) continue;
@@ -550,6 +567,13 @@ async function dispatch(req, res) {
   const { route, path: pathname } = catalog.resolve(url.pathname.slice(basePath.length));
   const scenarioId = route.id;
   if (!matchesScenario(url, scenarioId)) return json(res, 404, { error: "scenario" });
+  const isCircuit = scenarioId === circuit.scenarioId;
+  // Website's shared email form posts to the selected base without a query.
+  const accountForm = pathname.startsWith("/api/access/email/") && !url.search;
+  if (isCircuit && !accountForm && (pathname === "/" || pathname.startsWith("/partida/") || pathname.startsWith("/api/")) &&
+      (url.searchParams.size !== 1 || !url.searchParams.has("scenarioId"))) {
+    return json(res, 404, { error: "scenario" });
+  }
   // Only a precondition for an already open client. Legacy callers and
   // Website still use the same cookie and normal authorization checks.
   const expectedView = req.headers["x-midway-view"];
@@ -584,12 +608,12 @@ async function dispatch(req, res) {
     return res.end(fs.readFileSync(file));
   }
   if (req.method === "GET" && pathname === "/api/access") {
-    if (payments) await refreshPlayerPayment(req);
-    const options = access.options(req, scenarioId, route.current.modes);
-    const accountEmail = options.signedIn && (publicDemo || payments) ? supabase?.sessionEmail(req) : null;
-    const view = options.signedIn && supabase?.viewTag(req);
+    if (payments && !isCircuit) await refreshPlayerPayment(req);
+    const { signedIn, modes } = isCircuit ? circuitPilot.admission(req) : access.options(req, scenarioId, route.current.modes);
+    const accountEmail = signedIn && (publicDemo || payments) ? supabase?.sessionEmail(req) : null;
+    const view = signedIn && supabase?.viewTag(req);
     if (view) res.setHeader("X-Midway-View", view);
-    return json(res, 200, { ...options, pilotLogin,
+    return json(res, 200, { signedIn, modes, pilotLogin,
       supabaseLogin: Boolean(supabase), accountSession: Boolean(supabase?.account(req)), publicDemo,
       ...(payments ? { publicPayments: true } : {}),
       scenarioId,
@@ -628,13 +652,6 @@ async function dispatch(req, res) {
     const cookie = cookieName + "=" + reference + "; Path=/; HttpOnly; SameSite=Strict" + (secure ? "; Secure" : "");
     return json(res, 200, {}, { "Set-Cookie": cookie });
   }
-  if (req.method === "GET" && generatedAssets.has(pathname)) {
-    res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
-    return res.end(generatedAssets.get(pathname));
-  }
-  if (req.method === "GET" && ["/midway-configuration.js", "/unit-art.js"].includes(pathname)) {
-    return clientAsset(res, route.current, pathname);
-  }
   if (req.method === "GET" && pathname === "/api/partidas") {
     const accountId = payments && supabase.account(req);
     if (accountId) {
@@ -648,7 +665,21 @@ async function dispatch(req, res) {
       await Promise.all([refreshPlayerPayment(req), ...Array.from(hosts, id => payments.refresh(id))]);
     }
     const games = access.games(req, rooms.values());
+    if (games && circuitPilot) {
+      games.push(...circuitPilot.games(req));
+      games.sort((a, b) => b.updatedAt - a.updatedAt);
+    }
     return games ? json(res, 200, { games }) : json(res, 401, { error: "access" });
+  }
+  if (isCircuit) return circuitPilot.dispatch(req, res, route, pathname, {
+    body, json, framePolicy: contentSecurityPolicy + "'self'"
+  });
+  if (req.method === "GET" && generatedAssets.has(pathname)) {
+    res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
+    return res.end(generatedAssets.get(pathname));
+  }
+  if (req.method === "GET" && ["/midway-configuration.js", "/unit-art.js"].includes(pathname)) {
+    return clientAsset(res, route.current, pathname);
   }
   const page = /^\/partida\/([a-f0-9]{24})$/.exec(pathname);
   if (page || ["/", "/demo", "/login"].includes(pathname)) {

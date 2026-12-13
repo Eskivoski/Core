@@ -33,8 +33,12 @@ function matchesAmount(amount, plan) {
     money.test(amount.value) && Number(amount.value) === Number(plan.amount);
 }
 
-function createPayments(configPath, fetchPayPal = fetch) {
+function createPayments(configPath, fetchPayPal = fetch, { developerOnly = false } = {}) {
   const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+  if (developerOnly && (config.environment !== "sandbox" ||
+      [config.merchants, config.plans, config.subscriptions].some(group => Object.keys(group).length))) {
+    throw new Error("Local pilot accepts only sandbox developers without PayPal connections");
+  }
   const origin = origins.get(config.environment);
   if (config.version !== 2 || !origin || Object.hasOwn(config, "purchases")) {
     throw new Error("Use Midway PayPal subscriptions configuration version 2");

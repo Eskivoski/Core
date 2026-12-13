@@ -29,6 +29,14 @@ function familyOf(context) {
 
 const token = () => randomBytes(24).toString("hex");
 
+function validateCircuitSeats(room, actors) {
+  // The adapter has already replayed the entire history. Every accepted
+  // order advances exactly one seat and there are no autonomous ticks.
+  if (room.version !== room.history.length || actors.some(actor =>
+    room.seats[actor].revision !== room.history.filter(turn => turn.actor === actor).length ||
+    !same(room.seats[actor].recent, []))) throw new Error("Invalid circuit revisions");
+}
+
 function participants(context, room) {
   const actors = familyOf(context).actors(context, room);
   const players = Object.fromEntries(actors.map(actor => [actor, room.players?.[actor]]));
@@ -42,7 +50,7 @@ function participants(context, room) {
 
 // Single writer, private directory. Each operation works on a disposable
 // recovery. Only a successful command or clock step replaces an existing file.
-function createRoomLifecycle(catalog, directory) {
+function createRoomLifecycle(catalog, directory, { seatKeyFor } = {}) {
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   const file = id => path.join(directory, id + ".bin");
   const bootKey = randomBytes(32);
@@ -51,8 +59,14 @@ function createRoomLifecycle(catalog, directory) {
     const { rng, ...state } = room.state;
     const bytes = serialize({ ...room, state });
     const target = file(room.id);
-    fs.writeFileSync(target + ".tmp", bytes, { mode: 0o600 });
-    fs.renameSync(target + ".tmp", target);
+    const pending = target + "." + randomBytes(12).toString("hex") + ".tmp";
+    try {
+      fs.writeFileSync(pending, bytes, { mode: 0o600, flag: "wx", flush: true });
+      fs.renameSync(pending, target);
+    } catch (error) {
+      if (error.code !== "EEXIST") fs.rmSync(pending, { force: true });
+      throw error;
+    }
   }
 
   // Trusted setup only. Deliver each key privately to its assigned account.
@@ -62,11 +76,12 @@ function createRoomLifecycle(catalog, directory) {
       throw new Error("Unknown catalog route");
     }
     const actors = participants(context, options);
-    const keys = Object.fromEntries(actors.map(actor => [actor, token()]));
-    const seats = Object.fromEntries(actors.map(actor =>
-      [actor, { hash: digest(keys[actor]), revision: 0, recent: [] }]));
     let id;
     do { id = randomBytes(12).toString("hex"); } while (fs.existsSync(file(id)));
+    const keys = Object.fromEntries(actors.map(actor =>
+      [actor, seatKeyFor ? seatKeyFor(id, actor, options.players[actor]) : token()]));
+    const seats = Object.fromEntries(actors.map(actor =>
+      [actor, { hash: digest(keys[actor]), revision: 0, recent: [] }]));
     const room = {
       id, activeAt: Date.now(), ...context.format.metadata, version: 0, players: options.players, seats,
       ...familyOf(context).create(context, options)
@@ -78,7 +93,9 @@ function createRoomLifecycle(catalog, directory) {
   function load(id) {
     try {
       if (typeof id !== "string" || !/^[a-f0-9]{24}$/.test(id)) throw new Error();
-      const room = deserialize(fs.readFileSync(file(id)));
+      const source = file(id);
+      if (!fs.lstatSync(source).isFile()) throw new Error();
+      const room = deserialize(fs.readFileSync(source));
       catalog.recover(room, id);
       const context = catalog.context(room);
       const actors = participants(context, room);
@@ -88,7 +105,13 @@ function createRoomLifecycle(catalog, directory) {
           actors.some(actor => !Number.isSafeInteger(room.seats[actor].revision) || room.seats[actor].revision < 0)) {
         throw new Error("Invalid seats");
       }
-      return { context, room, actors, family: familyOf(context) };
+      const family = familyOf(context);
+      if (family === circuit) validateCircuitSeats(room, actors);
+      if (seatKeyFor && actors.some(actor =>
+        digest(seatKeyFor(id, actor, room.players[actor])) !== room.seats[actor].hash)) {
+        throw new Error("Invalid seat binding");
+      }
+      return { context, room, actors, family };
     } catch {
       // Neither missing archives nor private T03 diagnostics identify a room to callers.
       throw new Error("Room unavailable");
@@ -118,6 +141,12 @@ function createRoomLifecycle(catalog, directory) {
     return view(authorize(id, principal));
   }
 
+  function summary(id, principal) {
+    const { room, actor } = authorize(id, principal);
+    return { id, scenario: room.scenario, mode: room.mode, side: actor,
+      phase: room.state.phase, updatedAt: room.activeAt };
+  }
+
   function submit(id, principal, request) {
     const loaded = authorize(id, principal);
     const { room, context, actor, family, epoch } = loaded;
@@ -145,7 +174,7 @@ function createRoomLifecycle(catalog, directory) {
     save(room);
   }
 
-  return { create, open, submit, tick };
+  return { create, open, summary, submit, tick };
 }
 
 module.exports = { createRoomLifecycle };
