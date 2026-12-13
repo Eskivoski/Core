@@ -8,32 +8,50 @@ const { test } = require("node:test");
 const { isDeepStrictEqual: same } = require("node:util");
 const { deserialize } = require("node:v8");
 const { copy, digest, holdAir, release, reunite, verify } = require("./v06-copies.cjs");
-const { stage, alternate, start, create, midway, circuit, air, state, turn, play, revokeSol,
+const { stage, alternate, start, create, midway, circuit, air, state, turn, play, advanceMidway, revokeSol,
   bytes, stop, reopen } = require("./v06-pilot.cjs");
 
 const advance = target => ({ action: "advance", target });
 const split = from => ({ kind: "organization", action: "split", from, count: 2 });
 
-test("V06 preserves both generations through an interrupted pilot and a restricted rollback", async t => {
-  const six = release("V06_PREVIOUS");
-  const seven = release("V06_CANDIDATE");
+// Keep the original entry point pinned. V12 supplies its own verified pair.
+if (require.main === module) {
+  test("V06 preserves both generations through an interrupted pilot and a restricted rollback", async t => {
+    const six = release("V06_PREVIOUS");
+    const seven = release("V06_CANDIDATE");
+    await rehearse(t, six, seven);
+    assert.deepEqual(release("V06_PREVIOUS"), six);
+    assert.deepEqual(release("V06_CANDIDATE"), seven);
+  });
+}
+
+async function rehearse(t, base, next, { inPlay = false } = {}) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "v06-"));
   const at = name => path.join(scratch, name);
-  t.after(() => fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 }));
-  const previous = stage(six, scratch, false);
-  const candidate = stage(seven, scratch, true);
-  t.diagnostic("Source manifests " + six.manifest + " -> " + seven.manifest);
+  let server;
+  t.after(async () => {
+    // A failed assertion may leave the writer holding a database in scratch.
+    await server?.stop();
+    fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+  });
+  t.diagnostic("Source manifests " + base.manifest + " -> " + next.manifest);
+  const previous = stage(base, scratch, false);
+  const candidate = stage(next, scratch, true);
 
   const initial = await start(t, previous);
-  const { server } = initial;
-  const naval = await create(initial, midway);
+  server = initial.server;
+  const naval = await create(initial, midway, inPlay ? 4 : 1);
   const race = await create(initial, circuit);
   const fleet = await play(initial, naval, "host", split("yorktown-wildcat-1"));
   assert.equal(fleet.historyVersion, 2);
   assert.equal(fleet.saveVersion, 2);
+  const started = inPlay && await advanceMidway(initial, naval);
   await play(initial, race, "host", advance("nube"));
   const baseline = await stop(initial, [naval, race]);
-  t.diagnostic("6 stopped: sponsored Midway with organization and one circuit turn. SHA-256 " + digest(baseline.files));
+  const original = deserialize(bytes(baseline, naval)).history;
+  if (inPlay) assert.ok(original.at(-1).time >= 1);
+  else assert.equal(original.length, 2);
+  t.diagnostic("Previous stopped: sponsored Midway with organization and one circuit turn. SHA-256 " + digest(baseline.files));
 
   const upgraded = await reopen(server, candidate, copy(baseline, at("upgrade")));
   await play(upgraded, naval, "one", split("akagi-zero-1"));
@@ -56,9 +74,10 @@ test("V06 preserves both generations through an interrupted pilot and a restrict
   const protectedAir = bytes(held, battle);
   assert.equal(deserialize(protectedAir).history.length, 3);
   const frames = deserialize(bytes(held, naval)).history;
-  assert.equal(frames.length, 3);
-  assert.ok(same(frames.slice(0, 2), deserialize(bytes(baseline, naval)).history));
-  t.diagnostic("7 interrupted during RAF POST: two Midway splits, two circuit turns, " +
+  assert.equal(frames.length, original.length + 1);
+  assert.ok(same(frames.slice(0, original.length), original));
+  if (inPlay) assert.equal(frames.at(-1).time, started);
+  t.diagnostic("Candidate interrupted during RAF POST: two Midway splits, two circuit turns, " +
     "one resolved and one pending air round. SHA-256 " + digest(held.files));
 
   for (const [label, file, damage] of [
@@ -71,7 +90,8 @@ test("V06 preserves both generations through an interrupted pilot and a restrict
   ]) {
     const damaged = copy(held, at(label));
     damage(path.join(damaged.root, file));
-    await assert.rejects(reopen(server, previous, damaged), /Copy does not match stopped inventory/);
+    const guard = { overrides: {}, start: () => assert.fail("Boot attempted on damaged copy"), stop() {} };
+    await assert.rejects(reopen(guard, previous, damaged), /Copy does not match stopped inventory/);
   }
   t.diagnostic("Blocked before boot: missing room, truncation, missing SQLite, missing key, " +
     "stale save and stray temporary file");
@@ -100,19 +120,36 @@ test("V06 preserves both generations through an interrupted pilot and a restrict
   t.diagnostic("Standard Midway blocked: both seats require organization v2 (GET/POST 409), bytes preserved");
 
   const rollback = await reopen(server, previous, subset);
-  await play(rollback, naval, "host", { kind: "ready" });
+  let advanced;
+  if (inPlay) {
+    advanced = await advanceMidway(rollback, naval);
+    assert.ok(advanced > started);
+    t.diagnostic("Midway in play: agreed pauses at " + started + " and " + advanced + " after restricted return");
+  } else {
+    await play(rollback, naval, "host", { kind: "ready" });
+  }
   await play(rollback, race, "host", advance("arco"));
   const finalRace = await play(rollback, race, "two", advance("nube"));
   assert.equal(finalRace.game.result.winner, "luna");
   assert.equal(finalRace.game.history.length, 4);
   revokeSol(rollback);
   const latest = await stop(rollback, [naval, { ...race, revoked: "two" }]);
-  assert.ok(same(deserialize(bytes(latest, naval)).history, frames));
+  const latestFrames = deserialize(bytes(latest, naval)).history;
+  assert.ok(same(latestFrames.slice(0, frames.length), frames));
+  if (inPlay) assert.ok(latestFrames.at(-1).time > started);
+  else assert.equal(latestFrames.length, frames.length);
   assert.deepEqual(finalRace.game.history.slice(0, 2), deserialize(bytes(held, race)).history);
   assert.ok(latest.files["access.json"] !== held.files["access.json"]);
-  t.diagnostic("Restricted 6: host ready, circuit finished and Sol grant revoked. SHA-256 " + digest(latest.files));
+  t.diagnostic("Restricted return: host ready, circuit finished and Sol grant revoked. SHA-256 " + digest(latest.files));
 
   assert.throws(() => reunite(held, held, at("collision")), /Conflicting room/);
+  const damaged = copy(held, at("damaged-hold"));
+  const altered = bytes(damaged, battle);
+  altered[altered.length - 1] ^= 1;
+  fs.writeFileSync(path.join(damaged.root, battle.file), altered);
+  assert.throws(() => reunite(latest, damaged, at("unsafe")), /Copy does not match stopped inventory/);
+  assert.ok(!fs.existsSync(at("unsafe")));
+  t.diagnostic("Rejected a same-size change to the held air save before combining checkpoints");
   const combined = reunite(latest, held, at("forward"));
   const forward = await reopen(server, candidate, combined);
   assert.ok((await state(forward, naval, "host")).ready.us);
@@ -135,15 +172,21 @@ test("V06 preserves both generations through an interrupted pilot and a restrict
   assert.equal(result.game.winner, "raf");
   assert.equal(result.game.history.length, 4);
   const final = await stop(forward, combined.rooms);
-  assert.ok(same(deserialize(bytes(final, naval)).history, frames));
+  assert.ok(same(deserialize(bytes(final, naval)).history, latestFrames));
   assert.ok(bytes(final, race).equals(bytes(latest, race)));
   const history = deserialize(bytes(final, battle)).history;
   assert.equal(history.length, 8);
   assert.deepEqual(history.slice(0, 3), deserialize(protectedAir).history);
   const cold = await reopen(server, candidate, copy(final, at("cold")));
+  if (inPlay) {
+    const view = await state(cold, naval, "host");
+    assert.ok(view.game.phase === "play" && view.paused && view.pauseReason === "agreed");
+    assert.equal(view.game.time, advanced);
+    t.diagnostic("Cold restart retained Midway at " + advanced + " minutes with " + latestFrames.length + " replay frames");
+  }
   await stop(cold, final.rooms);
   for (const snapshot of [baseline, stopped, held, latest, final]) verify(snapshot);
-  assert.deepEqual(release("V06_PREVIOUS"), six);
-  assert.deepEqual(release("V06_CANDIDATE"), seven);
-  t.diagnostic("7 recovered and restarted: stale order rejected, eight air orders, RAF 3-1. SHA-256 " + digest(final.files));
-});
+  t.diagnostic("Candidate recovered and restarted: stale order rejected, eight air orders, RAF 3-1. SHA-256 " + digest(final.files));
+}
+
+module.exports = { rehearse };

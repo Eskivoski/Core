@@ -7,6 +7,7 @@ const { once } = require("node:events");
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
+const { setTimeout: delay } = require("node:timers/promises");
 const { isDeepStrictEqual: same } = require("node:util");
 const { deserialize } = require("node:v8");
 const { localServer, midway } = require("./scenario-fixture.cjs");
@@ -118,11 +119,11 @@ const routes = {
   [air]: { base: "/britain", folder: "historical-air/", seats: { host: "raf", one: "lw" } }
 };
 
-async function create(p, scenarioId) {
+async function create(p, scenarioId, speed = 1) {
   const { base, folder, seats } = routes[scenarioId];
   const api = "/pilot" + base + "/api";
   const query = "?scenarioId=" + scenarioId;
-  const options = scenarioId === midway ? { mode: "pvp", side: "us", speed: 1 } : { mode: "local" };
+  const options = scenarioId === midway ? { mode: "pvp", side: "us", speed } : { mode: "local" };
   const { id } = await p.request("host", api + "/partidas" + query, { scenarioId, ...options }, 201);
   assert.match(id, /^[a-f0-9]{24}$/);
   const url = endpoint => api + "/partida/" + id + "/" + endpoint + query;
@@ -151,6 +152,28 @@ function revokeSol(p) {
   const { sol } = read(path.join(p.root, "circuit.json"));
   store.accounts[sol].subscriptions[circuit].status = "revoked";
   write(file, store);
+}
+
+// Wait for the next full minute (a replay sample) on the real server
+// clock. Both seats agree to pause before taking a checkpoint.
+async function advanceMidway(p, room) {
+  const before = await state(p, room, "host");
+  const command = before.game.phase === "setup" ? { kind: "ready" } : { kind: "pause", paused: true };
+  await play(p, room, "host", command);
+  let running = await play(p, room, "one", command);
+  const signal = AbortSignal.timeout(12000);
+  const sample = Math.floor(before.game.time) + 1;
+  while (running.game.time < sample) {
+    assert.ok(running.game.phase === "play" && !running.paused);
+    await delay(100, null, { signal });
+    running = await state(p, room, "host");
+  }
+  const pause = { kind: "pause", paused: false };
+  await play(p, room, "host", pause);
+  const frozen = await play(p, room, "one", pause);
+  assert.ok(frozen.game.phase === "play" && frozen.paused && frozen.pauseReason === "agreed");
+  assert.ok(frozen.game.time >= running.game.time);
+  return frozen.game.time;
 }
 
 // Only use the pre-stop room inventory to decide what must reopen. My Games
@@ -254,4 +277,5 @@ async function reopen(server, target, snapshot) {
   }
 }
 
-module.exports = { stage, alternate, start, create, midway, circuit, air, state, turn, play, revokeSol, bytes, stop, reopen };
+module.exports = { stage, alternate, start, create, midway, circuit, air, state, turn, play, advanceMidway,
+  revokeSol, bytes, stop, reopen };
