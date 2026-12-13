@@ -66,7 +66,7 @@ async function rooms(t) {
       expired.time = 22.25;
       save.history = [frame, next, closed, expired];
       s.phase = "end";
-      s.time = 30;
+      s.time = expired.time;
       s.results = { winner: "draw", us: 20, jp: 20 };
     }
     fs.writeFileSync(file, v8.serialize(save));

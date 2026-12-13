@@ -20,6 +20,13 @@ function validState(state, mode, { deployment, units }, retired) {
   if (!isRecord(state) || !["setup", "play", "end"].includes(state.phase) || !Number.isFinite(state.time) ||
       state.demo !== (mode === "demo") || !Number.isInteger(state.randomState) ||
       !isRecord(state.bases) || !isRecord(state.flights)) return false;
+  // The end phase unlocks both sides of the replay. The engine always
+  // records the winner and both scores in the same step.
+  const { results } = state;
+  if (state.phase === "end") {
+    if (!isRecord(results) || !(results.winner === "draw" || sides.includes(results.winner)) ||
+        !sides.every(side => Number.isFinite(results[side]))) return false;
+  } else if (results != null) return false;
   const fleet = deployment.surface.filter(entry => !state.demo || entry.demo);
   const groups = deployment.groups.filter(entry => !state.demo || entry.demoCount !== undefined);
   return Object.keys(state.bases).length === fleet.length && fleet.every(({ id, typeId, side }) => {
@@ -30,26 +37,55 @@ function validState(state, mode, { deployment, units }, retired) {
     const group = state.flights[id] ?? retired?.get(id);
     return group?.type === units[typeId].key && group.origin === base;
   }) && Object.entries(state.flights).every(([id, group]) =>
-    isRecord(group) && group.id === id && Array.isArray(group.elements) && Object.hasOwn(state.bases, group.base)) &&
+    isRecord(group) && group.id === id && Array.isArray(group.elements) &&
+    sides.includes(group.side) && state.bases[group.origin]?.side === group.side &&
+    state.bases[group.base]?.side === group.side && group.home === group.base) &&
     isRecord(state.midwayIntel) && isRecord(state.intel) && isRecord(state.events) &&
     isRecord(state.airContactNumbers) && sides.every(side =>
       isRecord(state.intel[side]) && Array.isArray(state.events[side]) && state.airContactNumbers[side] instanceof Map) &&
     Array.isArray(state.engagements) && Array.isArray(state.reports) && Array.isArray(state.audit);
 }
 
-function validHistory(history, state, retired) {
-  return Array.isArray(history) && (state.phase === "setup" && !retired ? history.length === 0 : history.length > 0) &&
-    history.every((frame, i) => isRecord(frame) && Number.isFinite(frame.time) && frame.time >= 0 && frame.time <= state.time &&
-      (!i || frame.time >= history[i - 1].time) &&
-      Array.isArray(frame.ships) && frame.ships.length === Object.keys(state.bases).length &&
-      frame.ships.every(ship => Object.hasOwn(state.bases, ship?.id)) &&
-      Array.isArray(frame.flights) && frame.flights.length > 0 && frame.flights.every(group => {
-        const flight = state.flights[group?.id] ?? retired?.get(group?.id);
-        return flight && flight.type === group.type && flight.side === group.side && Object.hasOwn(state.bases, group.base) &&
-          (group.home === undefined || Object.hasOwn(state.bases, group.home)) &&
-          (group.origin === undefined || group.origin === flight.origin);
-      }) &&
-      isRecord(frame.midwayIntel) && sides.every(side => Array.isArray(frame.contacts?.[side])));
+function validHistory(history, state, deployment, retired) {
+  if (!Array.isArray(history)) return false;
+  if (state.phase === "setup" && !retired) return history.length === 0;
+  if (!history.length || (state.phase === "end" && history.at(-1)?.time !== state.time)) return false;
+
+  const shipCount = Object.keys(state.bases).length;
+  // Standard games keep every deployed group, including losses. Diversions
+  // can add groups later. Version 2 validates its changing roster in the ledger.
+  let required = retired ? null : deployment.groups
+    .filter(entry => !state.demo || entry.demoCount !== undefined).map(entry => entry.id);
+  let time = 0;
+  for (const frame of history) {
+    if (!isRecord(frame) || !Number.isFinite(frame.time) || frame.time < time || frame.time > state.time ||
+        !isRecord(frame.midwayIntel) || !sides.every(side => Array.isArray(frame.contacts?.[side])) ||
+        !Array.isArray(frame.ships) || frame.ships.length !== shipCount ||
+        !Array.isArray(frame.flights) || !frame.flights.length) return false;
+    time = frame.time;
+    const ships = new Set();
+    for (const ship of frame.ships) {
+      if (!isRecord(ship) || typeof ship.id !== "string" || ships.has(ship.id) ||
+          !Object.hasOwn(state.bases, ship.id) || ship.side !== state.bases[ship.id].side) return false;
+      ships.add(ship.id);
+    }
+    const flights = new Set();
+    for (const group of frame.flights) {
+      if (!isRecord(group) || typeof group.id !== "string" || flights.has(group.id) ||
+          (!retired && group.lineage)) return false;
+      const flight = state.flights[group.id] ?? retired?.get(group.id);
+      if (!flight || flight.id !== group.id || flight.type !== group.type || flight.side !== group.side ||
+          state.bases[group.base]?.side !== group.side ||
+          (group.home !== undefined && state.bases[group.home]?.side !== group.side) ||
+          (group.origin !== undefined && group.origin !== flight.origin)) return false;
+      flights.add(group.id);
+    }
+    if (required) {
+      for (const id of required) if (!flights.has(id)) return false;
+      required = flights;
+    }
+  }
+  return true;
 }
 
 function createRecovery(scenario, engine, validateOrganization) {
@@ -68,7 +104,7 @@ function createRecovery(scenario, engine, validateOrganization) {
         !isRecord(room.seats?.[room.hostSide]) || !validState(room.state, room.mode, scenario, retired)) {
       throw new Error("Invalid Midway room or state for this definition");
     }
-    if (!validHistory(room.history, room.state, retired)) throw new Error("Invalid Midway replay history");
+    if (!validHistory(room.history, room.state, scenario.deployment, retired)) throw new Error("Invalid Midway replay history");
     engine.attachRandom(room.state);
   };
 }
