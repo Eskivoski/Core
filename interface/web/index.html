@@ -255,6 +255,15 @@ canvas.placing-note{cursor:crosshair}
 #home-link,.new-game-link{color:var(--teal)}
 #invite-url{width:min(14rem,60vw);min-width:0;background:var(--panel);color:var(--text);border:1px solid var(--border);padding:.3rem}
 #room-status{max-width:16rem}
+@media (max-width:600px), (pointer:coarse){
+  .toolbar :is(button,select), .new-game-link, #start, #toggle-report-filters,
+  .map-tool-buttons button, #close-selection, #chat-toggle, .side-tabs button {
+    min-width:44px;min-height:44px
+  }
+  .new-game-link{display:inline-flex;align-items:center}
+  .multi-label{display:flex;align-items:center;gap:.4rem;min-height:44px}
+  #multi{width:24px;height:24px}
+}
 </style>
 </head>
 <body>

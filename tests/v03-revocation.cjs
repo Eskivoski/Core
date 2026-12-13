@@ -48,5 +48,3 @@ test("Revoking access removes the private view and returns lost focus to the not
   assert.equal(await other.evaluate(() => document.activeElement.id), "contrast");
   if (process.env.V03_OUTPUT) await page.screenshot({ path: path.join(process.env.V03_OUTPUT, "after-revocation.png") });
 });
-
-

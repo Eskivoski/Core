@@ -8,13 +8,14 @@ Use Node 24, Playwright, axe-core and Chrome. Set `CHROME_BIN`, `LIBRARY_DIR` an
 
 ```powershell
 node --test tests/v03-revocation.cjs
+node --test tests/v03-measure.cjs
 $env:H04_JOINT = '1'
 node --test tests/h04-browser.cjs tests/h06-browser.cjs
 $env:M04_LIBRARY_DIR = '<Library-M04 source path>'
 node --test tests/b08-browser.cjs
 ```
 
-H04 and H06 require the current Library; H06 also requires Website. B08 exercises the actual Midway client using controlled organization responses and recovered synthetic counter states, not a complete server-side organization session. Set `H04_OUTPUT`, `H06_OUTPUT` and `B08_OUTPUT` to private evidence directories to capture views. Tests use dynamic loopback ports and remove temporary rooms. `v03-revocation.cjs` requires the current historical Library and checks both focus recovery from a removed private view and preservation of focus outside it.
+H04 and H06 require the current Library; H06 also requires Website. B08 exercises the actual Midway client using controlled organization responses and recovered synthetic counter states, not a complete server-side organization session. Set `H04_OUTPUT`, `H06_OUTPUT` and `B08_OUTPUT` to private evidence directories to capture views. Tests use dynamic loopback ports and remove temporary rooms. `v03-revocation.cjs` requires the current historical Library and checks both focus recovery from a removed private view and preservation of focus outside it. `v03-measure.cjs` requires both current source exports, Playwright and axe-core; setting `V03_OUTPUT` to an existing private directory records viewport screenshots and measurements. It samples German live views, target sizes, text contrast and 320, 390, 720 and 1440 CSS-pixel layouts. Its 2x CSS scaling probe is not native browser zoom: it does not change media-query viewport width. At 2x the Midway desktop layout clips the zoom row and the canvas can intercept the contrast control; this artificial probe must not be used as evidence of native zoom behavior. Test native browser zoom separately.
 
 ## Manual review
 
