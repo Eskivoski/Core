@@ -66,6 +66,9 @@
   const screen = { to: point => point, scale: 1 };
   const markerInset = 4;
   const counterZoom = 3;
+  const stackPicker = $("stack-picker");
+  const stackControls = new Map();
+  let activeStack = null, pressedStack = null;
   const narrowMap = () => canvas.width < 600;
   const counterSizes = {
     compact: { width: 68, height: 62, padding: 5, title: 13, part: 12, base: 13 },
@@ -174,12 +177,18 @@
     return tr(key, spoken ? tr("minutesSeconds", minutes, remainder) : fmt(minutes) + ":" + remainder);
   }
 
+  function counterLabel(unit, { name, assignment, part }) {
+    const { counter } = unit;
+    return [name, part && tr("counterPart", counter.part.index, counter.part.total),
+      assignment && tr("counterAssignment", assignment), counterCountdown(unit, true)].filter(Boolean).join(" · ");
+  }
+
   function counterMarkup(unit, type) {
     const counter = unit.counter;
     if (!counter) return iconMarkup(type);
-    const { name, assignment, part } = counterText(counter);
-    const label = [name, part && tr("counterPart", counter.part.index, counter.part.total),
-      assignment && tr("counterAssignment", assignment), counterCountdown(unit, true)].filter(Boolean).join(" · ");
+    const text = counterText(counter);
+    const { name, assignment, part } = text;
+    const label = counterLabel(unit, text);
     const { face, ink } = counter.profile;
     return '<span class="unit-counter" role="img" aria-label="' + esc(label) +
       '" style="--counter-face:' + esc(face) + ';--counter-ink:' + esc(ink) + '">' +
@@ -1257,7 +1266,7 @@
     const scale = airIconScale(g.type) * marker;
     const radius = Math.max(13, 18 * scale + (M.TYPES[g.type].scout ? 4 : 0), (engaged ? 19 : selected ? 16 : 0) * marker + 2);
     sprites.push({ p, radius: Math.ceil(radius), iconScale: scale, kind: "own", id: g.id, type: g.type, color, selected, engaged,
-      unit: g, heading, label: label ? unitName(M.TYPES[g.type].label) : "", fontSize: 12,
+      unit: g, position: pos, heading, label: label ? unitName(M.TYPES[g.type].label) : "", fontSize: 12,
       paint: at => {
         if (selected) ring(at, screen, 16 * marker, selectionColor);
         if (engaged) ring(at, screen, 19 * marker, highContrast ? "#a52828" : "#ff716d", [2, 3]);
@@ -1265,9 +1274,46 @@
       } });
   }
 
+  // Only Core can grant membership. A partial, ambiguous or inconsistent
+  // projection must leave every marker available for individual layout.
+  function stackCandidates(visible, priority) {
+    const replay = replayFrame();
+    const groups = (replay || game).operationalGroups;
+    if (!Array.isArray(groups) || !groups.length || leaving || (!replay && game.phase !== "play")) return;
+    const view = replay ? replayView : game.human;
+    const flights = new Map(), claimed = new Set(), repeated = new Set();
+    for (const sprite of visible) {
+      if (sprite.kind !== "own" || !sprite.position || sprite.unit.state !== "air") continue;
+      flights.set(sprite.id, flights.has(sprite.id) ? null : sprite);
+    }
+    // Reject both claims even when the second would fail another check.
+    for (const group of groups) {
+      if (!Array.isArray(group?.memberIds)) continue;
+      for (const id of group.memberIds) {
+        if (claimed.has(id)) repeated.add(id);
+        claimed.add(id);
+      }
+    }
+    const candidates = new Map();
+    for (const group of groups) {
+      if (!Array.isArray(group?.memberIds) || group.memberIds.length < 2) continue;
+      const { side, memberIds } = group;
+      if ((side !== "us" && side !== "jp") || (view !== "all" && side !== view)) continue;
+      const members = memberIds.map(id => flights.get(id));
+      if (!members.every(s => s && typeof s.id === "string" && s.id && !repeated.has(s.id) &&
+          s.unit.side === side && s.unit.counter?.instanceId === s.id &&
+          s.position.x === members[0].position.x && s.position.y === members[0].position.y)) continue;
+      // Preserve Core order on ties, including the untouched front face.
+      const top = members.reduce((a, b) => priority(b) > priority(a) ? b : a);
+      const key = JSON.stringify([room.roomId, room.epoch, view, replayIndex, side, memberIds]);
+      candidates.set(top, { key, members });
+    }
+    return candidates;
+  }
+
   // Measure the actual translated lines before reserving the face and its relief.
   // A long designation or part number must never squeeze the text horizontally.
-  function counterLayout(sprite, detailed) {
+  function counterLayout(sprite, detailed, stack) {
     const { name, assignment, part } = counterText(sprite.unit.counter);
     const countdown = detailed ? sprite.countdown : "";
     const size = detailed ? (narrowMap() ? counterSizes.narrow : counterSizes.wide) : counterSizes.compact;
@@ -1282,10 +1328,42 @@
     };
     ctx.save();
     const heading = measure(name, titleFont) + (part ? measure(part, partFont) + 5 : 0);
-    const longest = Math.max(heading, measure(assignment, baseFont), countdown ? measure(countdown, clockFont) : 0);
+    const badge = stack && tr("stackSize", stack.members.length);
+    const badgeFont = detailed ? "bold 15px Arial" : "bold 13px Arial";
+    const longest = Math.max(heading, measure(assignment, baseFont), countdown ? measure(countdown, clockFont) : 0,
+      badge ? measure(badge, badgeFont) + 18 : 0);
     ctx.restore();
     const width = Math.max(size.width, Math.ceil(longest) + padding * 2);
-    return { name, assignment, part, countdown, titleFont, partFont, baseFont, clockFont, padding, width, height, detailed };
+    const depth = stack ? (stack.members.length > 2 ? 10 : 5) : 0;
+    const footer = stack ? (detailed ? 26 : 23) : 0;
+    return { name, assignment, part, countdown, titleFont, partFont, baseFont, clockFont, padding, width, height, detailed,
+      badge, badgeFont, depth, footer };
+  }
+
+  function paintStack({ x, y }, { width, height, depth, footer, badge, badgeFont, detailed }) {
+    ctx.save();
+    for (let offset = depth; offset > 0; offset -= 5) {
+      ctx.beginPath();
+      ctx.roundRect(x + offset, y + offset, width, height + footer, detailed ? 10 : 7);
+      ctx.fillStyle = offset === 5 ? "#253138" : "#59666c";
+      ctx.fill();
+      ctx.strokeStyle = "#eef1f2";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.font = badgeFont;
+    ctx.fillStyle = "#fff";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    const left = x + 5 + (width - ctx.measureText(badge).width - 18) / 2;
+    const center = y + height + 4 + footer / 2;
+    ctx.strokeRect(left, center - 6, 9, 9);
+    ctx.fillStyle = "#253138";
+    ctx.fillRect(left + 3, center - 3, 9, 9);
+    ctx.strokeRect(left + 3, center - 3, 9, 9);
+    ctx.fillStyle = "#fff";
+    ctx.fillText(badge, left + 18, center);
+    ctx.restore();
   }
 
   function paintCounter(sprite, box, layout) {
@@ -1404,10 +1482,13 @@
     const counters = new Set();
     const priority = sprite => 8 * Number(Boolean(sprite.selected)) + 4 * Number(Boolean(sprite.engaged)) +
       2 * Number(Boolean(sprite.countdown)) + Number(Boolean(sprite.label));
+    const stacks = camera.zoom >= counterZoom ? stackCandidates(visible, priority) : null;
+    const rank = sprite => priority(sprite) * 2 + (stacks?.has(sprite) ? 1 : 0);
     // Keep ordering independent of screen position and snapshot iteration order.
-    const ordered = visible.filter(sprite => !sprite.fixed || sprite.countdown).sort((a, b) => priority(b) - priority(a) ||
+    const ordered = visible.filter(sprite => !sprite.fixed || sprite.countdown).sort((a, b) => rank(b) - rank(a) ||
       (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     for (const sprite of ordered) {
+      if (sprite.covered) continue;
       const { p, radius, label, fontSize } = sprite;
       const free = (box, at, onAnchor, clearGuide) => withinMap(box) && !furniture.some(other => overlaps(box, other)) &&
         !placed.some(other => overlaps(box, other) || (clearGuide && !onAnchor && crosses(other, p, at))) &&
@@ -1427,21 +1508,32 @@
         y: Math.max(markerInset + halfHeight, Math.min(canvas.height - markerInset - halfHeight, p.y + offset.y))
       });
       if (sprite.unit?.counter && camera.zoom >= counterZoom && !counters.has(sprite.id)) {
-        const placeCounter = detail => {
-          const layout = counterLayout(sprite, detail);
+        const placeCounter = (detail, stack) => {
+          const layout = counterLayout(sprite, detail, stack);
+          const width = layout.width + 2 + layout.depth;
+          const height = layout.height + 5 + layout.depth + layout.footer;
           return markerOffsets.some(offset => {
-            const at = displacedPoint(offset, (layout.width + 2) / 2, (layout.height + 5) / 2);
-            const box = centeredBox(at, layout.width + 2, layout.height + 5);
+            const at = displacedPoint(offset, width / 2, height / 2);
+            const box = centeredBox(at, width, height);
             if (!free(box, at, false, true)) return false;
+            if (stack) {
+              sprite.stack = stack;
+              sprite.engaged = stack.members.some(s => s.engaged);
+              for (const member of stack.members) if (member !== sprite) member.covered = true;
+            }
+            const face = { x: box.x + 1, y: box.y + 1 };
             const drawFixed = sprite.draw;
             mark(box, at, () => {
               drawFixed?.();
-              paintCounter(sprite, { x: box.x + 1, y: box.y + 1 }, layout);
+              if (stack) paintStack(face, layout);
+              paintCounter(sprite, face, layout);
             });
             counters.add(sprite.id);
             return true;
           });
         };
+        const stack = stacks?.get(sprite);
+        if (stack && ((detailed && placeCounter(true, stack)) || placeCounter(false, stack))) continue;
         if (detailed && placeCounter(true)) continue;
         if (!sprite.fixed && (!sprite.counterOnly || sprite.organized) && placeCounter(false)) continue;
       }
@@ -1476,6 +1568,7 @@
       }
     }
 
+    if (stacks || stackControls.size) syncStackControls(visible);
     const occupied = [...furniture, ...placed];
     function blocked(box) {
       return occupied.some(other => {
@@ -1506,8 +1599,8 @@
       ctx.rect(box.x, box.y, box.width, box.height);
       ctx.clip("evenodd");
     }
-    for (const { p, onAnchor, color, selected, engaged, fixed, counterOnly } of ordered) {
-      if (onAnchor || fixed || counterOnly) continue;
+    for (const { p, onAnchor, color, selected, engaged, fixed, counterOnly, covered } of ordered) {
+      if (onAnchor || fixed || counterOnly || covered) continue;
       const ink = selected ? selectionColor : engaged ? "#a52828" : color;
       ctx.beginPath();
       ctx.arc(p.x, p.y, selected || engaged ? 3 : 2, 0, Math.PI * 2);
@@ -1531,6 +1624,97 @@
     const fixed = sprites.find(sprite => sprite.fixed && M.distance(sprite.p, point) <= sprite.radius);
     return [placed, fixed].filter(Boolean);
   }
+
+  function closeStack() {
+    stackPicker.close();
+    activeStack = null;
+    updateHTML($("stack-members"), "");
+    $("stack-title").textContent = "";
+  }
+
+  function renderStack({ members }) {
+    const title = tr("stackSize", members.length) + " · " + tr(members[0].unit.side);
+    if ($("stack-title").textContent !== title) $("stack-title").textContent = title;
+    updateHTML($("stack-members"), members.map(({ unit }) =>
+      '<li><button type="button" data-key="' + esc(unit.id) + '" aria-pressed="' + selection.has(unit.id) + '">' +
+      counterMarkup(unit, unit.type) + '<span>' + esc(groupName(unit.name)) + '<small>' +
+      esc(tr("aircraftCount", unit.count, unit.initial)) + '</small></span></button></li>').join(""));
+  }
+
+  function openStack(key) {
+    // A poll or replay tick can supersede the hit before activation.
+    renderMap();
+    const control = stackControls.get(key);
+    if (!control || stackPicker.open) return;
+    activeStack = key;
+    control.button.focus({ preventScroll: true });
+    renderStack(control.stack);
+    stackPicker.showModal();
+    const list = $("stack-members");
+    (list.querySelector('[aria-pressed="true"]') || list.querySelector("button")).focus();
+  }
+
+  // Keep the focus target over the entire hit area, including relief and
+  // count. Never recreate a focused button just because the group moved.
+  function syncStackControls(visible) {
+    const shown = new Set();
+    for (const { stack, unit, bounds } of visible) {
+      if (!stack) continue;
+      const { key, members } = stack;
+      shown.add(key);
+      let control = stackControls.get(key);
+      if (!control) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.setAttribute("aria-haspopup", "dialog");
+        button.setAttribute("aria-controls", "stack-picker");
+        button.addEventListener("click", () => openStack(key));
+        $("map-stacks").append(button);
+        control = { button };
+        stackControls.set(key, control);
+      }
+      control.stack = stack;
+      const { button } = control;
+      const label = [tr("stackOpen", tr("stackSize", members.length)), tr(unit.side),
+        counterLabel(unit, counterText(unit.counter))].join(" · ");
+      if (button.ariaLabel !== label) button.ariaLabel = label;
+      Object.assign(button.style, { left: bounds.x + "px", top: bounds.y + "px",
+        width: bounds.width + "px", height: bounds.height + "px" });
+      if (key === activeStack) renderStack(stack);
+    }
+    for (const [key, { button }] of stackControls) {
+      if (shown.has(key)) continue;
+      if (key === activeStack) closeStack();
+      if (document.activeElement === button) canvas.focus({ preventScroll: true });
+      button.remove();
+      stackControls.delete(key);
+    }
+  }
+
+  $("stack-close").addEventListener("click", closeStack);
+  stackPicker.addEventListener("cancel", event => { event.preventDefault(); closeStack(); });
+  stackPicker.addEventListener("keydown", event => {
+    event.stopPropagation();
+    if (event.key === "Enter" && event.repeat) event.preventDefault();
+    if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    const buttons = [...$("stack-members").querySelectorAll("button")];
+    const index = buttons.indexOf(event.target);
+    if (index < 0) return;
+    event.preventDefault();
+    buttons[(index + (event.key === "ArrowUp" ? -1 : 1) + buttons.length) % buttons.length].focus();
+  });
+  $("stack-members").addEventListener("click", event => {
+    const id = event.target.closest("button")?.dataset.key;
+    renderMap();
+    const member = stackControls.get(activeStack)?.stack.members.find(s => s.id === id);
+    if (!member) return;
+    closeStack();
+    // Never enter select's escort/transfer dispatch, even with a pending order.
+    selection = new Set([id]);
+    expanded.add(member.unit.base);
+    finishSelection(true);
+    renderMap();
+  });
 
   function distinctContacts(sightings) {
     const contacts = new Map();
@@ -1882,6 +2066,10 @@
       (selection.size && ![...selection].every(movableShip))))) selection.clear();
     if (deselectLoss || selection.has(id)) selection.delete(id);
     else selection.add(id);
+    finishSelection(fromMap);
+  }
+
+  function finishSelection(fromMap) {
     marked = null;
     mode = null; draft = []; notice = null; searchAim = null; riskConfirmed = false;
     if (fromMap) showTab("units");
@@ -2264,6 +2452,7 @@
     if (event.button !== 0 || !event.isPrimary || measurePointer !== null) return;
     dragged = false;
     const cursor = cursorPosition(event);
+    pressedStack = spritesAt(cursor)[0]?.stack?.key;
     if (game.phase === "setup") {
       const unit = mapNotes.ownsClick(cursor) ? null : deploymentUnitAt(cursor);
       if (unit) {
@@ -2364,6 +2553,8 @@
   });
 
   canvas.addEventListener("click", async event => {
+    const pressed = pressedStack;
+    pressedStack = null;
     if (dragged) {
       dragged = false;
       return;
@@ -2371,6 +2562,10 @@
     const click = cursorPosition(event);
     const world = mapPosition(click);
     if (mapNotes.handleClick(click, world)) return;
+    const stack = spritesAt(click)[0]?.stack;
+    // A moved or dissolved stack must not turn a tap into a map order.
+    if (pressed && pressed !== stack?.key) return;
+    if (stack) return openStack(stack.key);
     if (searchMode()) {
       if (M.inMap(world) && (!draft.length || M.distance(draft.at(-1), world) > .1)) {
         draft.push(world);
@@ -2576,11 +2771,20 @@
     setReplayView(replayIndex === null ? "all" : game.human);
   });
 
+  function moveReplayTo(index) {
+    if (index === replayIndex) return;
+    replayIndex = index;
+    const frame = replayFrame();
+    for (const id of selection) {
+      if (!frame.flights.some(g => g.id === id) && !frame.ships.some(b => b.id === id)) selection.delete(id);
+    }
+  }
+
   $("replay-position").addEventListener("input", event => {
     if (finalFrame || !replayFrame()) return;
     clearMapStatus();
     replayCursor = null;
-    replayIndex = Number(event.target.value);
+    moveReplayTo(Number(event.target.value));
     renderPanels();
     renderMap();
   });
@@ -2590,7 +2794,7 @@
     clearMapStatus();
     if (replayCursor !== null) replayCursor = null;
     else {
-      if (replayIndex === history.length - 1) replayIndex = 0;
+      if (replayIndex === history.length - 1) moveReplayTo(0);
       replayCursor = replayIndex;
     }
     renderPanels();
@@ -2603,7 +2807,7 @@
     if (replayCursor !== null) {
       const duration = Number($("replay-speed").value) * 60;
       replayCursor = Math.min(history.length - 1, replayCursor + elapsed * (history.length - 1) / duration);
-      replayIndex = Math.floor(replayCursor);
+      moveReplayTo(Math.floor(replayCursor));
       if (replayIndex === history.length - 1) replayCursor = null;
     }
     if (now - lastPanel >= 210) {
@@ -3263,6 +3467,7 @@
     // Drop the old perspective, chat and invitation before rechecking access.
     if (leaving) return;
     leaving = true;
+    syncStackControls([]);
     if (organizationDialog.open) organizationDialog.close();
     clearMapStatus();
     mapView.textContent = "";

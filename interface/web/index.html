@@ -139,6 +139,18 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 .note-editor button{font-size:.75rem;padding:.3rem .45rem}
 canvas.placing-note{cursor:crosshair}
 .map-viewport canvas{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto}
+/* The canvas handles pan, measurement and taps. Mirror each painted stack in the tab order. */
+#map-stacks button{position:absolute;pointer-events:none;background:transparent;border:none;padding:0;border-radius:8px}
+#map-stacks button:focus-visible{outline:2px solid #10191e;outline-offset:1px;box-shadow:0 0 0 2px #fff}
+#stack-picker{width:min(25rem,calc(100% - 1rem));padding:1rem;color:var(--text);overflow-wrap:anywhere}
+#stack-picker h2{margin:0;font:700 1.25rem Georgia,serif;color:var(--gold)}
+#stack-picker p{font-size:.9rem;line-height:1.4;margin-bottom:.75rem}
+#stack-picker button{min-height:44px;border-color:var(--muted)}
+#stack-close{flex:none}
+#stack-members{display:grid;gap:.55rem;list-style:none;padding:0;margin:0}
+#stack-members button{display:flex;align-items:center;width:100%;gap:.8rem;text-align:left;font:1rem/1.35 Arial}
+#stack-members button[aria-pressed=true]{border-color:var(--teal);box-shadow:inset 3px 0 var(--teal)}
+#stack-members small{display:block;margin-top:.25rem;font-size:.88rem;color:var(--text)}
 .map-shell{isolation:isolate}
 .map-chat{position:relative;z-index:2;flex:none;border-top:1px solid var(--border);background:var(--panel)}
 .chat-bar,.chat-panel{width:min(100%,26rem);margin-inline-start:auto}
@@ -391,6 +403,15 @@ canvas.placing-note{cursor:crosshair}
     </div>
     <div class="chart-body">
       <div class="map-viewport"><canvas id="map" width="900" height="497" role="img" tabindex="0" aria-describedby="map-view map-keys" aria-label="Operations map. Select units in the Units panel. Sightings appear in the Contacts panel." data-i18n-label="mapAria"></canvas>
+        <div id="map-stacks"></div>
+        <dialog id="stack-picker" class="reference-dialog" aria-labelledby="stack-title" aria-describedby="stack-hint">
+          <div class="reference-header">
+            <h2 id="stack-title"></h2>
+            <button type="button" id="stack-close" data-text="closeReference">Close</button>
+          </div>
+          <p id="stack-hint" data-text="stackChoose">Select one unit to inspect it. This sends no orders.</p>
+          <ul id="stack-members"></ul>
+        </dialog>
         <span id="map-view" hidden></span>
         <span id="map-status" role="status" aria-atomic="true"></span>
         <span id="map-keys" hidden data-text="mapKeys">When zoomed in, use the arrow keys to pan. Home restores the full map.</span>
