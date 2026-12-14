@@ -15,8 +15,18 @@ async function setup(t) {
     await browser.close();
     assert.deepEqual(errors, [], "Uncaught browser errors");
   });
-  t.diagnostic("Chrome " + browser.version() + ", CDP accessibility tree, disposable H06 pilot");
+  t.diagnostic("Chrome " + browser.version() + ", CDP accessibility tree, disposable H06 pilot at " + p.basePath);
+  async function login(player) {
+    const { cookie } = await p.request(p.basePath + "/api/access/email/verify", null,
+      { email: player + "@example.test", token: "123456" });
+    const [session, ...attributes] = cookie.split(/;\s*/);
+    assert.deepEqual(attributes.filter(field => field.startsWith("Path=")), ["Path=" + p.basePath]);
+    assert.ok(attributes.includes("HttpOnly") && attributes.includes("SameSite=Lax"));
+    return session;
+  }
+
   async function visit(cookie, path, touch = false) {
+    assert.ok(path.startsWith(p.basePath + "/"), "Game must use the configured pilot route");
     const context = await browser.newContext({ locale: "en", serviceWorkers: "block",
       hasTouch: touch, isMobile: touch, viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 } });
     context.setDefaultTimeout(10000);
@@ -24,12 +34,22 @@ async function setup(t) {
     await context.route("**/*", route => new URL(route.request().url()).origin === p.origin
       ? route.continue() : route.abort());
     const [name, value] = cookie.split("=");
-    await context.addCookies([{ name, value, url: p.origin }]);
+    await context.addCookies([{ name, value, domain: new URL(p.origin).hostname, path: p.basePath,
+      httpOnly: true, sameSite: "Lax" }]);
+    assert.equal((await context.cookies(p.origin + "/")).length, 0, "Session must stay under the pilot path");
+    const historical = path.startsWith(p.basePath + "/britain/");
+    const scenario = historical ? air : midway;
+    const access = p.origin + p.basePath + (historical ? "/britain" : "") + "/api/access?scenarioId=" + scenario;
     const page = await context.newPage();
-    await page.goto(p.origin + path);
+    const [response] = await Promise.all([page.waitForResponse(access), page.goto(p.origin + path)]);
+    assert.equal(response.status(), 200);
+    const data = await response.json();
+    assert.equal(data.scenarioId, scenario);
+    assert.equal(data.signedIn, true);
+    assert.equal(data.accountSession, true);
     return page;
   }
-  return { p, visit, host: await p.login("host"), guest: await p.login("one") };
+  return { p, visit, host: await login("host"), guest: await login("one") };
 }
 
 async function tab(page, selector, reverse = false) {
