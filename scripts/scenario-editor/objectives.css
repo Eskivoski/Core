@@ -1,0 +1,152 @@
+[data-panel="objectives"] {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: clamp(0.9rem, 3vw, 1.8rem);
+  color: #172f39;
+  background: #fffef9;
+  border: 1px solid #c8d1cb;
+  border-radius: 0.65rem;
+  font: 1rem/1.5 Arial, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+[data-panel="objectives"] :where(h2, h3, p, dl, dd) {
+  margin: 0;
+}
+
+[data-panel="objectives"] h2,
+[data-panel="objectives"] h3 {
+  color: inherit;
+  font: bold 1.75rem/1.18 Georgia, serif;
+}
+
+[data-panel="objectives"] h3 {
+  font-size: 1.23rem;
+}
+
+[data-panel="objectives"] .objectives-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  padding-bottom: 0.8rem;
+  border-bottom: 1px solid #c8d1cb;
+}
+
+[data-panel="objectives"] .objectives-reset {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid #728787;
+  border-radius: 0.4rem;
+  background: #fffef9;
+  color: #075d52;
+  font: bold 0.94rem/1.3 Arial, sans-serif;
+  cursor: pointer;
+}
+
+[data-panel="objectives"] .objectives-reset:hover {
+  background: #e6eee9;
+}
+
+[data-panel="objectives"] .objectives-layout {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 1.15rem clamp(1.15rem, 3vw, 2rem);
+  padding-top: 1rem;
+}
+
+[data-panel="objectives"] .objectives-controls {
+  min-width: 0;
+  flex: 3 1 17rem;
+}
+
+[data-panel="objectives"] .objectives-review {
+  flex: 2 1 15rem;
+  min-width: 0;
+  padding: 0.9rem 1rem;
+  background: #e6eee9;
+  border: 1px solid #c8d1cb;
+  border-radius: 0.45rem;
+}
+
+[data-panel="objectives"] .objectives-field {
+  margin-top: 0.95rem;
+}
+
+[data-panel="objectives"] label,
+[data-panel="objectives"] dt {
+  display: block;
+  font-weight: bold;
+}
+
+[data-panel="objectives"] input {
+  display: block;
+  box-sizing: border-box;
+  width: min(100%, 22rem);
+  min-width: 0;
+  min-height: 2.75rem;
+  margin: 0.25rem 0 0.35rem;
+  padding: 0.42rem 0.65rem;
+  color: inherit;
+  background: #fff;
+  border: 1px solid #728787;
+  border-radius: 0.38rem;
+  font: bold 1.1rem/1.4 Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-panel="objectives"] :where(input, .objectives-reset):focus-visible {
+  outline: 3px solid #165cb5;
+  outline-offset: 3px;
+}
+
+[data-panel="objectives"] input[aria-invalid="true"] {
+  border-color: #992a16;
+  box-shadow: inset 0 0 0 1px #992a16;
+}
+
+[data-panel="objectives"] .objectives-reference,
+[data-panel="objectives"] .objectives-delta,
+[data-panel="objectives"] .objectives-error {
+  font-size: 0.94rem;
+}
+
+[data-panel="objectives"] .objectives-reference {
+  color: #435960;
+}
+
+[data-panel="objectives"] .objectives-delta {
+  display: block;
+  color: #075d52;
+  font-weight: bold;
+}
+
+[data-panel="objectives"] .objectives-error:not(:empty) {
+  margin-top: 0.3rem;
+  color: #992a16;
+  font-weight: bold;
+}
+
+[data-panel="objectives"] .objectives-victory {
+  margin: 0.65rem 0;
+}
+
+[data-panel="objectives"] .objectives-victory dt:not(:first-child) {
+  margin-top: 0.45rem;
+}
+
+[data-panel="objectives"] output {
+  display: block;
+  margin: 0.45rem 0 0.2rem;
+}
+
+[data-panel="objectives"] .objectives-maximum {
+  display: block;
+  color: #075d52;
+  font: bold 1.25rem/1.2 Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
