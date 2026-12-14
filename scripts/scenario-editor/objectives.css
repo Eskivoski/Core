@@ -147,6 +147,6 @@
 [data-panel="objectives"] .objectives-maximum {
   display: block;
   color: #075d52;
-  font: bold 1.42rem/1.2 Arial, sans-serif;
+  font: bold 1.25rem/1.2 Arial, sans-serif;
   font-variant-numeric: tabular-nums;
 }

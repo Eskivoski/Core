@@ -289,6 +289,9 @@ test("E14 accepts exact safe scoring boundaries and suppresses unsafe products",
     assert.deepEqual((await change(points, max)).changes,
       { objectives: { rounds: 1 }, balance: { pointsPerRound: max } });
     assert.equal(await maximum.textContent(), "9,007,199,254,740,991");
+    const fitsOnOneLine = await maximum.evaluate(node =>
+      node.getBoundingClientRect().height <= Math.ceil(parseFloat(getComputedStyle(node).lineHeight)));
+    assert.ok(fitsOnOneLine, "Keep the maximum score on one line");
     await inspect(page, "batalla-de-inglaterra-limite-" + width);
     await checkError(points, max + 1, /Points per round must be a whole number/);
     await page.getByRole("button", { name: "Reset objectives" }).tap();
