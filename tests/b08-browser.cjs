@@ -66,6 +66,8 @@ async function exercise(browser, session, width, height, observations) {
   const action = el("organization-action");
   const count = el("organization-count");
   const target = el("organization-target");
+  const result = el("organization-result");
+  const reviewRegion = el("organization-review");
   const feedback = el("feedback");
   const selected = id => page.locator('#fleet [aria-pressed=true][data-key="' + id + '"]').waitFor();
   const wait = async () => {
@@ -122,7 +124,7 @@ async function exercise(browser, session, width, height, observations) {
     await action.selectOption(key);
     if (amount) await count.fill(String(amount));
     await activate(button);
-    assert.ok(await el("organization-review").isVisible());
+    assert.ok(await reviewRegion.isVisible());
     assert.equal(await button.innerText(), "Confirm order");
   }
   async function confirm(cmd, next, status = 200, delayed = false) {
@@ -196,8 +198,19 @@ async function exercise(browser, session, width, height, observations) {
         assert.ok(Math.min(...ratios) >= 4.5);
         observations.push({ width, label: "editor", ratios });
       }
+      await activate(button);
+      assert.deepEqual(await result.getByRole("columnheader").allTextContents(), {
+        es: ["Ficha actual", "Antes", "Después"],
+        de: ["Aktueller Spielstein", "Vorher", "Nachher"],
+        "zh-CN": ["当前棋子", "调整前", "调整后"],
+        "pt-BR": ["Ficha atual", "Antes", "Depois"],
+        en: ["Current counter", "Before", "After"]
+      }[language]);
+      assert.ok(await reviewRegion.evaluate(n => n === document.activeElement));
+      assert.ok(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth));
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
+      assert.ok(await open.evaluate(n => n === document.activeElement));
     }
     await activate(open);
     assert.equal(await action.evaluate(n => n === document.activeElement), true);
@@ -218,7 +231,19 @@ async function exercise(browser, session, width, height, observations) {
     await activate(button);
     snapshot = view(0, split);
     await wait();
-    assert.equal(await el("organization-review").innerText(), "Split · New part: 6. Remaining: 7.");
+    assert.deepEqual(await result.getByRole("cell").allTextContents(), ["13", "7", "—", "6", "13", "13"]);
+    assert.equal(await result.locator(".unit-counter").count(), 1);
+    assert.equal(await result.locator(".counter-part").count(), 0);
+    const tree = await reviewRegion.ariaSnapshot();
+    assert.match(tree, /region "Split"[\s\S]*table "Aircraft strength"[\s\S]*rowheader "New part"[\s\S]*rowheader "Unit total"/);
+    if (output) {
+      await page.evaluate(require("axe-core").source);
+      const violations = await reviewRegion.evaluate(async node => (await axe.run(node, {
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] }
+      })).violations.map(issue => issue.id));
+      assert.deepEqual(violations, []);
+      observations.push({ width, label: "review", tree, violations });
+    }
     await capture("review");
     revision++;
     snapshot = view(0, split);
@@ -240,6 +265,10 @@ async function exercise(browser, session, width, height, observations) {
     for (let i = 0; i < 4; i++) await activate(el("zoom-in"));
     assert.deepEqual(await chart("restored", child, "2/2", "Yorktown"), normal);
     await review("reassign");
+    assert.deepEqual(await result.locator("dt,dd").allTextContents(),
+      ["Historical origin", "Yorktown", "Effective base", "Yorktown", "Requested destination", "Midway"]);
+    assert.ok(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth));
+    await capture("reassign-review");
     await confirm({ action: "reassign", from: child, assignmentId: "midway" }, () => view(2), 200, true);
     await chart("pending", child, "2/2", "Yorktown");
     await page.reload();
@@ -256,11 +285,37 @@ async function exercise(browser, session, width, height, observations) {
     await confirm({ action: "reassign", from: first, assignmentId: "midway" }, () => view(4, move));
     await review("reorganize", 1);
     assert.equal(await target.inputValue(), child);
-    assert.match(await el("organization-review").innerText(), /VF-3 · 2\/2 · Midway \(6\)/);
+    assert.deepEqual(await result.locator(".counter-part").allTextContents(), ["1/2", "2/2"]);
+    assert.deepEqual(await result.getByRole("cell").allTextContents(), ["7", "6", "6", "7", "13", "13"]);
+    // Keep the command revision but update the destination's count to model
+    // a casualty in a newer view. The open review must close without a POST.
+    snapshot = view(4, move);
+    snapshot.game.flights = { ...snapshot.game.flights,
+      [child]: { ...snapshot.game.flights[child], count: 5 } };
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(sent.length, 5);
+    await review("reorganize", 1);
+    assert.deepEqual(await result.getByRole("cell").allTextContents(), ["7", "6", "5", "6", "12", "12"]);
+    await capture("reorganize-after-loss");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    snapshot = view(4, move);
+    await wait();
+    await review("reorganize", 1);
     await capture("reorganize");
     await confirm({ action: "reorganize", from: first, to: child, count: 1 }, () => view(5, move));
     await selected(first);
     await review("merge");
+    assert.deepEqual(await result.getByRole("cell").allTextContents(), ["6", "0Removed", "7", "13", "13", "13"]);
+    assert.match(await result.getByRole("rowheader").nth(1).innerText(), /Surviving part/);
+    assert.ok(await result.evaluate(node => [...node.querySelectorAll("thead th:not(:first-child), td small")]
+      .every(label => {
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        return range.getClientRects().length === 1;
+      })));
+    assert.ok(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth));
+    await capture("merge-review");
     await confirm({ action: "merge", from: first, to: child }, () => view(6));
     await chart("reunited", child, "", "Midway");
     assert.equal(await row(first).count(), 0);
@@ -297,6 +352,10 @@ async function exercise(browser, session, width, height, observations) {
     await activate(row(child));
     assert.equal(await open.count(), 0);
     await chart("replay", child, "2/2", "Yorktown", 1);
+    await activate(el("replay-toggle"));
+    await el("replay-controls").waitFor({ state: "hidden" });
+    assert.equal(await open.count(), 0);
+    assert.equal(await reviewRegion.isVisible(), false);
     assert.equal(sent.length, 7);
     assert.deepEqual(errors, []);
   } finally {

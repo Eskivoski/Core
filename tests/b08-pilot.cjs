@@ -14,7 +14,7 @@ const { serverOperations } = require("../scripts/measure-midway-rooms.cjs");
 const output = process.env.B08_OUTPUT;
 const first = "yorktown-wildcat-1", second = "yorktown-wildcat-2";
 
-test("B08 sends all four orders from the shipping UI to the T06H pilot", async t => {
+test("B08 and R01 review and send all four orders from the shipping UI to the T06H pilot", async t => {
   const pilot = require("../server/rooms/midway-organization.cjs");
   const p = await fixture(t);
   const coreServer = path.join(p.root, "pilot.cjs");
@@ -31,14 +31,39 @@ test("B08 sends all four orders from the shipping UI to the T06H pilot", async t
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
   context.setDefaultTimeout(10000);
-  const errors = [];
+  const errors = [], sent = [];
+  const state = async () => (await p.request(api + "/estado", host)).data;
+  const refuse = view => p.request(api + "/orden", host, {
+    id: crypto.randomUUID(), epoch: view.epoch, revision: view.revision,
+    cmd: { kind: "organization", action: "split", from: first, count: view.game.flights[first].count }
+  }, 422);
+  let race, lostReply;
   context.on("weberror", event => errors.push(event.error().message));
-  await context.route("**/*", route => new URL(route.request().url()).origin === p.origin ?
-    route.continue() : route.abort());
+  await context.route("**/*", async route => {
+    const request = route.request(), url = new URL(request.url());
+    if (url.origin !== p.origin) return route.abort();
+    if (url.pathname === api + "/orden") {
+      sent.push(request.postDataJSON());
+      if (race) {
+        race = false;
+        await refuse(await state());
+      }
+      if (lostReply) {
+        lostReply = false;
+        const reply = await route.fetch();
+        assert.equal(reply.status(), 200);
+        return route.abort();
+      }
+    }
+    return route.continue();
+  });
   const page = await context.newPage();
   const el = key => page.locator("#" + key);
   const row = key => page.locator('#fleet .flight-button[data-key="' + key + '"]');
   const open = page.locator('#actions [data-key="organization"]');
+  const result = el("organization-result");
+  const review = el("organization-review");
+  const submit = el("organization-submit");
   async function visit() {
     const [name, value] = host.split("=");
     await context.addCookies([{ name, value, url: p.origin }]);
@@ -55,18 +80,42 @@ test("B08 sends all four orders from the shipping UI to the T06H pilot", async t
     fs.mkdirSync(output, { recursive: true });
     await page.screenshot({ path: path.join(output, "pilot-" + label + ".png") });
   }
-  async function order(from, action, fields) {
+  async function inspect(from, action, fields, expected) {
+    const before = await state();
+    const attempts = sent.length;
     await select(from);
     await open.press("Enter");
     await el("organization-action").selectOption(action);
     if (fields.count) await el("organization-count").fill(String(fields.count));
     if (fields.to || fields.assignmentId) await el("organization-target").selectOption(fields.to || fields.assignmentId);
-    await el("organization-submit").press("Enter");
-    await el("organization-review").waitFor();
-    await capture(action + (action === "reassign" && from === first ? "-parent" : "") + "-review");
+    await submit.press("Enter");
+    await review.waitFor();
+    assert.ok(await review.evaluate(n => n === document.activeElement));
+    const cells = result.locator(action === "reassign" ? "dt,dd" : "td");
+    assert.deepEqual(await cells.allTextContents(), expected);
+    if (action === "split") {
+      assert.equal(await result.locator("tbody tr").nth(1).locator(".unit-counter").count(), 0);
+    }
+    if (fields.to) {
+      const options = await el("organization-target").locator("option").evaluateAll(nodes => nodes.map(n => n.value));
+      assert.ok(!options.includes(second));
+    }
+    const after = await state();
+    assert.equal(after.revision, before.revision);
+    assert.equal(sent.length, attempts);
+    for (const id of [from, fields.to, second].filter(Boolean)) {
+      assert.equal(after.game.flights[id].count, before.game.flights[id].count);
+      assert.deepEqual(after.game.flights[id].counter, before.game.flights[id].counter);
+      assert.equal(after.game.flights[id].transferDestination, before.game.flights[id].transferDestination);
+    }
+    return before;
+  }
+  async function order(from, action, fields, expected, label = action) {
+    await inspect(from, action, fields, expected);
+    await capture(label + "-review");
     const [response] = await Promise.all([
-      page.waitForResponse(r => new URL(r.url()).pathname === api + "/orden"),
-      el("organization-submit").press("Enter")
+      page.waitForResponse(r => new URL(r.url()).pathname === api + "/orden" && r.ok()),
+      submit.press("Enter")
     ]);
     const input = response.request().postDataJSON();
     assert.deepEqual(input.cmd, { kind: "organization", action, from, ...fields });
@@ -111,7 +160,34 @@ test("B08 sends all four orders from the shipping UI to the T06H pilot", async t
   await visit();
   await select(first);
   await center();
-  const divided = await order(first, "split", { count: 6 });
+  const splitReview = ["13", "7", "—", "6", "13", "13"];
+  const untouched = await inspect(first, "split", { count: 6 }, splitReview);
+  await el("organization-cancel").click();
+  await review.waitFor({ state: "hidden" });
+  assert.ok(await open.evaluate(n => n === document.activeElement));
+  assert.equal((await state()).revision, untouched.revision);
+  await inspect(first, "split", { count: 6 }, splitReview);
+  await refuse(await state());
+  await review.waitFor({ state: "hidden" });
+  await el("feedback").filter({ hasText: /game state changed/i }).waitFor();
+  assert.equal(sent.length, 0);
+  await inspect(first, "split", { count: 6 }, splitReview);
+  race = true;
+  const [rejected] = await Promise.all([
+    page.waitForResponse(r => new URL(r.url()).pathname === api + "/orden"),
+    submit.press("Enter")
+  ]);
+  assert.equal(rejected.status(), 409);
+  await el("feedback").filter({ hasText: /game state changed/i }).waitFor();
+  assert.equal(sent.length, 1);
+  assert.deepEqual((await state()).game.flights, untouched.game.flights);
+
+  lostReply = true;
+  const divided = await order(first, "split", { count: 6 }, splitReview);
+  assert.equal(sent.length, 3);
+  assert.deepEqual(sent[2], sent[1]);
+  assert.notEqual(sent[0].id, sent[1].id);
+  assert.equal(Object.keys(divided).length, Object.keys(untouched.game.flights).length + 1);
   const child = Object.values(divided).find(g => g.counter?.parentId === first).id;
   await page.locator('#fleet [aria-pressed=true][data-key="' + child + '"]').waitFor();
   assert.equal(await row(child).locator(".counter-part").innerText(), "2/2");
@@ -119,15 +195,27 @@ test("B08 sends all four orders from the shipping UI to the T06H pilot", async t
   await capture("split");
   await page.reload();
   await page.locator('#fleet [aria-pressed=true][data-key="' + child + '"]').waitFor();
-  const moved = await order(first, "reorganize", { count: 1, to: child });
+  const tripled = await order(child, "split", { count: 5 }, ["6", "1", "—", "5", "7", "7", "13", "13"],
+    "split-third");
+  const third = Object.values(tripled).find(g => g.counter?.parentId === child).id;
+  assert.equal(tripled[third].count, 5);
+  assert.equal(tripled[third].counter.part.total, 3);
+  const redistributed = await order(first, "reorganize", { count: 1, to: child },
+    ["7", "6", "1", "2", "5", "5", "13", "13"]);
+  assert.deepEqual([redistributed[first].count, redistributed[child].count, redistributed[third].count], [6, 2, 5]);
+  const moved = await order(third, "merge", { to: child }, ["5", "0Removed", "2", "7", "6", "6", "13", "13"],
+    "merge-with-third");
   assert.deepEqual([moved[first].count, moved[child].count], [6, 7]);
+  assert.equal(moved[third], undefined);
+  assert.equal(moved[second].count, 12);
   await capture("redistributed");
   await el("start").press("Enter");
   await page.locator("#start:enabled").waitFor();
   await p.request(api + "/orden", guest, { id: crypto.randomUUID(), epoch: opponent.epoch,
     revision: opponent.revision, cmd: { kind: "ready" } });
   await el("setup").waitFor({ state: "hidden" });
-  const pending = await order(child, "reassign", { assignmentId: "midway" });
+  const transferReview = ["Historical origin", "Yorktown", "Effective base", "Yorktown", "Requested destination", "Midway"];
+  const pending = await order(child, "reassign", { assignmentId: "midway" }, transferReview);
   assert.equal(pending[child].counter.assignmentId, "yorktown");
   assert.equal(pending[child].transferDestination, "midway");
   assert.equal(await row(child).locator(".counter-assignment").innerText(), "Yorktown");
@@ -139,11 +227,16 @@ test("B08 sends all four orders from the shipping UI to the T06H pilot", async t
   assert.equal(await row(child).locator(".counter-assignment").innerText(), "Midway");
   assert.equal(await row(first).locator(".counter-assignment").innerText(), "Yorktown");
   assert.match(await el("selection-detail").innerText(), /Origin: Yorktown/);
+  await inspect(child, "reassign", { assignmentId: "hornet" },
+    ["Historical origin", "Yorktown", "Effective base", "Midway", "Requested destination", "Hornet"]);
+  await capture("reassign-three-bases");
+  await page.keyboard.press("Escape");
+  await review.waitFor({ state: "hidden" });
   await center();
   await capture("arrived");
-  await order(first, "reassign", { assignmentId: "midway" });
+  await order(first, "reassign", { assignmentId: "midway" }, transferReview, "reassign-parent");
   await advance(arrived(first));
-  const reunited = await order(first, "merge", { to: child });
+  const reunited = await order(first, "merge", { to: child }, ["6", "0Removed", "7", "13", "13", "13"]);
   assert.equal(reunited[child].count, 13);
   assert.equal(reunited[child].counter.part, undefined);
   assert.equal(await row(first).count(), 0);
@@ -161,4 +254,14 @@ test("B08 sends all four orders from the shipping UI to the T06H pilot", async t
   assert.equal(await open.count(), 0);
   await center();
   await capture("replay");
+  await el("replay-toggle").click();
+  await el("replay-controls").waitFor({ state: "hidden" });
+  assert.equal(await open.count(), 0);
+  assert.equal(await review.isVisible(), false);
+  await select(child);
+  assert.equal(await row(child).locator(".counter-assignment").innerText(), "Midway");
+  assert.equal(await row(child).locator(".counter-part").count(), 0);
+  assert.equal(await row(first).count(), 0);
+  assert.equal(await open.count(), 0);
+  assert.deepEqual(errors, []);
 });

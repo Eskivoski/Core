@@ -240,7 +240,23 @@ canvas.placing-note{cursor:crosshair}
 #organization :is(input,select){width:100%;border:1px solid var(--muted);background:#203238;color:var(--text);padding:.5rem;border-radius:4px}
 #organization :is(input,#organization-review):focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 #organization-source{display:flex;align-items:center;gap:.7rem;font:1rem/1.5 Arial}
-#organization-review{margin:0;padding:.75rem;border-left:3px solid var(--gold);background:var(--bg);font:1rem/1.6 Arial}
+#organization-source-origin{display:block}
+#organization:has(#organization-review:not([hidden])) #organization-source-origin{display:none}
+#organization-review{min-width:0;padding:.65rem;border-left:3px solid var(--gold);background:var(--bg);font:.9rem/1.35 Arial}
+#organization-review h3{margin:0 0 .45rem;font-size:1rem;color:var(--gold)}
+#organization-review table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#organization-review caption{text-align:left;color:var(--muted);padding-block:0 .25rem}
+#organization-review :is(th,td){padding:.35rem .25rem;border-bottom:1px solid var(--border);text-align:left}
+#organization-review :is(th,td):not(:first-child){width:21%;text-align:right;white-space:nowrap;overflow-wrap:normal}
+#organization-review tfoot{font-weight:bold}
+#organization-review tfoot :is(th,td){border-bottom:0}
+#organization-review .organization-counter{display:flex;align-items:center;flex-wrap:wrap;gap:.2rem .45rem}
+#organization-review small{display:block;color:var(--muted);font-size:.8rem;font-weight:normal}
+#organization-review dl{display:grid;gap:.3rem;margin:0}
+#organization-review dl div{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+#organization-review dt{color:var(--muted)}
+#organization-review dd{margin:0;font-weight:bold}
+#organization-review p{margin:.65rem 0 0}
 #organization footer{display:flex;flex-wrap:wrap;gap:.5rem}
 #organization button{flex:auto;border-color:var(--muted)}
 #organization .primary{font-weight:bold}
@@ -498,7 +514,10 @@ canvas.placing-note{cursor:crosshair}
         <input id="organization-count" type="number" inputmode="numeric" min="1" step="1" required>
       </label>
     </fieldset>
-    <p id="organization-review" tabindex="-1" hidden></p>
+    <section id="organization-review" aria-labelledby="organization-review-title" tabindex="-1" hidden>
+      <h3 id="organization-review-title"></h3>
+      <div id="organization-result"></div>
+    </section>
     <footer>
       <button id="organization-cancel" type="button" data-text="back">Close order</button>
       <button id="organization-edit" type="button" data-text="organizationEdit" hidden>Edit</button>
