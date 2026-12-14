@@ -8,13 +8,20 @@ const { spawnSync } = require("node:child_process");
 const { library } = require("./scenario-fixture.cjs");
 const script = path.resolve(__dirname, "../scripts/preview-scenario.cjs");
 const id = "battle-of-britain-1940";
+const airLibrary = process.env.E08_LIBRARY_DIR === undefined ? library : path.resolve(process.env.E08_LIBRARY_DIR);
+// An older, otherwise recognizable Library has no air pilot. An explicit E08
+// input is always exercised so a wrong path or incomplete copy fails visibly.
+const oldLibrary = process.env.E08_LIBRARY_DIR === undefined &&
+  fs.existsSync(path.join(airLibrary, "scenarios", "midway-1942", "scenario.json")) &&
+  !fs.existsSync(path.join(airLibrary, "scenarios", id));
+const airOptions = { skip: oldLibrary && "Set E08_LIBRARY_DIR to a Library containing the historical air pilot" };
 const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
 const edit = (file, fn) => { const data = JSON.parse(fs.readFileSync(file)); fn(data); fs.writeFileSync(file, JSON.stringify(data)); };
-test("historical preview uses the validated draft, escapes text and protects its destination", t => {
+test("historical preview uses the validated draft, escapes text and protects its destination", airOptions, t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "e08-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const source = path.join(root, "library");
-  for (const dir of ["scenarios", "units"]) fs.cpSync(path.join(library, dir), path.join(source, dir), { recursive: true });
+  for (const dir of ["scenarios", "units"]) fs.cpSync(path.join(airLibrary, dir), path.join(source, dir), { recursive: true });
   const scenario = path.join(source, "scenarios", id);
   edit(path.join(scenario, "objectives.json"), d => { d.rounds = 3; });
   edit(path.join(scenario, "deployment/balance.json"), d => { d.pointsPerRound = 7; });
@@ -39,12 +46,12 @@ test("historical preview uses the validated draft, escapes text and protects its
   assert.equal(fs.existsSync(path.join(root, "invalid.html")), false);
 });
 
-test("historical preview is usable offline with keyboard at desktop and mobile widths", { skip: !process.env.CHROME_BIN }, async t => {
+test("historical preview is usable offline with keyboard at desktop and mobile widths", { skip: airOptions.skip || (!process.env.CHROME_BIN && "Set CHROME_BIN for browser checks") }, async t => {
   const { chromium } = require("playwright");
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "e08-browser-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const source = path.join(root, "library");
-  for (const dir of ["scenarios", "units"]) fs.cpSync(path.join(library, dir), path.join(source, dir), { recursive: true });
+  for (const dir of ["scenarios", "units"]) fs.cpSync(path.join(airLibrary, dir), path.join(source, dir), { recursive: true });
   const scenario = path.join(source, "scenarios", id);
   edit(path.join(scenario, "map.json"), d => { d.bases[0].label = 'Long <base> & 雪 ' + 'extraordinary'.repeat(12); });
   edit(path.join(scenario, "objectives.json"), d => { d.rounds = 3; });
@@ -53,7 +60,7 @@ test("historical preview is usable offline with keyboard at desktop and mobile w
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
   t.after(() => browser.close());
   for (const width of [320, 390, 1440]) {
-    const context = await browser.newContext({ viewport: { width, height: 900 }, offline: true, bypassCSP: true });
+    const context = await browser.newContext({ viewport: { width, height: 900 }, offline: true });
     const page = await context.newPage();
     const requests = [], errors = [];
     page.on("request", request => requests.push(request.url()));
@@ -68,8 +75,14 @@ test("historical preview is usable offline with keyboard at desktop and mobile w
     await summary.focus(); await page.keyboard.press("Enter");
     assert.equal(await summary.locator("..").evaluate(el => el.open), true);
     assert.ok(await page.getByText(id + ".instance.", { exact: false }).first().isVisible());
-    await page.addScriptTag({ path: process.env.AXE_PATH });
-    const violations = await page.evaluate(async () => (await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } })).violations);
+    // Keep the actual CSP enabled above, especially for silhouette loading.
+    // Inject axe in a separate context because the report forbids scripts.
+    const auditContext = await browser.newContext({ viewport: { width, height: 900 }, offline: true, bypassCSP: true });
+    const auditPage = await auditContext.newPage();
+    await auditPage.goto(url);
+    await auditPage.addScriptTag({ path: process.env.AXE_PATH || require.resolve("axe-core/axe.min.js") });
+    const violations = await auditPage.evaluate(async () => (await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } })).violations);
+    await auditContext.close();
     assert.deepEqual(violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })), []);
     assert.deepEqual(requests, [url]); assert.deepEqual(errors, []);
     if (process.env.E08_OUTPUT) {
@@ -81,11 +94,11 @@ test("historical preview is usable offline with keyboard at desktop and mobile w
 });
 
 
-test("historical adapter rejects active silhouette markup without writing a report", t => {
+test("historical adapter rejects active silhouette markup without writing a report", airOptions, t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "e08-art-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const source = path.join(root, "library");
-  for (const dir of ["scenarios", "units"]) fs.cpSync(path.join(library, dir), path.join(source, dir), { recursive: true });
+  for (const dir of ["scenarios", "units"]) fs.cpSync(path.join(airLibrary, dir), path.join(source, dir), { recursive: true });
   const deployment = JSON.parse(fs.readFileSync(path.join(source, "scenarios", id, "deployment/units.json")));
   const typeId = deployment.aircraft[0].typeId;
   // Locate the selected SVG through the catalog contents without assuming its filename.
