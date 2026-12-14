@@ -1,11 +1,11 @@
-# Compare a scenario and a local draft (E03)
+# Compare a scenario and a local draft (E03 and E07)
 
 Run the comparison from Core with Node 24. Each side takes a Library root
 containing `scenarios/` and `units/`, followed by the scenario folder ID. Put
 the reference first and the proposal second. Quote roots that contain spaces.
 
 ```text
-node scripts/compare-scenarios.cjs BEFORE_LIBRARY BEFORE_ID AFTER_LIBRARY AFTER_ID [--json]
+node scripts/compare-scenarios.cjs BEFORE_LIBRARY BEFORE_ID AFTER_LIBRARY AFTER_ID [--historical-pilot] [--json]
 node scripts/compare-scenarios.cjs --help
 ```
 
@@ -20,17 +20,56 @@ node scripts/compare-scenarios.cjs ../Library-e908087 midway-1942 ../Library-M04
 
 Replace `DRAFT_ID` with the ID created by E02. The second example reports the
 resolved chart added in M04. Use a stable copy or checkout for each input during
-the comparison. E03 reads each input independently, writes only to standard
+the comparison. The command reads each input independently, writes only to standard
 output and standard error, and starts no services or saved rooms.
+
+## Compare private Battle of Britain revisions
+
+Keep the canonical ID in both roots. Each root supplies its own scenario,
+unit catalog, visual profiles and silhouettes. Run the command locally and
+keep the report private because it includes both sides' deployments.
+
+```powershell
+$id = "battle-of-britain-1940"
+node scripts/compare-scenarios.cjs ../Library $id "../Three rounds" $id --historical-pilot
+node scripts/compare-scenarios.cjs ../Library $id "../Three rounds" $id --historical-pilot --json
+```
+
+By default the command accepts only `aeronaval.midway` v1. The flag also
+allows the production selector to load `air.sector` v1 for this one ID.
+It leaves Midway available and the test circuit disabled. Both inputs must
+use the same ruleset and rules version. A mixed pair fails with
+`incompatible-rules` after both inputs have passed validation.
+
+For example, reducing four rounds to three at one point per round changes
+only `/definition/objectives/rounds`. The two `scoring` summaries also show
+the maximum falling from four to three. Each summary contains `rounds`,
+`pointsPerRound` and their product `maximumPoints`. The derived total
+does not add a second change.
+
+| Air category | What to check |
+| --- | --- |
+| `objectives`, `scoring` | Round count and points awarded per round in the balance file. |
+| `bases`, `sectors` | Named locations, coordinates and base ownership under `/definition/map`. |
+| `composition`, `catalog` | Aircraft group IDs and types under `/definition/deployment/aircraft`, and the resolved types and capabilities. |
+| `affiliation-assignment` | Group side, base and historical affiliation, including resolved counter origins. |
+| `representation` | Designations, labels, resolved profile IDs and colors, SVG view boxes and ordered paths. The trace's `silhouetteKey` is the catalog type ID. |
+| `order` | ID lists at `/deploymentOrder/aircraft`, `/mapOrder/bases` and `/mapOrder/sectors`. |
+
+Core ignores JSON whitespace and object key order. It retains list order
+in the fingerprint. The comparison pairs groups and locations by ID, so
+reordering alone changes only the corresponding order lists. Additions
+and removals also affect those lists. The air simulation validates the
+assignments directly. Its report needs no Midway `/initial` snapshots.
 
 ## Interpret the report
 
 Both sides go through the production content reader, adapter selector and
-simulation constructor used by [E01](validate-scenario.md). The supported
-family is `aeronaval.midway`, rules version `1`. The report shows the original
-Core definition SHA-256 for each input.
+simulation constructor. The report shows the original Core definition
+SHA-256 for each input. A changed fingerprint means the resolved definition
+changed, even when the change affects only presentation or order.
 
-The comparison recognizes the namespace rewrite used by E02. It checks the
+For Midway, the comparison recognizes the namespace rewrite used by E02. It checks the
 manifest ID and the IDs of all four scenario-owned assets in both their
 references and their loaded content. Asset ID suffixes must match for the
 rewrite to count as identity. File references, scenario version, text, catalog
@@ -51,7 +90,7 @@ the shape of the changes. It does not authenticate the draft's origin.
 - Objectives, balance, chart and rules cover the data read from the package,
   including time limits, supported modes, map dimensions, zones and chart
   layers. Initial snapshots can show downstream changes from those settings.
-- `unclassified` flags differences for manual review when E03 has no
+- `unclassified` flags differences for manual review when either family has no
   classification for a field. It also covers a Core fingerprint difference
   left over when matching namespaces and comparing all reported fields.
 
@@ -94,15 +133,17 @@ comparison result, changes and instance table.
 The report covers the resolved scenario. It does not inventory companion files,
 unused catalog data, unconsumed SVG markup or formatting. Use a file diff for
 those checks. Review play, balance, historical accuracy, accessibility and
-presentation before release. E03 compares both packages with the current Core
+presentation before release. The command compares both packages with the current Core
 code. See the [revision check](check-scenario-revisions.md) for saved-room
 compatibility and activation rehearsal.
 
-Run all E03 cases with `LIBRARY_DIR` set to Library `e908087` and
-`M04_LIBRARY_DIR` set to Library `86f72bd`. The two-release case requires both
-roots. A single M04 root can run the remaining cases. The tests launch E03
-with filesystem writes denied and check the roots before and after each run.
+Run all cases with `LIBRARY_DIR` set to the pre-chart Midway definition
+(`e908087`) and `M04_LIBRARY_DIR` set to Library `6ab9810`, which includes
+both M04 and the historical pilot. With only `LIBRARY_DIR` set to `6ab9810`,
+the two-release cases are skipped. Older roots without the pilot skip the
+air cases. The tests launch the comparison with filesystem writes denied
+and check the input trees byte for byte before and after each run.
 
 ```text
-node --test --test-concurrency=2 tests/compare-scenarios.test.cjs tests/validate-scenario.test.cjs tests/create-scenario-draft.test.cjs
+node --test --test-concurrency=2 tests/compare-scenarios.test.cjs tests/validate-scenario.test.cjs tests/create-scenario-draft.test.cjs tests/preview-scenario.test.cjs tests/h02-historical-air.test.cjs
 ```

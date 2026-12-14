@@ -39,12 +39,15 @@ function invoke(program, args, expectedStatus, permissions = []) {
   return result;
 }
 
-function compare(before, beforeId, after, afterId, { status = 0, json = true } = {}) {
+function compare(before, beforeId, after, afterId, { status = 0, json = true, historical = false } = {}) {
   const roots = [...new Set([before, after])];
   const copies = roots.map(snapshot);
   // The comparison process has no filesystem write permission, including in its temp directory.
   const permissions = ["--permission", ...[core, ...roots].map(root => "--allow-fs-read=" + root)];
-  const result = invoke(script, [before, beforeId, after, afterId, ...(json ? ["--json"] : [])], status, permissions);
+  const args = [before, beforeId, after, afterId];
+  if (historical) args.push("--historical-pilot");
+  if (json) args.push("--json");
+  const result = invoke(script, args, status, permissions);
   assert.deepEqual(roots.map(snapshot), copies);
   if (!json) return result;
   assert.equal(result.stderr, "");
@@ -259,4 +262,183 @@ test("the experimental circuit is rejected on the production comparison path", t
   assert.equal(report.ok, false);
   assert.equal(report.error.side, "after");
   assert.equal(report.error.code, "unsupported-rules");
+});
+
+const air = "battle-of-britain-1940";
+const airHash = "e00ba146cc212075a2c6c1bf1fefa450202915d0298dc00a99495ee4b6676b75";
+const historical = { historical: true };
+const airInput = { skip: !fs.existsSync(scenario(m04, air, "scenario.json")) && "Use a Library with the H01 pilot" };
+const compareAir = (before, after, options) => compare(before, air, after, air, { ...historical, ...options });
+
+test("the historical flag preserves Midway and rejects mixed families, the circuit and crossed identities", airInput, t => {
+  const root = copyLibrary(t);
+  const { load } = require("../scripts/scenario-comparison.cjs");
+  assert.equal(load(root, air).error.code, "unsupported-rules");
+  assert.equal(compare(root, air, root, air, { status: 1 }).error.code, "unsupported-rules");
+  assert.deepEqual(compare(root, midway, root, midway, historical), compare(root, midway, root, midway));
+  for (const [left, right] of [[air, midway], [midway, air]]) {
+    const report = compare(root, left, root, right, { ...historical, status: 1 });
+    assert.equal(report.error.code, "incompatible-rules");
+    assert.equal(report.ok, false);
+    assert.equal(Object.hasOwn(report, "changes"), false);
+  }
+  const circuit = "t05a-circuit";
+  fs.cpSync(path.join(__dirname, "fixtures/t05a/scenarios", circuit), path.join(root, "scenarios", circuit),
+    { recursive: true });
+  assert.equal(compare(root, air, root, circuit, { ...historical, status: 1 }).error.code, "unsupported-rules");
+  for (const [id, ruleset] of [[midway, "air.sector"], [air, "aeronaval.midway"]]) {
+    edit(scenario(root, id, "scenario.json"), manifest => { manifest.ruleset = ruleset; });
+    assert.equal(compare(root, id, root, id, { ...historical, status: 1 }).error.code, "unsupported-rules");
+  }
+});
+
+test("air copies keep Core's fingerprint across JSON and SVG formatting and trace the resolved artwork", airInput, t => {
+  const source = copyLibrary(t);
+  const other = copyLibrary(t);
+  const report = compareAir(source, other);
+  assert.equal(report.result, "identical");
+  assert.deepEqual(report.changes, []);
+  assert.deepEqual(report.identityChanges, []);
+  assert.equal(report.before.definition.sha256, airHash);
+  assert.deepEqual(report.before, report.after);
+  const entry = report.instances.find(item => item.instanceId === "raf-504");
+  assert.deepEqual(entry.before, entry.after);
+  assert.deepEqual(entry.before, { scenarioId: air, typeId: "ww2-europe.hurricane",
+    qualifiedId: air + ".instance.raf-504", silhouetteKey: "ww2-europe.hurricane" });
+  edit(scenario(other, air, "scenario.json"), data => Object.fromEntries(Object.entries(data).reverse()));
+  const svg = path.join(other, "units/air/silhouettes/hurricane.svg");
+  fs.writeFileSync(svg, fs.readFileSync(svg, "utf8").replace("<path ", "<title>Tile</title>\n<path ")
+    .replace("M0 -15", "M0    -15"));
+  assert.deepEqual(compareAir(source, other), report);
+});
+
+test("rounds and points change independently and show the effective score ceiling", airInput, t => {
+  const source = copyLibrary(t);
+  for (const [file, field, value, category, location, maximum] of [
+    ["objectives.json", "rounds", 3, "objectives", "/definition/objectives/rounds", 3],
+    ["deployment/balance.json", "pointsPerRound", 3, "scoring", "/definition/balance/pointsPerRound", 12]
+  ]) {
+    const other = copyLibrary(t);
+    edit(scenario(other, air, file), data => { data[field] = value; });
+    const report = compareAir(source, other);
+    assert.equal(report.result, "changed");
+    assert.notEqual(report.after.definition.sha256, airHash);
+    assert.deepEqual(report.before.scoring, { rounds: 4, pointsPerRound: 1, maximumPoints: 4 });
+    assert.equal(report.after.scoring.maximumPoints, maximum);
+    assert.deepEqual(report.changes, [{ category, path: location, before: report.before.scoring[field], after: value }]);
+    const text = compareAir(source, other, { json: false }).stdout;
+    for (const detail of [airHash, report.after.definition.sha256, location, "Maximum points " + maximum]) {
+      assert.ok(text.includes(detail), detail);
+    }
+  }
+});
+
+test("air lists separate order from changes to named locations, composition and assignments", airInput, t => {
+  const source = copyLibrary(t);
+  const other = copyLibrary(t);
+  const map = scenario(other, air, "map.json");
+  const deployment = scenario(other, air, "deployment/units.json");
+  edit(map, data => { data.bases.reverse(); data.sectors.reverse(); });
+  edit(deployment, data => { data.aircraft.reverse(); });
+  const ordered = compareAir(source, other);
+  assert.notEqual(ordered.before.definition.sha256, ordered.after.definition.sha256);
+  assert.deepEqual(ordered.changes.map(change => [change.category, change.path]), [
+    ["order", "/deploymentOrder/aircraft"], ["order", "/mapOrder/bases"], ["order", "/mapOrder/sectors"]
+  ]);
+  edit(map, data => {
+    data.bases[1].lat = 51.62;
+    data.sectors[0].label = "Review sector";
+    data.bases.push({ ...data.bases[1], id: "reserve" });
+  });
+  edit(deployment, data => {
+    data.aircraft[1].base = "reserve";
+    data.aircraft[0].id = "review-group";
+  });
+  const report = compareAir(source, other);
+  for (const [location, category, after] of [
+    ["/definition/map/bases/hendon/lat", "bases", 51.62],
+    ["/definition/map/sectors/kent/label", "sectors", "Review sector"],
+    ["/definition/deployment/aircraft/review-group/id", "composition", "review-group"],
+    ["/definition/deployment/aircraft/raf-504/base", "affiliation-assignment", "reserve"],
+    ["/definition/counters/raf-504/origin", "affiliation-assignment", "reserve"]
+  ]) {
+    const change = changeAt(report, location);
+    assert.equal(change.category, category);
+    assert.equal(change.after, after);
+  }
+  assert.equal(report.instances.find(item => item.instanceId === "review-group").before, null);
+  assert.equal(report.instances.find(item => item.instanceId === "lw-kg76").after, null);
+});
+
+test("retyping a group keeps its instance and resolves the new catalog and artwork keys", airInput, t => {
+  const source = copyLibrary(t);
+  const other = copyLibrary(t);
+  const typeId = "test.review-tile";
+  const directory = path.join(other, "units/air");
+  const tile = JSON.parse(fs.readFileSync(path.join(directory, "hurricane.json")));
+  fs.writeFileSync(path.join(directory, "tile.json"), JSON.stringify({ ...tile, id: typeId, key: "tile" }));
+  edit(scenario(other, air, "deployment/units.json"), data => { data.aircraft[0].typeId = typeId; });
+  const report = compareAir(source, other);
+  const entry = report.instances.find(item => item.instanceId === "raf-504");
+  assert.equal(entry.before.qualifiedId, entry.after.qualifiedId);
+  assert.equal(entry.after.typeId, typeId);
+  assert.equal(entry.after.silhouetteKey, typeId);
+  assert.equal(changeAt(report, "/definition/deployment/aircraft/raf-504/typeId").category, "composition");
+  assert.equal(changeAt(report, "/definition/artwork/test.review-tile/viewBox").category, "representation");
+  assert.equal(changeAt(report, "/definition/units/test.review-tile/capabilities").category, "catalog");
+  assert.ok(report.changes.every(change => !["order", "unclassified"].includes(change.category)));
+});
+
+test("air presentation uses resolved labels, profiles and geometry and retains unknown fields", airInput, t => {
+  const source = copyLibrary(t);
+  const other = copyLibrary(t);
+  const svg = path.join(other, "units/air/silhouettes/hurricane.svg");
+  const original = fs.readFileSync(svg, "utf8");
+  fs.writeFileSync(svg, original.replace("0 -15 Z", "0 -14 Z"));
+  assert.match(compareAir(source, other, { json: false }).stdout, /paths".*Use --json for full values/);
+  fs.writeFileSync(svg, original);
+  edit(path.join(other, "units/visual-profiles.json"), data => { data.profiles["raf-blue"].ink = "#123456"; });
+  assert.deepEqual(compareAir(source, other).changes, [{ category: "representation",
+    path: "/definition/counters/raf-504/profile/ink", before: "#fff9e8", after: "#123456" }]);
+  edit(path.join(other, "units/air/hurricane.json"), data => { data.label = "Review tile"; });
+  edit(scenario(other, air, "deployment/units.json"), data => { data.aircraft[0].historical.designation = "Review"; });
+  edit(scenario(other, air, "objectives.json"), data => { data.note = null; });
+  fs.writeFileSync(svg, original.replace(/d="M[^"]+"/, 'd="M0 0 L1 2 Z"'));
+  const report = compareAir(source, other);
+  for (const [location, after] of [
+    ["/definition/units/ww2-europe.hurricane/label", "Review tile"],
+    ["/definition/counters/raf-504/designation", "Review"],
+    ["/definition/artwork/ww2-europe.hurricane/paths", [{ d: "M0 0 L1 2 Z", rule: "nonzero" }]]
+  ]) {
+    const change = changeAt(report, location);
+    assert.equal(change.category, "representation");
+    assert.deepEqual(change.after, after);
+  }
+  assert.equal(changeAt(report, "/definition/objectives/note").category, "unclassified");
+});
+
+test("invalid air content fails on the affected side before reporting differences", airInput, t => {
+  const source = copyLibrary(t);
+  for (const [file, change, reason] of [
+    ["objectives.json", data => { data.rounds = 101; }, /Invalid round count/],
+    ["deployment/balance.json", data => { data.pointsPerRound = Number.MAX_SAFE_INTEGER; }, /Invalid scoring/],
+    ["map.json", data => { data.sectors.push(data.sectors[0]); }, /Duplicate location/],
+    ["deployment/units.json", data => { data.aircraft[0].base = "calais"; }, /Invalid group base/],
+    ["deployment/units.json", data => { data.aircraft.pop(); }, /Missing group for seat/]
+  ]) {
+    const other = copyLibrary(t);
+    edit(scenario(other, air, file), change);
+    const report = compareAir(source, other, { status: 1 });
+    assert.equal(report.ok, false);
+    assert.equal(report.error.side, "after");
+    assert.match(report.error.message, reason);
+    assert.equal(Object.hasOwn(report, "result"), false);
+  }
+  const other = copyLibrary(t);
+  fs.writeFileSync(path.join(other, "units/air/silhouettes/hurricane.svg"), "<svg/>");
+  const invalid = compareAir(other, source, { status: 1, json: false });
+  assert.equal(invalid.stdout, "");
+  assert.match(invalid.stderr, /before .*invalid-content.*static SVG/);
+  fs.writeFileSync(scenario(other, air, "map.json"), "{");
+  assert.equal(compareAir(source, other, { status: 1 }).error.code, "invalid-json");
 });

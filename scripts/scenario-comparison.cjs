@@ -11,7 +11,10 @@ const assets = ["deployment", "balance", "map", "objectives"];
 const rosters = ["surface", "groups"];
 const pointer = parts => "/" + parts.map(part => part.replaceAll("~", "~0").replaceAll("/", "~1")).join("/");
 
-function comparisonAdapter(identity) {
+function comparisonAdapter(identity, enableHistoricalPilot) {
+  if (enableHistoricalPilot === true) {
+    return selectAdapter(identity, { enableHistoricalPilot: true });
+  }
   if (identity.ruleset !== "aeronaval.midway") {
     throw new Error("Unsupported ruleset or version: E03 supports aeronaval.midway v1.");
   }
@@ -25,14 +28,25 @@ function canonical(data) {
   }));
 }
 
-function load(library, scenarioId) {
+function load(library, scenarioId, { enableHistoricalPilot } = {}) {
   let root;
   try {
     root = fs.realpathSync(library);
     // Use the same reader, production selector, simulation validation and fingerprint as E01.
-    const { scenario, adapter } = loadScenarioWithAdapter(root, scenarioId, comparisonAdapter);
+    const { scenario, adapter } = loadScenarioWithAdapter(root, scenarioId,
+      identity => comparisonAdapter(identity, enableHistoricalPilot));
     const { engine, modes, sides } = adapter.createSimulation(scenario);
+    const { version, ruleset, rulesVersion } = scenario.manifest;
+    const metadata = { scenarioId, version, ruleset, rulesVersion, definition: definitionFor(scenario) };
     const initial = {};
+    // The local air pilot validates and resolves all assignments in createSimulation.
+    // Only Midway generates additional rosters for each mode and host side.
+    if (ruleset === "air.sector") {
+      const { rounds } = scenario.objectives;
+      const { pointsPerRound } = scenario.balance;
+      metadata.scoring = { rounds, pointsPerRound, maximumPoints: rounds * pointsPerRound };
+      return { scenario, initial, metadata };
+    }
     for (const mode of modes) {
       initial[mode] = Object.fromEntries(sides.map(human => {
         const computerSide = mode === "pvp" ? null : engine.other(human);
@@ -40,8 +54,6 @@ function load(library, scenarioId) {
         return [human, { bases, flights }];
       }));
     }
-    const { version, ruleset, rulesVersion } = scenario.manifest;
-    const metadata = { scenarioId, version, ruleset, rulesVersion, definition: definitionFor(scenario) };
     return { scenario, initial, metadata };
   } catch (error) {
     return { error: { scenarioId, ...diagnostic(error, root) } };
@@ -89,21 +101,30 @@ function trace(scenario) {
   return new Map([...scenario.elements].map(([qualifiedId, typeId]) => {
     const instanceId = qualifiedId.slice(`${scenarioId}.instance.`.length);
     const { key, kind } = scenario.units[typeId];
-    const silhouetteKey = kind === "island" ? "island" : key;
+    const silhouetteKey = scenario.manifest.ruleset === "air.sector" ? typeId : kind === "island" ? "island" : key;
     return [instanceId, { scenarioId, typeId, qualifiedId, silhouetteKey }];
   }));
 }
 
-function comparedData({ manifest, deployment, elements, counters, ...resolved }, initial) {
-  // Pair instances by stable entry ID. Compare the original ordering as a separate field.
-  const deploymentOrder = {};
-  const entries = { ...deployment };
-  for (const roster of rosters) {
-    deploymentOrder[roster] = deployment[roster].map(entry => entry.id);
-    entries[roster] = Object.fromEntries(deployment[roster].map(entry => [entry.id, entry]));
+// Keep ordered lists in the Core fingerprint. Match their contents by stable ID
+// in the report so moving one entry does not change all its neighbours.
+function indexLists(data, lists, order) {
+  const indexed = { ...data };
+  for (const list of lists) {
+    order[list] = data[list].map(entry => entry.id);
+    indexed[list] = Object.fromEntries(data[list].map(entry => [entry.id, entry]));
   }
-  return canonical({ definition: { ...resolved, manifest, deployment: entries, counters: Object.fromEntries(counters) },
-    deploymentOrder, initial });
+  return indexed;
+}
+
+function comparedData({ manifest, deployment, elements, counters, ...resolved }, initial) {
+  const air = manifest.ruleset === "air.sector";
+  const deploymentOrder = {};
+  const mapOrder = {};
+  const definition = { ...resolved, manifest, counters: Object.fromEntries(counters),
+    deployment: indexLists(deployment, air ? ["aircraft"] : rosters, deploymentOrder) };
+  if (air) definition.map = indexLists(resolved.map, ["bases", "sectors"], mapOrder);
+  return canonical({ definition, deploymentOrder, mapOrder, initial });
 }
 
 // Match fields understood by the production Midway reader, adapter or client.
@@ -153,8 +174,29 @@ const definitionCategories = {
   }
 };
 
-function categoryFor([scope, section, ...fields]) {
-  if (scope === "deploymentOrder") return "deployment";
+const airCategories = {
+  manifest: definitionCategories.manifest,
+  counters: definitionCategories.counters,
+  objectives: { objectives: [/^\/rounds$/] },
+  balance: { scoring: [/^\/pointsPerRound$/] },
+  map: {
+    bases: [/^\/bases\/[^/]+\/(?:id|label|side|lat|lon)$/],
+    sectors: [/^\/sectors\/[^/]+\/(?:id|label|lat|lon)$/]
+  },
+  deployment: {
+    composition: [/^\/aircraft\/[^/]+\/(?:id|typeId)$/],
+    "affiliation-assignment": [/^\/aircraft\/[^/]+\/(?:side|base|historical\/affiliation)$/],
+    representation: [/^\/aircraft\/[^/]+\/historical\/(?:designation|profileId)$/]
+  },
+  units: {
+    catalog: [/^\/[^/]+\/(?:key|kind|capabilities(?:\/commit)?)$/],
+    representation: [/^\/[^/]+\/label$/]
+  },
+  artwork: { representation: [/^\/[^/]+\/(?:viewBox|paths)$/] }
+};
+
+function categoryFor([scope, section, ...fields], air) {
+  if (scope === "deploymentOrder" || scope === "mapOrder") return air ? "order" : "deployment";
   if (scope === "initial") {
     const [, , , field] = fields;
     return ["side", "base", "home", "origin"].includes(field) ? "affiliation-assignment" : "deployment";
@@ -165,7 +207,8 @@ function categoryFor([scope, section, ...fields]) {
       if (field === "id") return "references";
       if (field === "schemaVersion") return "metadata";
     }
-    const rules = Object.hasOwn(definitionCategories, section) ? definitionCategories[section] : {};
+    const categories = air ? airCategories : definitionCategories;
+    const rules = Object.hasOwn(categories, section) ? categories[section] : {};
     const location = pointer(fields);
     const match = Object.entries(rules).find(([, patterns]) => patterns.some(pattern => pattern.test(location)));
     if (match) return match[0];
@@ -173,7 +216,7 @@ function categoryFor([scope, section, ...fields]) {
   return "unclassified";
 }
 
-function differences(before, after, parts, changes) {
+function differences(before, after, parts, changes, air) {
   if (isDeepStrictEqual(before, after)) return;
   const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
   const location = pointer(parts);
@@ -183,20 +226,27 @@ function differences(before, after, parts, changes) {
     if (keys.length) {
       for (const key of keys) {
         differences(before && Object.hasOwn(before, key) ? before[key] : undefined,
-          after && Object.hasOwn(after, key) ? after[key] : undefined, [...parts, key], changes);
+          after && Object.hasOwn(after, key) ? after[key] : undefined, [...parts, key], changes, air);
       }
       return;
     }
   }
-  const category = categoryFor(parts);
+  const category = categoryFor(parts, air);
   changes.push({ category, path: location, ...(before !== undefined && { before }), ...(after !== undefined && { after }) });
 }
 
 function compare(before, after) {
+  const { ruleset, rulesVersion } = before.metadata;
+  if (ruleset !== after.metadata.ruleset || rulesVersion !== after.metadata.rulesVersion) {
+    return { schemaVersion: 1, ok: false, error: {
+      code: "incompatible-rules", message: "Both scenarios must use the same ruleset and rules version."
+    } };
+  }
   const identityChanges = [];
   const normalized = normalizeNamespace(before.scenario, after.scenario, identityChanges);
   const changes = [];
-  differences(comparedData(before.scenario, before.initial), comparedData(normalized, after.initial), [], changes);
+  differences(comparedData(before.scenario, before.initial), comparedData(normalized, after.initial), [], changes,
+    ruleset === "air.sector");
 
   const left = trace(before.scenario);
   const right = trace(after.scenario);
