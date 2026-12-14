@@ -1,0 +1,19 @@
+[data-panel="midway"] { font-family: Arial, sans-serif; color: #24231f; }
+[data-panel="midway"] h2, [data-panel="midway"] h3, [data-panel="midway"] h4 { font-family: Georgia, serif; }
+[data-panel="midway"] input, [data-panel="midway"] button { font: inherit; max-width: 100%; box-sizing: border-box; }
+[data-panel="midway"] input { padding: .5rem; border: 2px solid #555; border-radius: .25rem; }
+[data-panel="midway"] input[type="search"] { width: 24rem; }
+[data-panel="midway"] input[aria-invalid="true"] { border-color: #a00000; }
+[data-panel="midway"] button { padding: .55rem .8rem; cursor: pointer; }
+[data-panel="midway"] :focus-visible { outline: 3px solid #005fcc; outline-offset: 3px; }
+[data-panel="midway"] .midway-totals { background: #eeeae0; padding: 1rem; margin: 1rem 0; overflow-wrap: anywhere; }
+[data-panel="midway"] .midway-totals ul { columns: 2 17rem; padding-left: 1.4rem; }
+[data-panel="midway"] .midway-group { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 1rem; border: 1px solid #777; padding: 1rem; margin: 1rem 0; overflow-wrap: anywhere; }
+[data-panel="midway"] .midway-group[hidden] { display: none; }
+[data-panel="midway"] .midway-group h3 { margin-top: 0; }
+[data-panel="midway"] .midway-counter { aspect-ratio: 1; border: 1px solid #333; border-radius: .45rem; box-shadow: inset 0 1px 3px #fff9, 0 2px 3px #0005; display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: .3rem; box-sizing: border-box; font-size: .75rem; text-align: center; overflow-wrap: anywhere; }
+[data-panel="midway"] .midway-counter img { width: 85%; height: 45%; object-fit: contain; }
+[data-panel="midway"] .midway-fields { display: flex; flex-wrap: wrap; gap: .75rem; margin: .8rem 0; }
+[data-panel="midway"] .midway-fields input { display: block; width: 13rem; }
+[data-panel="midway"] .midway-error { display: block; color: #9c0000; max-width: 18rem; }
+@media (max-width: 420px) { [data-panel="midway"] .midway-group { grid-template-columns: 1fr; } [data-panel="midway"] .midway-counter { width: 7rem; } }
