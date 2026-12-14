@@ -15,8 +15,10 @@ const { definitionFor } = require("../server/room-format.cjs");
 const library = fs.realpathSync(process.env.E14_LIBRARY_DIR || process.env.LIBRARY_DIR || "../Library");
 const axeSource = process.env.E14_AXE ? require("axe-core").source : "";
 const assets = path.join(__dirname, "../scripts/scenario-editor");
-const panelScript = fs.readFileSync(path.join(assets, "objectives.js"), "utf8");
-const panelStyle = fs.readFileSync(path.join(assets, "objectives.css"), "utf8");
+// HTML parsing normalizes line endings before checking CSP hashes.
+const resource = name => fs.readFileSync(path.join(assets, name), "utf8").replace(/\r\n?/g, "\n");
+const panelScript = resource("objectives.js");
+const panelStyle = resource("objectives.css");
 const max = Number.MAX_SAFE_INTEGER;
 const midway = "midway-1942";
 const air = "battle-of-britain-1940";
@@ -58,6 +60,12 @@ function evidence(name, content) {
       "Keep E14_OUTPUT outside the source and checkout");
   }
   fs.writeFileSync(path.join(out, name), content, { flag: "wx" });
+}
+
+function example(name, model, state) {
+  const { scenarioId, baseDefinitionSha256 } = model;
+  const proposal = { schemaVersion: 2, scenarioId, baseDefinitionSha256, ...state.changes };
+  evidence(name, JSON.stringify(proposal, null, 2) + "\n");
 }
 
 function html(model) {
@@ -180,6 +188,7 @@ test("E14 shows Midway victory conditions and emits both minutes when either val
   assert.deepEqual(state.errors, []);
   assert.equal(state.valid, true);
   await inspect(page, "midway-1440");
+  example("propuesta-midway.json", model, state);
 
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Enter");
@@ -243,12 +252,14 @@ test("E14 emits only edited air sections and updates the maximum and differences
   assert.equal(await maximum.locator(".objectives-maximum").textContent(), String(nextCount * nextRate));
   assert.match(await maximum.textContent(), /Change [+−]/);
   const original = count * rate;
-  assert.deepEqual((await lastState(page)).summary, [
+  const state = await lastState(page);
+  assert.deepEqual(state.summary, [
     `Rounds changed from ${count} to ${nextCount}.`,
     `Points per round changed from ${rate} to ${nextRate}.`,
     `Maximum points changed from ${original} to ${nextCount * nextRate}.`
   ]);
   await inspect(page, "batalla-de-inglaterra-1440");
+  example("propuesta-batalla-de-inglaterra.json", model, state);
   assert.deepEqual((await change(points, rate)).changes, { objectives: { rounds: nextCount } });
   assert.deepEqual(await change(rounds, count), clean);
 });

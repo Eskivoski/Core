@@ -6,6 +6,8 @@ container with `data-panel="objectives"`. Call
 `window.EskivoskiEditorPanels.objectives({ root, model, onChange })` with
 the selected revision's validated, read-only model. Mounting replaces the
 contents of that container.
+When inlining these assets under a CSP hash, normalize line endings
+before hashing them, as HTML parsing does.
 
 ## Editing
 
@@ -46,7 +48,7 @@ $env:E14_LIBRARY_DIR = $library
 $env:TEMP = $env:TMP = $env:TMPDIR = $scratch
 # Set CHROME_BIN for system Chrome.
 # Set E14_AXE to 1 with axe-core available to check automated accessibility.
-# Set E14_OUTPUT to an existing empty directory outside Core and Library for screenshots.
+# Set E14_OUTPUT to an existing empty directory outside Core and Library for evidence.
 node --test tests/e14-objectives.cjs
 ```
 
@@ -55,7 +57,9 @@ the panel in a test-only offline HTML container with a restrictive CSP.
 It exercises keyboard, emulated touch, 320, 390 and 1440 px widths,
 validation, exact numeric boundaries, and reset on disposable revisions
 with different original values. It checks the payload that the shell
-will consume. The combined editor, application of the v2 proposal, and
-playtest use the shell and proposal tools covered by central integration.
+will consume. With `E14_OUTPUT`, the test writes screenshots and sample
+v2 documents assembled from the emitted changes. The combined editor,
+application of the v2 proposal, and playtest use the shell and proposal
+tools covered by central integration.
 The [duration editor](scenario-duration-editor.md) still produces the
 existing v1 duration proposals.
