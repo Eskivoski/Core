@@ -1,0 +1,112 @@
+[data-panel="air"] {
+  min-width: 0;
+  color: #172f39;
+  font: 1rem/1.45 Arial, sans-serif;
+  overflow-wrap: anywhere;
+}
+[data-panel="air"] * { box-sizing: border-box; min-width: 0; }
+[data-panel="air"] [hidden] { display: none; }
+[data-panel="air"] :is(h2, h3, h4, p, dl, dd) { margin: 0; }
+[data-panel="air"] :is(h2, h3, h4) { font: bold 1.8rem/1.15 Georgia, serif; }
+[data-panel="air"] .air-intro { margin: .55rem 0 1.25rem; max-width: 68ch; color: #435960; }
+[data-panel="air"] .air-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1.25rem;
+}
+[data-panel="air"] .air-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .4rem;
+  flex-wrap: wrap;
+  padding: .7rem 1rem;
+  color: #fffaf0;
+  background: #143443;
+  border-radius: .5rem .5rem 0 0;
+  border-bottom: 3px solid #d5ab68;
+}
+[data-panel="air"] h3 { font-size: 1.38rem; }
+[data-panel="air"] .air-heading span { font-size: .94rem; font-weight: bold; }
+[data-panel="air"] .air-list { display: grid; gap: .85rem; }
+[data-panel="air"] .air-card {
+  background: #fffef9;
+  border: 1px solid #bac9c4;
+  border-radius: .45rem;
+  padding: clamp(.8rem, 2vw, 1.2rem);
+  box-shadow: 0 2px 3px #172f3910;
+}
+[data-panel="air"] .air-card:first-child { border-top-left-radius: 0; border-top-right-radius: 0; }
+[data-panel="air"] .air-trial { background: #eff7f3; border-color: #70958c; }
+[data-panel="air"] .air-removed { background: #f3f1e9; border-style: dashed; }
+[data-panel="air"] .air-identity {
+  display: grid;
+  grid-template-columns: min(41%, 7.25rem) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(.7rem, 2vw, 1.1rem);
+}
+[data-panel="air"] .air-tag {
+  font: bold .87rem/1.4 "Courier New", monospace;
+  color: #075d52;
+}
+[data-panel="air"] h4 { font-size: 1.42rem; margin-block: .2rem; }
+[data-panel="air"] .air-name { font-weight: bold; }
+[data-panel="air"] .air-counter {
+  width: 100%;
+  aspect-ratio: 1;
+  display: grid;
+  grid-template-rows: 1.25em minmax(0, 1fr) 1.25em;
+  gap: .12rem;
+  padding: .35rem;
+  text-align: center;
+  font: bold .84rem/1.25 Arial, sans-serif;
+  border: 1px solid #0006;
+  border-radius: .5rem;
+  box-shadow: inset 0 2px 1px #fff5, inset 0 -2px 1px #0003, 0 2px 3px #172f3933;
+}
+[data-panel="air"] .air-counter :is(strong, span) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-panel="air"] .air-counter img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+[data-panel="air"] .air-affiliation { margin-top: .9rem; font-size: .94rem; }
+[data-panel="air"] details { border-bottom: 1px solid #c8d1cb; }
+[data-panel="air"] summary {
+  color: #075d52;
+  font-weight: bold;
+  cursor: pointer;
+  min-height: 2.75rem;
+  padding-block: .65rem;
+}
+[data-panel="air"] dl { margin-bottom: .85rem; font-size: .94rem; }
+[data-panel="air"] dt { font-weight: bold; color: #435960; margin-top: .45rem; }
+[data-panel="air"] :is(dd, .air-identity p, h4) { white-space: pre-wrap; }
+[data-panel="air"] label { display: block; font-weight: bold; margin: .85rem 0 .25rem; }
+[data-panel="air"] :is(button, input, select) {
+  font: inherit;
+  color: inherit;
+  background: white;
+  border-radius: .35rem;
+  border: 1px solid #647c7b;
+  padding: .55rem .7rem;
+  min-height: 2.75rem;
+  width: 100%;
+}
+[data-panel="air"] :focus-visible { outline: 3px solid #165cb5; outline-offset: 3px; }
+[data-panel="air"] [aria-invalid="true"] { border-color: #992a16; }
+[data-panel="air"] .air-error:not(:empty) { color: #992a16; margin-top: .4rem; font-weight: bold; }
+[data-panel="air"] .air-note:not(:empty) { margin-top: .85rem; font-size: .94rem; color: #435960; }
+[data-panel="air"] .air-removed .air-note { color: #852d15; font-weight: bold; }
+[data-panel="air"] .air-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .85rem; }
+[data-panel="air"] button { width: auto; font-weight: bold; cursor: pointer; color: #075d52; }
+[data-panel="air"] button:hover:enabled { background: #dcebe6; }
+[data-panel="air"] button.air-add { color: white; background: #096459; border-color: #096459; }
+[data-panel="air"] button.air-add:hover:enabled { background: #06483f; }
+[data-panel="air"] button:disabled { background: #e6ece9; color: #44585b; border-color: #c8d1cb; cursor: not-allowed; }
