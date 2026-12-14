@@ -4,8 +4,9 @@ const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { load } = require("./scenario-comparison.cjs");
+const { loadAir, renderAir } = require("./preview-historical-air.cjs");
 
-const usage = "node scripts/preview-scenario.cjs LIBRARY_DIR SCENARIO_ID OUTPUT.html";
+const usage = "node scripts/preview-scenario.cjs LIBRARY_DIR SCENARIO_ID OUTPUT.html [--historical-pilot]";
 const references = { deployment: "Deployment", balance: "Balance", map: "Map", objectives: "Objectives" };
 const modeNames = { demo: "Demo", ai: "AI", pvp: "PvP" };
 const sideNames = { jp: "Japan", us: "United States" };
@@ -280,13 +281,15 @@ function writeNew(file, content) {
 
 function main(args) {
   if (args.length === 1 && args[0] === "--help") return console.log(usage);
-  if (args.length !== 3 || args.some(arg => !arg.trim() || arg.startsWith("--"))) {
+  if (![3, 4].includes(args.length) || args.slice(0, 3).some(arg => !arg.trim() || arg.startsWith("--")) ||
+      (args.length === 4 && args[3] !== "--historical-pilot")) {
     console.error(usage);
     process.exitCode = 2;
     return;
   }
   const [library, id, destination] = args;
-  const resolved = load(library, id);
+  const resolved = args.length === 4 && id === "battle-of-britain-1940"
+    ? loadAir(library, id) : load(library, id);
   if (resolved.error) {
     const { code, file, message } = resolved.error;
     console.error([code, file, message].filter(Boolean).join(" · "));
@@ -295,7 +298,7 @@ function main(args) {
   }
   try {
     const output = outputPath(library, destination);
-    writeNew(output, render(resolved));
+    writeNew(output, resolved.air ? renderAir(resolved) : render(resolved));
     console.log("Created private designer preview: " + JSON.stringify(output));
   } catch (error) {
     const message = error.code === "EEXIST" ? "Destination already exists. Choose a new file." : error.message;
