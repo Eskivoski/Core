@@ -311,7 +311,7 @@ test("B08 Midway organization orders use the live room contract and keep replay 
     t.after(() => browser.close());
     const observations = [];
     if (output) fs.mkdirSync(output, { recursive: true });
-    for (const [width, height] of [[390, 844], [1440, 900], [320, 740]]) {
+    for (const [width, height] of [[390, 844], [1440, 900], [320, 740], [720, 900]]) {
       await t.test(String(width), () => exercise(browser, session, width, height, observations));
     }
     if (output) fs.writeFileSync(path.join(output, "observations.json"),

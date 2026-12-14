@@ -65,6 +65,24 @@ test("Measure live client reflow, touch targets and text contrast", { timeout: 1
     });
     assert.ok(metrics.documentWidth <= metrics.viewport, `${game} at ${width}: horizontal overflow`);
     assert.deepEqual(metrics.violations, [], `${game} at ${width}: measurable text contrast`);
+    if (game === "midway-de" && zoom === 1) {
+      assert.deepEqual(metrics.small24, [], `Visible Midway controls at ${width} must reach 24 CSS pixels`);
+      for (const selector of [".new-game-link", "#toggle-report-filters", "#close-selection", "#chat-toggle", "#multi"]) {
+        const target = inner.locator(selector);
+        await target.scrollIntoViewIfNeeded();
+        const hit = await target.evaluate(node => {
+          const r = node.getBoundingClientRect();
+          const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return { width: r.width, height: r.height, receivesCenter: top === node || node.contains(top) };
+        });
+        assert.ok(hit.width >= 24 && hit.height >= 24 && hit.receivesCenter, `${selector}: ${JSON.stringify(hit)}`);
+        await target.focus();
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Shift+Tab");
+        assert.equal(await target.evaluate(node => document.activeElement === node && node.matches(":focus-visible")), true,
+          `${selector} must have visible keyboard focus`);
+      }
+    }
     if (game.startsWith("midway-de") && (width <= 390 || metrics.coarse) && zoom === 1) {
       assert.deepEqual(metrics.small24, [], "Visible Midway controls must reach 24 CSS pixels");
       for (const selector of ["#toggle-report-filters", "#toggle-aircraft-guide", "#toggle-map-notes", "#close-selection", "#chat-toggle"]) {
