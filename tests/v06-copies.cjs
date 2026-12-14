@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -45,12 +46,17 @@ function digest(files) {
   return sha(Object.keys(files).sort().map(key => key + "\0" + files[key] + "\n").join(""));
 }
 
-function release(key) {
+function exportRoot(key) {
   assert.ok(process.env[key], "Set " + key + " to a verified pilot export (see docs/v06-rollback.md)");
-  const root = fs.realpathSync(process.env[key]);
-  const relative = path.relative(root, fs.realpathSync(os.tmpdir()));
+  const root = path.resolve(process.env[key]);
+  const relative = path.relative(fs.realpathSync(root), fs.realpathSync(os.tmpdir()));
   assert.ok(path.isAbsolute(relative) || relative === ".." || relative.startsWith(".." + path.sep),
     "Keep temporary data outside both exports");
+  return root;
+}
+
+function release(key) {
+  const root = fs.realpathSync(exportRoot(key));
   assert.deepEqual(fs.readdirSync(root).sort(), ["Core", "Library", "Website", "manifest.json"]);
   const file = path.join(root, "manifest.json");
   assert.ok(fs.lstatSync(file).isFile(), "Missing manifest file");
@@ -64,6 +70,27 @@ function release(key) {
     assert.equal(digest(inventory(source[repo])), hash, key + " " + repo + " content");
   }
   return { ...source, manifest: sha(bytes) };
+}
+
+// Invoke only the trusted checkout's V05 verifier. Its receipt covers the
+// full inventory and the externally pinned manifest, including Git IDs.
+function verifiedExport(key) {
+  const root = exportRoot(key);
+  const manifest = process.env[key + "_SHA256"];
+  assert.ok(/^[a-f0-9]{64}$/.test(manifest), "Set " + key + "_SHA256 to the trusted manifest SHA-256");
+  const tool = require.resolve("../scripts/pilot-release.cjs");
+  const result = spawnSync(process.execPath, [tool, "verify", "--dir", root, "--sha256", manifest],
+    { encoding: "utf8", timeout: 30000, windowsHide: true });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, key + " failed V05 verification: " + result.stderr.trim());
+  const { manifestSha256, fileCount } = JSON.parse(result.stdout);
+  assert.equal(manifestSha256, manifest);
+  const bytes = fs.readFileSync(path.join(root, "manifest.json"));
+  assert.equal(sha(bytes), manifest);
+  const { scenarios, repositories } = JSON.parse(bytes);
+  const source = { root, manifest, fileCount, scenarios, repositories };
+  for (const name of ["Core", "Website", "Library"]) source[name] = path.join(root, name);
+  return source;
 }
 
 // The receipt lives with the test controller, never inside the copy being
@@ -118,4 +145,4 @@ function reunite(latest, held, root) {
   return result;
 }
 
-module.exports = { read, inventory, digest, release, verify, copy, holdAir, reunite };
+module.exports = { read, inventory, digest, release, verifiedExport, verify, copy, holdAir, reunite };
