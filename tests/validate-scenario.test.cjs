@@ -6,7 +6,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
-const { loadScenario } = require("../server/scenario-content.cjs");
+const { selectAdapter } = require("../server/scenario-adapters.cjs");
+const { loadScenario, loadScenarioWithAdapter } = require("../server/scenario-content.cjs");
 const { definitionFor } = require("../server/room-format.cjs");
 const { library, midway, synthetic, temporary, variant } = require("./scenario-fixture.cjs");
 
@@ -14,6 +15,11 @@ const core = path.resolve(__dirname, "..");
 const script = path.join(core, "scripts", "validate-scenario.cjs");
 const scenarioDir = "scenarios/" + midway;
 const manifestFile = scenarioDir + "/scenario.json";
+const air = "battle-of-britain-1940";
+const airManifest = `scenarios/${air}/scenario.json`;
+const historicalFlag = "--historical-pilot";
+const referenceLibrary = process.env.E05_LIBRARY_DIR;
+const referenceOptions = { skip: !referenceLibrary && "Set E05_LIBRARY_DIR to the ninth-wave Library export" };
 const read = file => JSON.parse(fs.readFileSync(file, "utf8"));
 const write = (file, value) => fs.writeFileSync(file, JSON.stringify(value));
 
@@ -37,9 +43,9 @@ function invoke(root, args, status) {
   return child;
 }
 
-function run(root, status, id = midway) {
+function run(root, status, id = midway, ...flags) {
   const before = snapshot(root);
-  const child = invoke(root, [root, id, "--json"], status);
+  const child = invoke(root, [root, id, ...flags, "--json"], status);
   assert.deepEqual(snapshot(root), before);
   assert.equal(child.stderr, "");
   const report = JSON.parse(child.stdout);
@@ -64,8 +70,8 @@ function change(root, file, edit) {
   write(filename, data);
 }
 
-function fileFor(root, field) {
-  return scenarioDir + "/" + read(path.join(root, manifestFile))[field].file;
+function fileFor(root, field, manifest = manifestFile) {
+  return path.posix.join(path.posix.dirname(manifest), read(path.join(root, manifest))[field].file);
 }
 
 test("preflight reports the resolved Library definition and accepts paths with spaces", t => {
@@ -197,7 +203,7 @@ test("invalid manifests and unsupported Midway rules versions produce content fa
 
 test("help and argument errors are distinct from content failures", t => {
   const root = temporary(t);
-  assert.match(invoke(root, ["--help"], 0).stdout, /LIBRARY_DIR SCENARIO_ID/);
+  assert.match(invoke(root, ["--help"], 0).stdout, /LIBRARY_DIR SCENARIO_ID \[--historical-pilot\]/);
   const missing = invoke(root, [root], 2);
   assert.equal(missing.stdout, "");
   assert.match(missing.stderr, /LIBRARY_DIR SCENARIO_ID/);
@@ -208,4 +214,134 @@ test("help and argument errors are distinct from content failures", t => {
   assert.equal(absent.stdout, "");
   assert.ok(absent.stderr.includes(manifestFile));
   assert.deepEqual(snapshot(root), []);
+});
+
+test("the opt-in reports both reference fingerprints in the original JSON format", referenceOptions, t => {
+  const root = copyLibrary(t, referenceLibrary);
+  const midwayReport = run(root, 0);
+  assert.deepEqual(run(root, 0, midway, historicalFlag), midwayReport);
+  assert.equal(midwayReport.definition.sha256, "b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de");
+  const expectedAir = { ok: true, scenarioId: air, version: 1, ruleset: "air.sector", rulesVersion: 1,
+    definition: { schemaVersion: 1, sha256: "e00ba146cc212075a2c6c1bf1fefa450202915d0298dc00a99495ee4b6676b75" } };
+  assert.deepEqual(run(root, 0, air, historicalFlag), expectedAir);
+  assert.deepEqual(run(root, 1, air).error, { code: "unsupported-family", file: airManifest, field: "ruleset",
+    message: 'Unsupported scenario family "air.sector". Supported: aeronaval.midway.' });
+
+  change(root, fileFor(root, "objectives", airManifest), data => { data.rounds = 3; });
+  const { scenario } = loadScenarioWithAdapter(root, air,
+    identity => selectAdapter(identity, { enableHistoricalPilot: true }));
+  const expectedDraft = definitionFor(scenario);
+  assert.notDeepEqual(expectedDraft, expectedAir.definition);
+  assert.deepEqual(run(root, 0, air, historicalFlag), { ...expectedAir, definition: expectedDraft });
+  assert.deepEqual(run(root, 0, midway, historicalFlag), midwayReport);
+});
+
+test("the opt-in rejects the circuit and crossed or aliased historical identities", referenceOptions, t => {
+  const root = copyLibrary(t, referenceLibrary);
+  const circuit = "t05a-circuit";
+  const circuitDir = `scenarios/${circuit}`;
+  fs.cpSync(path.join(__dirname, "fixtures/t05a", circuitDir), path.join(root, circuitDir), { recursive: true });
+  const circuitError = run(root, 1, circuit, historicalFlag).error;
+  assert.equal(circuitError.code, "unsupported-family");
+  assert.equal(circuitError.file, circuitDir + "/scenario.json");
+  assert.equal(circuitError.field, "ruleset");
+
+  for (const [file, id, ruleset, field] of [
+    [manifestFile, midway, "air.sector", "id"],
+    [airManifest, air, "aeronaval.midway", "ruleset"]
+  ]) {
+    change(root, file, data => { data.ruleset = ruleset; });
+    const error = run(root, 1, id, historicalFlag).error;
+    assert.equal(error.code, "invalid-content");
+    assert.equal(error.file, file);
+    assert.equal(error.field, field);
+    assert.match(error.message, /^Unsupported ruleset or version/);
+  }
+
+  const alias = "air-pilot-alias";
+  const aliasFile = `scenarios/${alias}/scenario.json`;
+  fs.mkdirSync(path.dirname(path.join(root, aliasFile)));
+  write(path.join(root, aliasFile), { ...read(path.join(root, airManifest)), id: alias, ruleset: "air.sector" });
+  const error = run(root, 1, alias, historicalFlag).error;
+  assert.equal(error.file, aliasFile);
+  assert.equal(error.field, "id");
+  assert.match(error.message, /^Unsupported ruleset or version/);
+});
+
+test("historical manifest and referenced data errors identify the file and field", referenceOptions, t => {
+  const root = copyLibrary(t, referenceLibrary);
+  const deployment = fileFor(root, "deployment", airManifest);
+  const objectives = fileFor(root, "objectives", airManifest);
+  const cases = [
+    [airManifest, "id", data => { data.id = midway; }],
+    [airManifest, "schemaVersion", data => { data.schemaVersion = 2; }],
+    [airManifest, "version", data => { data.version = 0; }],
+    [airManifest, "rulesVersion", data => { data.rulesVersion = 2; }],
+    [airManifest, "modes", data => { data.modes = ["ai"]; }],
+    [airManifest, "deployment", data => { delete data.deployment; }],
+    [deployment, "id", data => { data.id = "air.other-deployment"; }],
+    [objectives, "schemaVersion", data => { data.schemaVersion = 2; }]
+  ];
+  for (const [file, field, edit] of cases) {
+    const original = read(path.join(root, file));
+    change(root, file, edit);
+    const { error } = run(root, 1, air, historicalFlag);
+    assert.equal(error.code, "invalid-content");
+    assert.equal(error.file, file);
+    assert.equal(error.field, field);
+    write(path.join(root, file), original);
+  }
+
+  const source = path.join(root, objectives);
+  fs.writeFileSync(source, "{");
+  assert.deepEqual(run(root, 1, air, historicalFlag).error,
+    { code: "invalid-json", file: objectives, message: "Correct the JSON syntax." });
+  fs.unlinkSync(source);
+  assert.deepEqual(run(root, 1, air, historicalFlag).error, { code: "missing-file", file: objectives,
+    message: "Restore the missing Library file or correct its reference." });
+});
+
+test("the historical simulation diagnoses aircraft, bases, sectors, rounds and scoring", referenceOptions, t => {
+  const root = copyLibrary(t, referenceLibrary);
+  const cases = [
+    ["deployment", "aircraft", data => { delete data.aircraft; }],
+    ["deployment", "aircraft", data => { data.aircraft.pop(); }],
+    ["deployment", "aircraft[].id", data => { data.aircraft[1].id = data.aircraft[0].id; }],
+    ["deployment", "aircraft[].typeId", data => { data.aircraft[0].typeId = "missing.aircraft"; }],
+    ["deployment", "aircraft[].base and aircraft[].side", data => { data.aircraft[0].base = data.aircraft[1].base; }],
+    ["map", "bases", data => { delete data.bases; }],
+    ["map", "bases[].side", data => { data.bases[0].side = "unknown"; }],
+    ["map", "sectors", data => { data.sectors.pop(); }],
+    ["map", "sectors[].id", data => { data.sectors[1].id = data.sectors[0].id; }],
+    ["map", "sectors[].lat or sectors[].lon", data => { data.sectors[0].lat = 91; }],
+    ["objectives", "rounds", data => { delete data.rounds; }],
+    ["objectives", "rounds", data => { data.rounds = 101; }],
+    ["balance", "pointsPerRound", data => { data.pointsPerRound = 0; }],
+    ["balance", "pointsPerRound", data => { data.pointsPerRound = Number.MAX_SAFE_INTEGER; }]
+  ];
+  for (const [reference, field, edit] of cases) {
+    const file = fileFor(root, reference, airManifest);
+    const original = read(path.join(root, file));
+    change(root, file, edit);
+    const { error } = run(root, 1, air, historicalFlag);
+    assert.equal(error.code, "invalid-content", `${reference}.${field}: ${error.message}`);
+    assert.equal(error.file, file, error.message);
+    assert.equal(error.field, field, error.message);
+    write(path.join(root, file), original);
+  }
+});
+
+test("E02 cannot publish or leave a Midway draft under the reserved historical ID", t => {
+  const root = copyLibrary(t);
+  fs.rmSync(path.join(root, "scenarios", air), { recursive: true, force: true });
+  const before = snapshot(root);
+  const draftScript = path.join(core, "scripts", "create-scenario-draft.cjs");
+  const child = spawnSync(process.execPath, [draftScript, root, midway, air], {
+    cwd: core, encoding: "utf8", timeout: 5000
+  });
+  assert.ifError(child.error);
+  assert.equal(child.status, 1, child.stdout + child.stderr);
+  assert.equal(child.stdout, "");
+  assert.match(child.stderr, /Unsupported ruleset or version: aeronaval\.midway v1 for battle-of-britain-1940/);
+  assert.deepEqual(snapshot(root), before);
 });

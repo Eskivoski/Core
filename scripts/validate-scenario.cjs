@@ -7,8 +7,10 @@ const { loadScenarioWithAdapter } = require("../server/scenario-content.cjs");
 const { selectAdapter } = require("../server/scenario-adapters.cjs");
 const { definitionFor } = require("../server/room-format.cjs");
 
-const usage = "node scripts/validate-scenario.cjs LIBRARY_DIR SCENARIO_ID [--json]";
-const supportedFamily = "aeronaval.midway";
+const usage = "node scripts/validate-scenario.cjs LIBRARY_DIR SCENARIO_ID [--historical-pilot] [--json]";
+const midwayRuleset = "aeronaval.midway";
+const historicalRuleset = "air.sector";
+const historicalId = "battle-of-britain-1940";
 const referenceFields = ["deployment", "balance", "map", "objectives"];
 
 // Match Core's diagnostics only to locate errors it has already found.
@@ -34,6 +36,29 @@ const locations = [
   [/^Invalid Midway deployment sides|^Invalid deployment zone/, "map", "zones"]
 ];
 
+const historicalLocations = [
+  [/^Expected an aircraft-only deployment|^Missing group for seat|^Unbound group reference/, "deployment", "aircraft"],
+  [/^Unexpected group field/, "deployment", "aircraft[]"],
+  [/^Unknown unit ID|^Expected an aircraft type|^Missing commit capability/, "deployment", "aircraft[].typeId"],
+  [/^Invalid group reference/, "deployment", "aircraft[].id or aircraft[].typeId"],
+  [/^Invalid group base/, "deployment", "aircraft[].base and aircraft[].side"],
+  [/^Invalid counter reference/, "deployment", "aircraft[].historical"],
+  [/^Unknown counter affiliation/, "deployment", "aircraft[].historical.affiliation"],
+  [/^Unknown visual profile/, "deployment", "aircraft[].historical.profileId"],
+  [/^Invalid historical designation/, "deployment", "aircraft[].historical.designation"],
+  [/^An aircraft group takes its assignment from its base|^Invalid historical formation/,
+    "deployment", "aircraft[].historical.formation"],
+  [/^Invalid round count/, "objectives", "rounds"],
+  [/^Invalid scoring/, "balance", "pointsPerRound"]
+];
+
+const historicalMapFields = new Map([
+  ["Expected distinct bases and sectors", [""]],
+  ["Duplicate location", ["[].id"]],
+  ["Invalid coordinates", ["[].lat", "[].lon"]],
+  ["Invalid base side", ["[].side"]]
+]);
+
 const clean = value => String(value).replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
 
 function relativeTo(root, file) {
@@ -42,21 +67,37 @@ function relativeTo(root, file) {
   return relative.split(path.sep).join("/") || ".";
 }
 
-function selectPreflightAdapter(identity) {
-  if (identity.ruleset !== supportedFamily) {
+function selectPreflightAdapter(identity, enableHistoricalPilot) {
+  const allowed = enableHistoricalPilot ? [midwayRuleset, historicalRuleset] : [midwayRuleset];
+  if (!allowed.includes(identity.ruleset)) {
     const error = new Error("Unsupported scenario family " + JSON.stringify(identity.ruleset) +
-      ". Supported: " + supportedFamily + ".");
+      ". Supported: " + allowed.join(", ") + ".");
     error.code = "unsupported-family";
     throw error;
   }
-  return selectAdapter(identity);
+  return selectAdapter(identity, { enableHistoricalPilot });
 }
 
-function coreDiagnostic(error, root, id, manifestFile, manifest) {
+function invalidJsonAsset(root, manifestFile, manifest) {
+  for (const field of referenceFields) {
+    const reference = manifest?.[field]?.file;
+    if (typeof reference !== "string") continue;
+    const file = path.posix.join(path.posix.dirname(manifestFile), reference);
+    try {
+      const actual = fs.realpathSync(path.resolve(root, file));
+      if (relativeTo(root, actual) && fs.statSync(actual).isFile()) JSON.parse(fs.readFileSync(actual, "utf8"));
+    } catch (error) {
+      if (error instanceof SyntaxError) return file;
+    }
+  }
+}
+
+function coreDiagnostic(error, root, id, manifestFile, manifest, enableHistoricalPilot, mapField) {
   // Node can append a multi-line assertion diff to Core's message.
   const message = error.message.split("\n", 1)[0];
   const assetFile = field => typeof manifest?.[field]?.file === "string"
     ? path.posix.join(path.posix.dirname(manifestFile), manifest[field].file) : manifestFile;
+  const historicalAir = enableHistoricalPilot && manifest?.ruleset === historicalRuleset;
   const issue = { code: "invalid-content", message: clean(message) };
   if (error.code === "unsupported-family") return { ...issue, code: error.code, file: manifestFile, field: "ruleset" };
   if (error.path || error.syscall || error.code === "ERR_ACCESS_DENIED") {
@@ -66,10 +107,21 @@ function coreDiagnostic(error, root, id, manifestFile, manifest) {
         : "Check that the Library path is readable (" + error.code + ")." };
   }
   if (error instanceof SyntaxError) {
+    const file = enableHistoricalPilot && invalidJsonAsset(root, manifestFile, manifest);
+    if (file) return { code: "invalid-json", file, message: "Correct the JSON syntax." };
     return { code: "invalid-json", message: "Check the JSON referenced by " + manifestFile + " and the units catalog." };
   }
+  if (enableHistoricalPilot && !Array.isArray(manifest) && manifest && typeof manifest === "object") {
+    if (manifest.id !== id) return { ...issue, file: manifestFile, field: "id", message: "Scenario ID does not match the requested ID." };
+    if (manifest.schemaVersion !== 1) return { ...issue, file: manifestFile, field: "schemaVersion", message: "Unsupported scenario schema." };
+  }
+  if (enableHistoricalPilot && /^Cannot read properties of (?:undefined|null) \(reading 'id'\)/.test(message)) {
+    const field = referenceFields.find(field => manifest?.[field] == null);
+    if (field && manifest) return { ...issue, file: manifestFile, field, message: "Missing scenario data reference." };
+  }
   if (message.startsWith("Duplicate content ID: " + id + ".instance.")) {
-    return { ...issue, file: assetFile("deployment"), field: "surface[].id or groups[].id" };
+    const field = historicalAir ? "aircraft[].id" : "surface[].id or groups[].id";
+    return { ...issue, file: assetFile("deployment"), field };
   }
   if (message.startsWith("Invalid scenario data reference:") || message.startsWith("Unsupported data schema:") ||
       message === "Data ID does not match manifest" || message.startsWith("Duplicate content ID:")) {
@@ -79,6 +131,9 @@ function coreDiagnostic(error, root, id, manifestFile, manifest) {
       if (message === "Data ID does not match manifest" && fields.length === 1) {
         return { ...issue, file: assetFile(fields[0]), field: "id" };
       }
+      if (enableHistoricalPilot && message.startsWith("Unsupported data schema:") && fields.length === 1) {
+        return { ...issue, file: assetFile(fields[0]), field: "schemaVersion" };
+      }
       return { ...issue, file: manifestFile, field: fields.join(" and ") };
     }
   }
@@ -87,13 +142,24 @@ function coreDiagnostic(error, root, id, manifestFile, manifest) {
     return { ...issue, ...(file && { file }) };
   }
   if (message.startsWith("Unsupported ruleset or version:")) {
-    return { ...issue, file: manifestFile, field: "id or rulesVersion" };
+    let field = "id or rulesVersion";
+    if (historicalAir) field = id === historicalId ? "rulesVersion" : "id";
+    else if (enableHistoricalPilot && id === historicalId) field = "ruleset";
+    return { ...issue, file: manifestFile, field };
   }
   if (message === "Invalid scenario version") return { ...issue, file: manifestFile, field: "version" };
   if (message === "Invalid ruleset") return { ...issue, file: manifestFile, field: "ruleset" };
   if (message === "Invalid rules version") return { ...issue, file: manifestFile, field: "rulesVersion" };
-  if (message === "Invalid scenario modes") return { ...issue, file: manifestFile, field: "modes" };
-  const location = locations.find(([pattern]) => pattern.test(message));
+  if (message === "Invalid scenario modes" || message === "Expected local mode only") {
+    return { ...issue, file: manifestFile, field: "modes" };
+  }
+  const mapFields = historicalAir && mapField && historicalMapFields.get(message);
+  if (mapFields) {
+    const field = mapFields.map(field => mapField + field).join(" or ");
+    return { ...issue, file: assetFile("map"), field };
+  }
+  const location = (historicalAir && historicalLocations.find(([pattern]) => pattern.test(message))) ||
+    locations.find(([pattern]) => pattern.test(message));
   if (location) {
     const [, asset, field] = location;
     return { ...issue, file: assetFile(asset), field };
@@ -101,7 +167,7 @@ function coreDiagnostic(error, root, id, manifestFile, manifest) {
   return issue;
 }
 
-function validate(library, id) {
+function validate(library, id, enableHistoricalPilot) {
   const fail = error => ({ ok: false, scenarioId: id, error });
   const manifestFile = "scenarios/" + id + "/scenario.json";
   let root;
@@ -121,13 +187,24 @@ function validate(library, id) {
       message: root ? "Check the scenario ID and make sure its manifest is readable."
         : "Use the root of a readable local Library checkout or copy." });
   }
+  let mapField;
   try {
-    const { scenario, adapter } = loadScenarioWithAdapter(root, id, selectPreflightAdapter);
-    adapter.createSimulation(scenario);
+    const { scenario, adapter } = loadScenarioWithAdapter(root, id,
+      identity => selectPreflightAdapter(identity, enableHistoricalPilot));
+    if (scenario.manifest.ruleset === historicalRuleset) {
+      // The adapter uses the same diagnostics for both location lists.
+      const map = new Proxy(scenario.map, { get(target, field, receiver) {
+        if (field === "bases" || field === "sectors") mapField = field;
+        return Reflect.get(target, field, receiver);
+      } });
+      adapter.createSimulation({ ...scenario, map });
+    } else {
+      adapter.createSimulation(scenario);
+    }
     const { version, ruleset, rulesVersion } = scenario.manifest;
     return { ok: true, scenarioId: id, version, ruleset, rulesVersion, definition: definitionFor(scenario) };
   } catch (error) {
-    return fail(coreDiagnostic(error, root, id, manifestFile, manifest));
+    return fail(coreDiagnostic(error, root, id, manifestFile, manifest, enableHistoricalPilot, mapField));
   }
 }
 
@@ -148,10 +225,13 @@ function main(args) {
   let library;
   let id;
   let json;
+  let enableHistoricalPilot;
   try {
-    const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { json: { type: "boolean" } } });
+    const { positionals, values } = parseArgs({ args, allowPositionals: true,
+      options: { json: { type: "boolean" }, "historical-pilot": { type: "boolean" } } });
     [library, id] = positionals;
     json = values.json;
+    enableHistoricalPilot = values["historical-pilot"] === true;
     // The early manifest read needs a single path segment. Core owns the ID grammar.
     if (positionals.length !== 2 || !library.trim() || !/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(id)) throw new Error();
   } catch {
@@ -159,7 +239,7 @@ function main(args) {
     process.exitCode = 2;
     return;
   }
-  const report = validate(library, id);
+  const report = validate(library, id, enableHistoricalPilot);
   print(report, json);
   process.exitCode = report.ok ? 0 : 1;
 }
