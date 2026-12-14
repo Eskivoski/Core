@@ -87,6 +87,7 @@ export function render(root, { game, seat }, tools) {
   const controls = [];
   const pins = [];
   function select(kind, id) {
+    if (presentation[kind] === id) return;
     presentation[kind] = id;
     if (kind === "unit" && !choice()) presentation.sector = null;
     sync();
@@ -109,7 +110,7 @@ export function render(root, { game, seat }, tools) {
     const node = button("", () => select(kind, id));
     node.dataset.focus = (map ? "pin-" : "") + kind + "-" + id;
     if (!map) node.dataset[kind + "Id"] = id;
-    node.setAttribute("aria-label", name);
+    node.setAttribute("aria-label", map ? name : name + " · " + text(kind === "unit" ? "groups" : "sectors"));
     controls.push({ control: node, kind, id });
     return node;
   }

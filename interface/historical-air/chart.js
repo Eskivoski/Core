@@ -223,7 +223,7 @@ export function operationsChart(pins, { button, element, presentation, text }) {
     const z = presentation.zoom;
     minus.disabled = z === 1;
     plus.disabled = z === 3;
-    level.textContent = z + "×";
+    if (level.textContent !== z + "×") level.textContent = z + "×";
     viewport.tabIndex = z > 1 ? 0 : -1;
     surface.dataset.zoom = z;
     surface.style.width = z * 100 + "%";
