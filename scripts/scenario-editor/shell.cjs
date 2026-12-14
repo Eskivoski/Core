@@ -3,6 +3,7 @@
 const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const { capabilitiesSection } = require("./shell-capabilities.cjs");
 
 function resource(file) {
   // Only trusted sibling modules are executable. Match the HTML parser's newline normalization.
@@ -37,7 +38,7 @@ function chart() {
   </svg>`;
 }
 
-function render(model) {
+function render({ capabilities, ...model }) {
   const family = model.family === "air" ? "air" : "midway";
   const title = family === "air" ? "Battle of Britain, 1940" : "Midway, 1942";
   const css = ["shell", family, "objectives"].map(name => resource(name + ".css")).join("\n");
@@ -66,6 +67,7 @@ function render(model) {
       <h1>${title}</h1>
       <nav aria-label="Scenario editor">
         <a href="#editor-roster">Composition</a>
+        <a href="#editor-capabilities">Capabilities</a>
         <a href="#editor-goals">Objectives</a>
         <a href="#editor-review">Review</a>
       </nav>
@@ -73,6 +75,7 @@ function render(model) {
   </header>
   <main class="editor-wrap">
     <noscript>Enable JavaScript locally to edit and download a proposal.</noscript>
+    ${capabilitiesSection(capabilities, model)}
     <div id="editor-roster" role="region" aria-label="Composition" tabindex="-1" data-panel="${family}"></div>
     <div class="editor-bottom">
       <div id="editor-goals" role="region" aria-label="Objectives" tabindex="-1" data-panel="objectives"></div>
@@ -94,7 +97,7 @@ function render(model) {
   </main>
   <footer class="editor-wrap">
     <strong>Source</strong> <code id="editor-source"></code>
-    <strong>SHA-256</strong> <code id="editor-digest"></code>
+    <strong>SHA-256</strong> <code id="editor-digest" tabindex="-1"></code>
   </footer>
   <script type="application/json" id="editor-model">${data}</script>
   ${scripts.map(script => `<script>${script}</script>`).join("\n  ")}
