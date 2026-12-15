@@ -709,7 +709,7 @@
     if (!organizationAvailable() || mode || selection.size !== 1) return;
     const from = first();
     const flight = game.flights[from];
-    if (!flight?.counter || flight.side !== game.human || !Number.isSafeInteger(flight.count) || flight.count < 1) return;
+    if (!flight?.counter?.entryId || flight.side !== game.human || !Number.isSafeInteger(flight.count) || flight.count < 1) return;
     const unit = game.organization.units.find(u => u?.id === from);
     if (!Array.isArray(unit?.actions)) return;
     const options = {};
@@ -729,7 +729,8 @@
         const target = base ? game.bases[id] : game.flights[id];
         if (target?.side !== game.human) continue;
         if (base) targets.push([id, unitName(target.name)]);
-        else if (target.counter) {
+        else if (target.counter?.entryId === flight.counter.entryId &&
+            Number.isSafeInteger(target.count) && target.count > 0) {
           const { name, part, assignment } = counterText(target.counter);
           targets.push([id, [name, part, assignment].filter(Boolean).join(" · ") + " (" + target.count + ")"]);
         }
@@ -740,7 +741,11 @@
     // A normal clock tick changes version. Invalidate only on a command
     // revision, epoch, capability or relevant counter change.
     const { count, counter } = flight;
-    return { from, count, options, stamp: JSON.stringify([room.epoch, room.revision, game.phase, from, count, counter, options]) };
+    const peers = roster().filter(g => g.id !== from && g.counter?.entryId === counter.entryId && g.count > 0);
+    const strength = peers.map(g => [g.id, g.count]);
+    const total = peers.reduce((sum, g) => sum + g.count, count);
+    const stamp = JSON.stringify([room.epoch, room.revision, game.phase, from, count, counter, options, strength]);
+    return { from, count, total, options, stamp };
   }
 
   function organizationButton() {
@@ -749,6 +754,8 @@
   }
 
   function editOrganization() {
+    $("organization-source").hidden = false;
+    organizationDialog.setAttribute("aria-describedby", "organization-source");
     $("organization-fields").hidden = false;
     review.hidden = $("organization-edit").hidden = true;
     $("organization-submit").textContent = tr("organizationReview");
@@ -773,9 +780,10 @@
     if (!proposal) return;
     const flight = game.flights[proposal.from];
     const origin = displayedBase(flight.counter.originId);
+    const details = [groupName(flight.name), tr("organizationStrength", flight.count)].map(esc).join("<br>");
     updateHTML($("organization-source"), counterMarkup(flight, flight.type) + "<span>" +
-      [groupName(flight.name), tr("organizationStrength", flight.count), origin && tr("counterOrigin", origin.name)]
-        .filter(Boolean).map(esc).join("<br>") + "</span>");
+      details + (origin ? '<span id="organization-source-origin">' + esc(tr("counterOrigin", origin.name)) +
+        "</span>" : "") + "</span>");
     operation.replaceChildren(...Object.keys(proposal.options).map(key => new Option(tr(operationLabels[key]), key)));
     editOrganization();
     configureOrganization();
@@ -790,6 +798,43 @@
     return false;
   }
 
+  function organizationResult(cmd, targetLabel) {
+    const source = game.flights[cmd.from];
+    if (cmd.action === "reassign") {
+      const { originId, assignmentId } = source.counter;
+      const bases = [
+        ["organizationHistoricalOrigin", unitName(game.bases[originId]?.name)],
+        ["organizationEffectiveBase", unitName(game.bases[assignmentId]?.name)],
+        ["organizationRequestedBase", targetLabel]
+      ];
+      return "<dl>" + bases.map(([label, name]) =>
+        "<div><dt>" + esc(tr(label)) + "</dt><dd>" + esc(name || "—") + "</dd></div>"
+      ).join("") + "</dl><p>" + esc(tr("organizationTransferTiming")) + "</p>";
+    }
+
+    const target = cmd.to ? game.flights[cmd.to] : null;
+    const merging = cmd.action === "merge";
+    const moved = merging ? source.count : cmd.count;
+    const remaining = source.count - moved;
+    const unaffected = proposal.total - source.count - (target?.count ?? 0);
+    const counter = (unit, label) => '<div class="organization-counter">' +
+      counterMarkup(unit, unit.type) + "<span>" + esc(tr(label)) + "<small>" +
+      esc(groupName(unit.name)) + "</small></span></div>";
+    const row = (label, before, after) =>
+      '<tr><th scope="row">' + label + "</th><td>" + before + "</td><td>" + after + "</td></tr>";
+    const removed = merging ? "<small>" + esc(tr("organizationRemoved")) + "</small>" : "";
+    const rows = row(counter(source, "organizationSourcePart"), source.count, remaining + removed) +
+      (target
+        ? row(counter(target, merging ? "organizationSurvivingPart" : "organizationPart"),
+          target.count, target.count + moved)
+        : row(esc(tr("organizationNewPart")), "—", moved)) +
+      (unaffected ? row(esc(tr("organizationOtherParts")), unaffected, unaffected) : "");
+    return '<table><caption>' + esc(tr("organizationAircraft")) + '</caption><thead><tr>' +
+      ["organizationCurrentPart", "organizationBefore", "organizationAfter"].map(key =>
+        '<th scope="col">' + esc(tr(key)) + "</th>").join("") + "</tr></thead><tbody>" + rows +
+      "</tbody><tfoot>" + row(esc(tr("organizationTotal")), proposal.total, proposal.total) + "</tfoot></table>";
+  }
+
   function reviewOrganization() {
     const { from, count, options } = proposal;
     const action = operation.value;
@@ -799,22 +844,17 @@
       cmd.count = quantity.valueAsNumber;
       if (!Number.isSafeInteger(cmd.count) || cmd.count < 1 || cmd.count >= count) return;
     }
-    let summary;
-    if (action === "split") summary = tr("organizationDetach", cmd.count, count - cmd.count);
-    else {
-      const target = options[action].find(([id]) => id === destination.value);
+    const target = options[action].find(([id]) => id === destination.value);
+    if (action !== "split") {
       if (!target) return;
-      if (action === "reassign") {
-        cmd.assignmentId = target[0];
-        summary = tr("organizationRequest", counterText(game.flights[from].counter).assignment, target[1]);
-      } else {
-        cmd.to = target[0];
-        summary = action === "merge" ? tr("organizationJoin", count, target[1]) :
-          tr("organizationMove", cmd.count, target[1], count - cmd.count);
-      }
+      if (action === "reassign") cmd.assignmentId = target[0];
+      else cmd.to = target[0];
     }
     proposal.cmd = cmd;
-    review.textContent = tr(operationLabels[action]) + " · " + summary;
+    $("organization-review-title").textContent = tr(operationLabels[action]);
+    updateHTML($("organization-result"), organizationResult(cmd, target?.[1]));
+    $("organization-source").hidden = action !== "reassign";
+    if (action !== "reassign") organizationDialog.removeAttribute("aria-describedby");
     $("organization-fields").hidden = true;
     review.hidden = $("organization-edit").hidden = false;
     $("organization-submit").textContent = tr("organizationConfirm");
