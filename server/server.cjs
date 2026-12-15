@@ -16,6 +16,7 @@ const { createEmailLimiter, createSupabaseAuth } = require("./authorization/supa
 const { createPayments } = require("./authorization/paypal.cjs");
 const { openInvitations } = require("./authorization/invitations.cjs");
 const { projectCounters } = require("./adapters/midway-1942/counters.cjs");
+const grouping = require("./adapters/midway-1942/operational-groups.cjs");
 const organization = require("./rooms/midway-organization.cjs");
 
 const modulePath = name => path.join(__dirname, "../engine/modules/aeronaval", name);
@@ -98,6 +99,8 @@ const organizationEnabled = organization.localPilot({
   enabled: process.env.MIDWAY_PILOT_ORGANIZATION === "1", host, origin, proxyIp, publicDemo,
   authUrl: supabaseSettings.url, paymentsFile, environment: process.env.NODE_ENV
 });
+const groupingEnabled = organizationEnabled && process.env.MIDWAY_PILOT_GROUPING === "1";
+const recordFrame = groupingEnabled ? grouping.withGroups(capture, contextOf) : capture;
 const lifetime = 7 * 24 * 3600_000;
 const disconnectGrace = 12_000;
 const chatLimit = 80;
@@ -275,6 +278,7 @@ function visibleState(room, side) {
   return {
     time: s.time, phase: s.phase, human: side, bases, flights,
     ...(room.organization ? { organization: { units: organization.available(contextOf(room), room, side) } } : {}),
+    ...(room.organization && groupingEnabled ? { operationalGroups: grouping.live(M, friendlyFlights) } : {}),
     intel: { [side]: Object.fromEntries(contacts) }, midwayIntel: side === "jp" ? s.midwayIntel : null,
     events: { [side]: s.events[side] },
     results: s.phase === "end" ? s.results : null,
@@ -306,13 +310,16 @@ function capture(room) {
   const contacts = Object.fromEntries(sides.map(side => [side, Object.values(game.intel[side])
     .filter(c => c.kind === "naval" || c.sunk || c.eliminated || game.time - c.seen < M.MEMORY)
     .map(c => ({ ...c, pos: { ...c.pos } }))]));
-  room.history.push({ time: game.time, ships, flights, contacts, midwayIntel: { ...game.midwayIntel } });
+  const frame = { time: game.time, ships, flights, contacts, midwayIntel: { ...game.midwayIntel } };
+  room.history.push(frame);
+  return frame;
 }
 
 function replayCounters(scenario, frame) {
   const counters = projectCounters(scenario, frame.ships, frame.flights);
   const withCounter = unit => ({ ...unit, counter: counters.get(unit.id) });
-  return { ...frame, ships: frame.ships.map(withCounter), flights: frame.flights.map(withCounter) };
+  const sample = frame.activeWaves ? grouping.replay(frame, groupingEnabled) : frame;
+  return { ...sample, ships: frame.ships.map(withCounter), flights: frame.flights.map(withCounter) };
 }
 
 function seat(secret) {
@@ -332,7 +339,7 @@ function create(context, side, speed, mode, accountId) {
     pauseVote: null, paused: false, pauseReason: null, speed, version: 0, clock: 0, activeAt: Date.now(),
     seen: { [side]: Date.now() }, history: [], state: M.create({ human: side, computerSide, demo: mode === "demo" })
   };
-  if (organizationEnabled) organization.initialize(context, room, capture);
+  if (organizationEnabled) organization.initialize(context, room, recordFrame);
   persist(room);
   rooms.set(room.id, room);
   return { room, hostKey };
@@ -364,7 +371,7 @@ function action(room, side, cmd) {
     if (room.mode !== "pvp" || sides.every(team => room.seats[team] && room.ready[team])) {
       M.start(s);
       room.clock = 0;
-      capture(room);
+      recordFrame(room);
     }
     return true;
   }
@@ -862,7 +869,7 @@ async function dispatch(req, res) {
       return json(res, 400, { error: "invalid" });
     const entry = room.seats[side];
     if (room.organization && (input.cmd.kind === "organization" || entry.organization?.has(input.id))) {
-      const status = organization.submit(context, room, side, input, epochFor(room, side), capture, persist);
+      const status = organization.submit(context, room, side, input, epochFor(room, side), recordFrame, persist);
       return json(res, status, snapshot(room, side));
     }
     const previous = entry.recent.find(item => item.id === input.id);
@@ -911,7 +918,7 @@ setInterval(() => {
       M.tick(room.state);
       room.version++;
       const ended = room.state.phase === "end";
-      if (ended || room.state.time % 1 === 0 || (room.organization && organization.changedHome(room))) capture(room);
+      if (ended || room.state.time % 1 === 0 || (room.organization && organization.changedHome(room))) recordFrame(room);
       if (ended) {
         room.activeAt = Date.now();
         persist(room);

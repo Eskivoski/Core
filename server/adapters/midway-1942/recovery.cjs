@@ -2,6 +2,7 @@
 
 const { definitionFor } = require("../../room-format.cjs");
 const { sides } = require("./content.cjs");
+const grouping = require("./operational-groups.cjs");
 
 // IC 004 and the unversioned pilot predate the fingerprint. Pin the verified
 // Library db385da definition. Historical labels and counters were absent then.
@@ -46,7 +47,7 @@ function validState(state, mode, { deployment, units }, retired) {
     Array.isArray(state.engagements) && Array.isArray(state.reports) && Array.isArray(state.audit);
 }
 
-function validHistory(history, state, deployment, retired) {
+function validHistory(history, state, deployment, retired, engine) {
   if (!Array.isArray(history)) return false;
   if (state.phase === "setup" && !retired) return history.length === 0;
   if (!history.length || (state.phase === "end" && history.at(-1)?.time !== state.time)) return false;
@@ -80,6 +81,7 @@ function validHistory(history, state, deployment, retired) {
           (group.origin !== undefined && group.origin !== flight.origin)) return false;
       flights.add(group.id);
     }
+    if (!grouping.validFrame(frame, engine, Boolean(retired))) return false;
     if (required) {
       for (const id of required) if (!flights.has(id)) return false;
       required = flights;
@@ -104,7 +106,7 @@ function createRecovery(scenario, engine, validateOrganization) {
         !isRecord(room.seats?.[room.hostSide]) || !validState(room.state, room.mode, scenario, retired)) {
       throw new Error("Invalid Midway room or state for this definition");
     }
-    if (!validHistory(room.history, room.state, scenario.deployment, retired)) throw new Error("Invalid Midway replay history");
+    if (!validHistory(room.history, room.state, scenario.deployment, retired, engine)) throw new Error("Invalid Midway replay history");
     engine.attachRandom(room.state);
   };
 }
