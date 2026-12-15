@@ -92,6 +92,46 @@ only to the six fixed commits above.
 | Sixth | 310 | `cd6c175b7095b0ea0b9a21337ab46b2441b195135eb30ce152a3fbefccf28df5` |
 | Seventh | 345 | `51dc11dd290f4a4b01d2cbc4ef509cdd52ba948c6ac34f27a5e3e68b87fb9bd0` |
 
+## Library asset compatibility
+
+The twelfth audit uses the following pins with the same `$stores` and
+`$tool` as above. Use `@assets` in place of `@seven` for the export.
+
+```powershell
+$assets = @("--core-sha", "125dc5ac01ee017995cba18ae0ee7663130bd7ec",
+            "--website-sha", "13f1ee9958a258fe7ff40489847effd6a082f21e",
+            "--library-sha", "00ed36102d7815570edfbf25724b50d47bd74ef4")
+```
+
+With these Core and Website pins, switching from the seventh Library
+revision to the one above adds exactly three files to the manifest.
+Only the first two paths below need exact, case-sensitive exceptions
+within Library. The SVG continues through the existing source policy.
+
+- `scenarios/Battle of Britain v.2/Dia-del-Aguila-Jugable-v22.html`
+- `scenarios/desert-war/assets/La-Guerra-del-Desierto-mapa-v3-ETOPO1.png`
+- `scenarios/desert-war/assets/La-Guerra-del-Desierto-mapa-v3-ETOPO1.svg`
+
+Export and verify treat these files as bytes. Neither operation runs or
+serves them. The pilot retains the same three scenario IDs, definitions
+and room formats. Keep the candidate outside web roots.
+
+| Library | Source files | Manifest SHA-256 |
+| --- | ---: | --- |
+| `6ab9810c` | 424 | `cef4ca166711288cc3c9b6e5e306c85b17b5cd0d391e4d4404f358cd4254efe9` |
+| `00ed3610` | 427 | `eb301daeffeea21aa1388308ee1638497bc44f7e66bcad40512bbea32d8d83a6` |
+
+Set the temporary directory and three `V05_*_GIT` variables as above.
+The asset test requires these Core and Website commits and both Library
+revisions in the table. It compares all manifest entries, checks two
+independent exports, alters disposable copies and exercises similar
+paths in a temporary Git repository. It needs no browser or server.
+
+```powershell
+node --test --test-concurrency=1 tests/v05-library-assets.cjs
+if ($LASTEXITCODE) { throw "V05 Library asset checks failed" }
+```
+
 ## Run from the verified copy
 
 Use the selected destination and its trusted digest from above. Install
