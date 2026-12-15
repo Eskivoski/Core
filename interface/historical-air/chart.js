@@ -101,6 +101,7 @@ function draw(surface, pins, zoom) {
     return left >= 8 && top >= 8 && left + w <= width - 8 && top + h <= height - 8 &&
       boxes.every(b => left + w + 9 < b.left || left > b.right + 9 || top + h + 9 < b.top || top > b.bottom + 9);
   }
+  const selected = [];
   // Prefer the nearest open spot, including when two independent groups share a base.
   for (const { node, point } of pins) {
     const w = node.offsetWidth, h = node.offsetHeight;
@@ -126,8 +127,14 @@ function draw(surface, pins, zoom) {
     ctx.lineTo(left + w / 2, top + h / 2);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(px, py, 4, 0, 2 * Math.PI);
+    const radius = 4;
+    ctx.arc(px, py, radius, 0, 2 * Math.PI);
     ctx.fill();
+    // Keep the entire leader visible when framing a displaced selection.
+    if (node.getAttribute("aria-pressed") === "true") {
+      selected.push({ left: Math.min(left, px - radius), right: Math.max(left + w, px + radius),
+        top: Math.min(top, py - radius), bottom: Math.max(top + h, py + radius) });
+    }
   }
   const towns = [["London", -.13, 51.51], ["Dover", 1.31, 51.13], ["Eastbourne", .28, 50.77],
     ["Brighton", -.14, 50.82], ["Canterbury", 1.08, 51.28], ["Hastings", .58, 50.86],
@@ -145,6 +152,7 @@ function draw(surface, pins, zoom) {
     ctx.strokeText(name, x(lon), y(lat) - 7);
     ctx.fillText(name, x(lon), y(lat) - 7);
   }
+  return selected;
 }
 
 // Show the same geographic sheet before a seat projection is available.
@@ -169,12 +177,12 @@ function watch(target, layout) {
   };
 }
 
-function centered(nodes, offset, size, available) {
-  const start = Math.min(...nodes.map(node => node[offset]));
-  const end = Math.max(...nodes.map(node => node[offset] + node[size]));
+function centered(boxes, near, far, available) {
+  const start = Math.min(...boxes.map(box => box[near]));
+  const end = Math.max(...boxes.map(box => box[far]));
   if (end - start + 20 <= available) return (start + end - available) / 2;
-  const last = nodes.at(-1);
-  return last[offset] + (last[size] - available) / 2;
+  const last = boxes.at(-1);
+  return (last[near] + last[far] - available) / 2;
 }
 
 export function operationsChart(pins, { button, element, presentation, text }) {
@@ -203,12 +211,7 @@ export function operationsChart(pins, { button, element, presentation, text }) {
       const left = viewport.scrollLeft * factor + viewport.clientWidth * (factor - 1) / 2;
       const top = viewport.scrollTop * factor + viewport.clientHeight * (factor - 1) / 2;
       presentation.zoom += delta;
-      layout();
-      const selected = [...surface.querySelectorAll("[aria-pressed=true]")];
-      if (selected.length) viewport.scrollTo(
-        centered(selected, "offsetLeft", "offsetWidth", viewport.clientWidth),
-        centered(selected, "offsetTop", "offsetHeight", viewport.clientHeight));
-      else viewport.scrollTo(left, top);
+      layout({ left, top });
       if (control.disabled) (delta > 0 ? minus : plus).focus({ preventScroll: true });
     });
     control.dataset.focus = key;
@@ -219,7 +222,8 @@ export function operationsChart(pins, { button, element, presentation, text }) {
   const plus = zoomButton("in", "+", 1);
   bar.append(element("h2", text("chart")), minus, level, plus);
   panel.append(bar, viewport, element("p", text("rules"), "hint"));
-  function layout() {
+  let width, height;
+  function layout(zoomCenter) {
     const z = presentation.zoom;
     minus.disabled = z === 1;
     plus.disabled = z === 3;
@@ -228,9 +232,17 @@ export function operationsChart(pins, { button, element, presentation, text }) {
     surface.dataset.zoom = z;
     surface.style.width = z * 100 + "%";
     surface.style.height = z * 100 + "%";
-    draw(surface, pins, z);
+    const selected = draw(surface, pins, z);
+    // A resize moves pins within the enlarged surface. Preserve manual scroll
+    // on initial observation and contrast changes.
+    const resized = width !== undefined && (width !== viewport.clientWidth || height !== viewport.clientHeight);
+    width = viewport.clientWidth;
+    height = viewport.clientHeight;
+    if (selected.length && (zoomCenter || resized)) {
+      viewport.scrollTo(centered(selected, "left", "right", width), centered(selected, "top", "bottom", height));
+    } else if (zoomCenter) viewport.scrollTo(zoomCenter);
   }
-  const watcher = watch(viewport, layout);
+  const watcher = watch(viewport, () => layout());
   return {
     panel,
     connect() {
