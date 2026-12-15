@@ -32,7 +32,15 @@ const sources = {
   ]
 };
 
+// Only these two Library blobs need exceptions for spaces or PNG. The
+// companion SVG already passes the standard source checks.
+const libraryPathExceptions = new Set([
+  "scenarios/Battle of Britain v.2/Dia-del-Aguila-Jugable-v22.html",
+  "scenarios/desert-war/assets/La-Guerra-del-Desierto-mapa-v3-ETOPO1.png"
+]);
+
 function checkPath(name, relative) {
+  if (name === "Library" && libraryPathExceptions.has(relative)) return;
   for (const part of relative.split("/")) {
     if (!/^[\w-][\w.-]*$/.test(part) || part.endsWith(".") ||
         /^(con|prn|aux|nul|com\d|lpt\d|node_modules|private|secrets?|credentials?|tmp|output|saves)(\.|$)/i.test(part)) {
