@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const { loadScenarioWithAdapter } = require("../../server/scenario-content.cjs");
 const { selectAdapter } = require("../../server/scenario-adapters.cjs");
 const { definitionFor } = require("../../server/room-format.cjs");
+const { readCapabilities } = require("../../server/scenario-capabilities.cjs");
 
 // Midway supplies canvas path data, not a ready-to-display image. Accept only
 // finite coordinates in complete line/curve segments on the aircraft canvas.
@@ -78,9 +79,10 @@ function readModel(library, scenarioId) {
   if (!air && scenarioId !== "midway-1942") throw new Error("Choose midway-1942 or battle-of-britain-1940.");
   const { scenario, adapter } = loadScenarioWithAdapter(library, scenarioId,
     identity => selectAdapter(identity, { enableHistoricalPilot: air }));
-  const { engine } = adapter.createSimulation(scenario);
+  const simulation = adapter.createSimulation(scenario);
   return { scenarioId, baseDefinitionSha256: definitionFor(scenario).sha256,
-    ...(air ? airModel(scenario, engine) : midwayModel(scenario)) };
+    ...(air ? airModel(scenario, simulation.engine) : midwayModel(scenario)),
+    capabilities: readCapabilities({ scenario, ...simulation }) };
 }
 
 module.exports = { readModel };
