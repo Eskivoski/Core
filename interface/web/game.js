@@ -448,6 +448,7 @@
       paused ? tr("mapPaused") : tr("mapPlay", tr(game.human));
     const visibleSide = unit => replayView === "all" || unit.side === replayView;
     const active = replay ? replay.flights.filter(visibleSide) : roster();
+    showUnitParts(active);
     const ships = finalFrame && replayView === game.human
       ? fleetOrder.map(id => finalFrame.ships.find(b => b.id === id))
       : replay ? replay.ships.filter(visibleSide) : fleetOrder.map(id => game.bases[id]);
@@ -1034,12 +1035,63 @@
     updateHTML($("selection-title"), icon + esc(title));
   }
 
+  function partBases(flight) {
+    const base = id => {
+      const b = displayedBase(id);
+      return b?.side === flight.side && unitName(b.name);
+    };
+    const effective = base(flight.counter.assignmentId);
+    const requested = flight.transferDestination && base(flight.transferDestination);
+    return [effective && tr("organizationEffectiveBase") + ": " + effective,
+      requested && tr("organizationRequestedBase") + ": " + requested].filter(Boolean);
+  }
+
+  function showUnitParts(active) {
+    const panel = $("unit-parts");
+    const flight = selection.size === 1 && active.find(g => selection.has(g.id));
+    const counter = flight?.counter;
+    // Use the perspective-filtered roster, including lost and unavailable parts.
+    const parts = counter?.part && counter.entryId && counter.instanceId === flight.id && !flight.name.diverted ?
+      active.filter(g => g.side === flight.side && g.counter?.part && g.counter.entryId === counter.entryId &&
+        g.counter.instanceId === g.id && !g.name.diverted) : [];
+    // Ordinary diversion counters can also have fractions, but no split parent.
+    const visible = parts.some(g => g.counter.parentId);
+    if (!visible && panel.hidden) return;
+    const focused = panel.contains(document.activeElement);
+    panel.hidden = !visible;
+    const summary = panel.querySelector("summary");
+    const list = panel.querySelector("ul");
+    if (!visible) {
+      panel.open = false;
+      updateHTML(summary, "");
+      updateHTML(list, "");
+      if (focused) ($("close-selection").hidden ? $("tab-units") : $("close-selection")).focus();
+      return;
+    }
+    const total = key => parts.reduce((sum, g) => sum + g[key], 0);
+    updateHTML(summary, esc(tr("unitParts") + " · " + tr("aircraftCount", total("count"), total("initial"))));
+    updateHTML(list, parts.map(g => {
+      const { part, originId, instanceId } = g.counter;
+      const current = instanceId === counter.instanceId;
+      const origin = displayedBase(originId);
+      const title = [tr("counterPart", part.index, part.total), current && tr("selectedPart")];
+      const lines = [tr("aircraftCount", g.count, g.initial) + (g.state === "lost" ? " · " + tr("lostUnit") : ""),
+        origin?.side === g.side && tr("counterOrigin", origin.name), ...partBases(g)];
+      return "<li" + (current ? ' aria-current="true"' : "") + "><strong>" +
+        esc(title.filter(Boolean).join(" · ")) + "</strong>" +
+        lines.filter(Boolean).map(line => "<span>" + esc(line) + "</span>").join("") + "</li>";
+    }).join(""));
+  }
+
   function showSelectionDetail(detail, flight, includeCount = true) {
     const count = flight && includeCount ? '<strong class="aircraft-count">' +
       esc(tr("aircraftCount", flight.count, flight.initial)) + '</strong> · ' : "";
     const origin = flight?.counter && displayedBase(flight.counter.originId);
     const lines = [detail].flat();
     if (origin) lines.push(tr("counterOrigin", origin.name));
+    if (flight?.counter && !flight.name.diverted && Array.isArray(game.organization?.units) &&
+        (flight.counter.part || flight.counter.parentId || flight.transferDestination ||
+          flight.counter.assignmentId !== flight.counter.originId)) lines.push(...partBases(flight));
     updateHTML($("selection-detail"), count + lines.map(esc).join(" · "));
   }
 

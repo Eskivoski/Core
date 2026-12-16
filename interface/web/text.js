@@ -521,6 +521,8 @@ const MidwayText = (() => {
     "counterOrigin": ["Origen: {0}", "Origin: {0}", "Herkunft: {0}", "原属：{0}", "Origem: {0}"],
     "counterAssignment": ["Asignación: {0}", "Assignment: {0}", "Zuteilung: {0}", "现属：{0}", "Lotação: {0}"],
     "counterPart": ["Parte {0} de {1}", "Part {0} of {1}", "Teil {0} von {1}", "第 {0} 部分，共 {1} 部分", "Parte {0} de {1}"],
+    "unitParts": ["Partes de la unidad", "Unit parts", "Einheitsteile", "编队各分队", "Partes da unidade"],
+    "selectedPart": ["Seleccionada", "Selected", "Ausgewählt", "已选中", "Selecionada"],
     "counterDeck": ["Cubierta {0}", "Deck {0}", "Deck {0}", "甲板 {0}", "Convés {0}"],
     "counterRunway": ["Pista {0}", "Runway {0}", "Piste {0}", "跑道 {0}", "Pista {0}"],
     "counterService": ["Rearme {0}", "Service {0}", "Wartung {0}", "整备 {0}", "Preparo {0}"],
