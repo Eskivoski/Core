@@ -37,6 +37,12 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 .report-filters button{flex:1 0 auto;padding:.15rem .19rem;font-size:.65rem}
 .report-filters button[aria-pressed=true]{border-color:currentColor;background:#2c4148}
 .aircraft-count{color:#fff;font-weight:700}
+#unit-parts{font-variant-numeric:tabular-nums}
+#unit-parts summary{cursor:pointer;min-height:44px;padding:.65rem .15rem;color:var(--teal);font-weight:600}
+#unit-parts ul{list-style:none;padding:0;margin:0}
+#unit-parts li{padding:.25rem .4rem;border-inline-start:2px solid var(--border)}
+#unit-parts li[aria-current]{color:var(--text);border-color:var(--teal)}
+#unit-parts strong,#unit-parts span{display:block}
 .contacts button.stale,.contacts button.stale .state{color:#c1d0d0}
 .selection-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:.4rem}
 .selection-heading #close-selection{padding:.08rem .36rem;line-height:1}
@@ -465,6 +471,10 @@ canvas.placing-note{cursor:crosshair}
               <button id="close-selection" type="button" aria-label="Close unit panel" data-i18n-label="closeSelection">×</button>
             </div>
             <p id="selection-detail" class="small" data-text="selectUnit">Select a unit on the map or in Units.</p>
+            <details id="unit-parts" class="small" hidden>
+              <summary></summary>
+              <ul role="list"></ul>
+            </details>
             <div id="actions" class="controls"></div>
             <p id="feedback" tabindex="-1" class="alert" aria-live="polite" hidden></p>
           </section>
