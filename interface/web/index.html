@@ -286,6 +286,11 @@ canvas.placing-note{cursor:crosshair}
   .base-row.drop-after { box-shadow: 0 2px #91eddf; }
 .online-lobby{width:min(38rem,calc(100% - 1rem));margin:1rem auto;padding:1rem}
 .online-lobby p,.online-lobby form{margin-top:.65rem}
+.lobby-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.45rem}
+.lobby-heading select{max-width:100%}
+:is(#lobby-heading,#game-heading,#result-heading,.new-game-link):focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.instructions h3{margin-top:.95rem;color:var(--text);font-size:1rem}
+#replay-toggle[aria-disabled=true]{opacity:.65;cursor:wait}
 #home-link,.new-game-link{color:var(--teal)}
 .new-game-link{display:inline-flex;align-items:center;min-width:24px;min-height:24px}
 #toggle-report-filters,#close-selection,#chat-toggle{min-width:24px;min-height:24px}
@@ -295,7 +300,9 @@ canvas.placing-note{cursor:crosshair}
 #room-status{max-width:16rem}
 @media (max-width:600px), (pointer:coarse){
   .toolbar :is(button,select), .new-game-link, #start, #toggle-report-filters,
-  .map-tool-buttons button, #close-selection, #chat-toggle, .side-tabs button {
+  .map-tool-buttons button, #close-selection, #chat-toggle, .side-tabs button,
+  .lobby-heading select, #new-room :is(button,select), #pane-help .reference-header button,
+  #replay-toggle, #replay-controls :is(button,select), .fleet .base-toggle {
     min-width:44px;min-height:44px
   }
   .new-game-link{display:inline-flex;align-items:center}
@@ -306,9 +313,9 @@ canvas.placing-note{cursor:crosshair}
 </head>
 <body>
 <header id="game-header" hidden>
-  <div><h1 data-text="headingTitle">Midway</h1><p class="kicker" id="room-edition" data-text="edition">Midway · IC 004</p></div>
+  <div><h1 id="game-heading" data-text="headingTitle" tabindex="-1">Midway</h1><p class="kicker" id="room-edition" data-text="edition">Midway · IC 004</p></div>
   <div class="toolbar">
-    <span id="clock" class="clock" aria-label="Simulation time" data-i18n-label="gameTime">04:30</span>
+    <span id="clock" class="clock" role="timer" aria-label="Simulation time" data-i18n-label="gameTime">04:30</span>
     <button id="pause" type="button" disabled data-text="pause">Pause</button>
     <span data-text="speed">Speed</span>
     <span id="room-speed"></span>
@@ -317,10 +324,7 @@ canvas.placing-note{cursor:crosshair}
     </select>
     <button id="open-controls" type="button" aria-haspopup="dialog" data-text="controls">Controls</button>
     <button id="open-help" type="button" aria-haspopup="dialog" data-text="help">Help</button>
-    <select id="language" aria-label="Language" data-i18n-label="language">
-      <option value="es">Español</option><option value="en" selected>English</option><option value="de">Deutsch</option><option value="zh-CN" lang="zh-CN">简体中文</option><option value="pt-BR" lang="pt-BR">Português do Brasil</option>
-    </select>
-    <a class="new-game-link" href="{{MIDWAY_BASE_PATH}}/" data-text="newGame">New game</a>
+    <a class="new-game-link" href="{{MIDWAY_BASE_PATH}}/" data-text="backToLobby">Back to lobby</a>
     <button id="copy-invite" type="button" data-text="onlineCopy" hidden>Copy invitation</button>
     <input id="invite-url" type="url" readonly data-i18n-label="onlineInvite" hidden aria-label="Invitation link">
     <span id="invitation-quota" class="small" hidden></span>
@@ -328,7 +332,12 @@ canvas.placing-note{cursor:crosshair}
   </div>
 </header>
 <section id="online-lobby" class="box online-lobby">
-  <h1>Midway</h1>
+  <div class="lobby-heading">
+    <h1 id="lobby-heading" data-text="headingTitle" tabindex="-1">Midway</h1>
+    <select id="language" aria-label="Language" data-i18n-label="language">
+      <option value="es" lang="es">Español</option><option value="en" lang="en" selected>English</option><option value="de" lang="de">Deutsch</option><option value="zh-CN" lang="zh-CN">简体中文</option><option value="pt-BR" lang="pt-BR">Português do Brasil</option>
+    </select>
+  </div>
   <p id="lobby-status" class="small" role="status"></p>
   <form id="account-login" class="controls" hidden>
     <label for="account-email" data-text="accountEmail">Email</label>
@@ -339,9 +348,9 @@ canvas.placing-note{cursor:crosshair}
     <button id="account-reset" type="button" data-text="accountChangeEmail" hidden>Change email</button>
   </form>
   <form id="pilot-login" class="controls" hidden>
-    <label for="pilot-reference">Test access reference</label>
+    <label for="pilot-reference" data-text="pilotReference">Test access reference</label>
     <input id="pilot-reference" type="password" autocomplete="off" required>
-    <button type="submit">Sign in</button>
+    <button type="submit" data-text="accountSignIn">Sign in</button>
   </form>
   <form id="new-room" class="controls" hidden>
     <label for="game-mode" data-text="chooseMode">Mode</label>
@@ -358,7 +367,7 @@ canvas.placing-note{cursor:crosshair}
   </form>
   <p id="mode-hint" class="small" data-text="modeDemoHelp" hidden></p>
   <section id="my-games" aria-labelledby="my-games-title" hidden>
-    <h2 id="my-games-title" data-text="accountGames">My games</h2>
+    <h2 id="my-games-title" data-text="accountGames" tabindex="-1">My games</h2>
     <p id="my-games-status" role="status"></p>
     <ul id="my-games-list"></ul>
     <button id="account-logout" type="button" data-text="accountLogout">Sign out</button>
@@ -375,9 +384,10 @@ canvas.placing-note{cursor:crosshair}
     </div>
   </div>
   <div id="end" class="box" hidden>
+    <h2 id="result-heading" data-text="resultHeading" tabindex="-1">Battle result</h2>
     <div id="result"></div>
     <button id="export-replay" type="button" data-text="exportReplay" hidden>Save replay</button>
-    <button id="replay-toggle" class="primary" type="button" data-text="replayOpen">Review battle</button>
+    <button id="replay-toggle" class="primary" type="button" aria-controls="replay-controls" aria-expanded="false" data-text="replayOpen">Review battle</button>
   </div>
   <section id="pane-log" class="box report" aria-labelledby="report-title">
     <div class="report-heading">
@@ -521,7 +531,7 @@ canvas.placing-note{cursor:crosshair}
   </div>
 </section>
 <aside class="side box">
-  <div class="side-tabs" aria-label="Information panel" data-i18n-label="info">
+  <div class="side-tabs" role="group" aria-label="Information panel" data-i18n-label="info">
     <button id="tab-units" type="button" aria-controls="pane-units" aria-pressed="true" data-text="units">Units</button>
     <button id="tab-contacts" type="button" aria-controls="pane-contacts" aria-pressed="false" data-text="contacts">Contacts</button>
   </div>
@@ -591,19 +601,30 @@ canvas.placing-note{cursor:crosshair}
     <h2 id="title-help" data-text="help">Help</h2>
     <form method="dialog"><button type="submit" autofocus data-text="closeReference">Close</button></form>
   </div>
-    <div id="unit-legend" class="legend aircraft-reference" aria-label="Aircraft silhouettes" data-i18n-label="aircraftGuide"></div>
+    <h3 data-text="mapNavigation">Map navigation</h3>
+    <p data-text="helpNavigation"></p>
+    <div id="unit-legend" class="legend aircraft-reference" role="group" aria-label="Aircraft silhouettes" data-i18n-label="aircraftGuide"></div>
     <p><strong data-text="aircraftGuide">Aircraft silhouettes</strong>. <span data-text="helpAircraftPopup">Click the aircraft silhouette to the right of the map. Pick a model to see its speed and endurance. Click the model row to return to the list, or click the silhouette button again to close.</span></p>
     <p><strong data-text="mapNotes">Notes</strong>. <span data-text="helpNotesPopup">Click Notes to the right of the map to open or close the panel. Open a note from the list or its numbered marker. Press Esc or click an empty spot on the map to close the note card.</span></p>
-    <p><strong><span data-text="deployment">Deployment</span>.</strong> <span data-text="helpDeploy">Ships may start 65 to 115 nautical miles from Midway. Japan deploys from northwest to southwest and the United States from northeast to southeast. The opposing fleet’s starting position varies each game.</span></p>
-    <p><strong><span data-text="helpReconTitle">Opening reconnaissance</span>.</strong> <span data-text="helpRecon">Two flights of 11 Catalinas have already been airborne for 15 min. Drag each flight along the patrol circle to reposition it. Select a flight and click Initial heading to change its direction. The other eight Catalinas stay at Midway. Tone’s No. 4 floatplane has a sweep planned for 05:00 that you can change or cancel as Japan.</span></p>
-    <p><strong><span data-text="helpSortieTitle">First sortie</span>.</strong> <span data-text="helpSortie">Select a scout and click “Plot route”. Set one or more waypoints and click “Confirm route”. Select a fighter group and click “Defend base” to launch a patrol. You can pause and queue orders.</span></p>
-    <p><strong><span data-text="orders">Orders</span>.</strong> <span data-text="helpOrders">With Multiple selection, select strike aircraft and fighters, then click Attack. Fighters escort the wave on its return while fuel permits. Use Retarget wave to keep its escort. You can also select several ships and plot a course toward the same area. Each ship has its own waypoints so they arrive spaced apart.</span></p>
-    <p><strong data-text="helpStrikeOrdersTitle">Air routes and attacks</strong>. <span data-text="helpStrikeOrdersUs">Midway aircraft can plot routes from the start. Carrier bombers and torpedo bombers on both sides unlock routes upon detecting the first enemy air or naval contact. Routes stay unlocked if contact is lost.</span> <span data-text="helpStrikeOrdersJp">Japan can attack Midway while it still exists. Naval attack orders require a current contact report for the target. Japan must also have identified at least one US carrier.</span></p>
+    <h3 data-text="deployment">Deployment</h3>
+    <p data-text="helpDeploy"></p>
+    <h3 data-text="helpReconTitle">Opening reconnaissance</h3>
+    <p data-text="helpRecon"></p>
+    <h3 data-text="helpSortieTitle">First sortie</h3>
+    <p data-text="helpSortie"></p>
+    <h3 data-text="orders">Orders</h3>
+    <p data-text="helpOrders"></p>
+    <h3 data-text="helpStrikeOrdersTitle">Air routes and attacks</h3>
+    <p><span data-text="helpStrikeOrdersUs"></span> <span data-text="helpStrikeOrdersJp"></span></p>
     <p data-text="helpScoutRing">The dashed circle shows the selected scout’s naval detection range. When scout pairs spread out, the circle is approximate and the side lines mark the search limits. The map and contact list highlight contacts that at least one pair can track.</p>
-    <p><strong><span data-text="helpForcesTitle">Forces</span>.</strong> <span data-text="helpForces">Japan deploys four carriers and two reconnaissance cruisers. The United States has three carriers and the aircraft based on Midway. Click the number of groups to expand or collapse a base’s roster.</span></p>
-    <p><strong><span data-text="helpCapacityTitle">Carrier capacity</span>.</strong> <span data-text="helpCapacity">Each US carrier can hold 8 air units. Kaga can hold 9, Akagi and Sōryū 8 each, and Hiryū 7. Midway has no limit. Every unit physically aboard counts, including units ready, being serviced, or preparing to launch. Airborne units do not reserve a slot. Capacity is checked on landing. If the carrier is full, the unit attempts to divert to an operational friendly base with room and within reach. If none is available, it stays airborne and is lost when it runs out of fuel.</span></p>
-    <p><strong><span data-text="helpOpsTitle">Operations</span>.</strong> <span data-text="helpOps">US radar detects aircraft at 45 nautical miles. Midway radar also detects ships at that range. Lost contacts expire after 30 simulated min. Flights automatically head home with an estimated 5 min of fuel to spare. If their flight deck is out of action or out of reach, carrier aircraft can land on another friendly carrier. US aircraft can also divert to Midway. Damage to Midway’s facilities slows rearming. If the runways close, airborne groups can change course and wait for reopening if fuel permits. Ships are identified after two simulated minutes of continuous visual observation. You can attack a naval contact before identifying it.</span></p>
-    <p><strong><span data-text="helpScoreTitle">Provisional scoring</span>.</strong> <span data-text="helpScore">The scenario ends at 11:30 simulation time. Each side can earn up to 100 points for damage to enemy carriers, divided among those ships. A flight deck out of action at the end also scores, even if the ship is still afloat. The time Midway spends closed earns Japan points and reduces the 20 US defence points. A margin of less than five points is a draw.</span></p>
+    <h3 data-text="helpForcesTitle">Forces</h3>
+    <p data-text="helpForces"></p>
+    <h3 data-text="helpCapacityTitle">Carrier capacity</h3>
+    <p data-text="helpCapacity"></p>
+    <h3 data-text="helpOpsTitle">Operations</h3>
+    <p data-text="helpOps"></p>
+    <h3 data-text="helpScoreTitle">Provisional scoring</h3>
+    <p data-text="helpScore"></p>
     <p data-text="helpStrikeRecovery">If its base is destroyed during an attack, the group keeps its mission and can receive new orders. After attacking, it looks for a compatible base within fuel range. B-26 Marauders and B-17 Flying Fortresses can only land at Midway.</p>
     <p data-text="helpStrikeHolding">If the target is destroyed, groups that can still attack orbit in place until given new orders or reaching the return fuel reserve.</p>
     <p data-text="helpScoutInterception">Interception cancels a scout’s follow order. It still reports ships in sight. After combat, you can order it to follow a visible ship again.</p>

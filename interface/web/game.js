@@ -426,7 +426,8 @@
         '</p><p class="small">' + tr("us") + ' ' + r.us + ' · ' + tr("jp") + ' ' + r.jp + '</p>' +
         (r.decidedByObjectives ? '<p class="small">' + tr("objectiveResult") + '</p>' : ""));
       $("replay-toggle").textContent = tr(replay ? "replayClose" : "replayOpen");
-      $("replay-toggle").disabled = replayLoading;
+      $("replay-toggle").setAttribute("aria-expanded", String(Boolean(replay)));
+      $("replay-toggle").setAttribute("aria-disabled", String(replayLoading));
     }
     if (replay && !finalFrame) {
       const position = $("replay-position");
@@ -467,8 +468,9 @@
         '"><span class="unit-label">' + counterMarkup(b, shipIcon(b.kind, b.id)) + '<span class="base-name">' +
         esc(unitName(b.name)) + '</span></span><span class="state' + (b.hp <= 0 ? ' danger' : '') + '">' + desc + '</span></button>';
       fleetMarkup += mapReturn(b.id);
+      const rosterLabel = list.length + (show ? " −" : " +");
       fleetMarkup += '<button type="button" data-key="expand-' + esc(b.id) + '" class="base-toggle" aria-expanded="' + show +
-        '" aria-label="' + esc(tr(show ? "collapseGroups" : "expandGroups", b.name)) + '">' + list.length + (show ? " −" : " +") + '</button></div>';
+        '" aria-label="' + esc(rosterLabel + " · " + tr(show ? "collapseGroups" : "expandGroups", b.name)) + '">' + rosterLabel + '</button></div>';
       if (!show) continue;
       for (const g of list) {
         const state = replay ? tr(g.state === "air" ? "airborne" : g.state === "lost" ? "lostUnit" : g.serviceBlocked ? "serviceBlocked" : g.state === "service" ? "rearming" : "replayOnBase", rearmTimer(g.until - replay.time)) : status(g);
@@ -2790,11 +2792,18 @@
     const b = event.target.closest("button[data-key]");
     if (b) action(b.dataset.key);
   });
-  $("start").addEventListener("click", () => remote({ kind: "ready" }));
+  $("start").addEventListener("click", async () => {
+    const start = $("start");
+    const heldFocus = document.activeElement === start;
+    await remote({ kind: "ready" });
+    if (heldFocus && document.activeElement === document.body) {
+      (start.closest("[hidden]") ? $("game-heading") : start).focus();
+    }
+  });
   $("live-speed").addEventListener("change", event => remote({ kind: "speed", speed: Number(event.currentTarget.value) }));
   $("pause").addEventListener("click", () => remote({ kind: "pause", paused }));
   document.addEventListener("keydown", event => {
-    if (!game || event.key !== "Escape" || event.defaultPrevented) return;
+    if (!game || event.key !== "Escape" || event.defaultPrevented || event.target.closest?.("dialog[open]")) return;
     if (mapNotes.cancelPlacement() || mapNotes.dismiss()) return;
     if (measure) {
       measure = null;
@@ -2840,6 +2849,7 @@
 
   $("replay-toggle").addEventListener("click", async () => {
     if (game.phase !== "end" || replayLoading) return;
+    const toggle = $("replay-toggle");
     if (!history.length) {
       replayLoading = true;
       renderRoom();
@@ -2853,14 +2863,18 @@
         return;
       } finally {
         replayLoading = false;
-        renderPanels();
+        if (!leaving) renderPanels();
       }
     }
+    if (leaving || !history.length) return;
+    const heldFocus = document.activeElement === toggle;
     replayIndex = replayIndex === null ? 0 : null;
     replayCursor = null;
     selection.clear();
     mode = null; draft = []; marked = null; notice = null;
+    (replayIndex === null ? $("end") : $("replay-controls")).append(toggle);
     setReplayView(replayIndex === null ? "all" : game.human);
+    if (heldFocus) (replayIndex === null ? $("result-heading") : $("replay-view")).focus();
   });
 
   function moveReplayTo(index) {
@@ -3427,7 +3441,9 @@
   }
 
   function renderLobby() {
-    $("lobby-status").textContent = accessMessage || (lobbyMessage ? tr(lobbyMessage) : "");
+    const status = accessMessage || lobbyMessage;
+    const label = status ? tr(status) : "";
+    if ($("lobby-status").textContent !== label) $("lobby-status").textContent = label;
     $("pilot-login").hidden = !allowed.pilotLogin || allowed.supabaseLogin || allowed.signedIn;
     $("account-login").hidden = !allowed.supabaseLogin || allowed.signedIn;
     $("account-email").readOnly = awaitingCode;
@@ -3442,17 +3458,24 @@
     if (!$("my-games").hidden) {
       $("my-games-status").textContent = !myGames ? tr("accountGamesFailed") :
         myGames.length ? "" : tr("accountGamesEmpty");
-      $("my-games-list").replaceChildren(...(myGames ?? []).map(game => {
+      const list = $("my-games-list");
+      const active = list.contains(document.activeElement) ? document.activeElement : null;
+      list.replaceChildren(...(myGames ?? []).map(game => {
         const entry = document.createElement("li");
         const link = document.createElement("a");
         gameLink(link, roomPath(game.id, game.scenario.id));
         const mode = game.mode === "demo" ? "modeDemo" : game.mode === "ai" ? "modeAi" : "modePvp";
         const phase = game.phase === "setup" ? "deployment" : game.phase === "end" ? "accountGameFinished" : "resumeGame";
         const date = new Date(game.updatedAt).toLocaleString(document.documentElement.lang);
-        link.textContent = [game.scenario.id, tr(mode), tr(game.side), tr(phase), date].join(" · ");
+        const title = game.scenario.id === scenarioId ? tr("headingTitle") : game.scenario.id;
+        link.textContent = [title, tr(mode), tr(game.side), tr(phase), date].join(" · ");
         entry.append(link);
         return entry;
       }));
+      if (active) {
+        const replacement = [...list.querySelectorAll("a")].find(link => link.href === active.href);
+        (replacement ?? $("my-games-title")).focus({ preventScroll: true });
+      }
     }
   }
 
@@ -3505,9 +3528,14 @@
     room = snapshot;
     paused = room.paused;
     if (firstView) {
+      const active = document.activeElement;
+      const language = $("language");
       $("online-lobby").hidden = true;
       $("game-header").hidden = $("game-area").hidden = false;
+      document.querySelector(".new-game-link").before(language);
       init(room.game);
+      if (active === language) language.focus();
+      else if (document.hasFocus()) $("game-heading").focus();
     } else if (changed) {
       const previous = game;
       game = room.game;
@@ -3631,7 +3659,7 @@
       for (const option of mode.options) option.disabled = !allowed.modes.includes(option.value);
       if (!allowed.modes.includes(mode.value)) mode.value = allowed.modes[0] ?? "";
       if (mode.value) labelSpeeds($("speed"), mode.value);
-      if (!allowed.signedIn && !allowed.supabaseLogin) accessMessage = "Sign in to play Midway.";
+      if (!allowed.signedIn && !allowed.supabaseLogin) accessMessage = "signInToPlay";
       if (!roomId && allowed.accountSession && allowed.signedIn) {
         await loadGames();
         if (viewTag && !leaving) setTimeout(checkLobbySession, lobbyCheckMs);
@@ -3649,7 +3677,7 @@
         }
         if (result.status === 401 && invite) result = await request(api + "/entrar", { invite });
       }
-      if (result.data?.error === "access") accessMessage = "Your account cannot access this game.";
+      if (result.data?.error === "access") accessMessage = "accountRoomDenied";
       if (result.ok) {
         // A newly admitted player still has the public login page and its
         // preview. Reload without the secret to bind the saved revision.
@@ -3686,12 +3714,12 @@
         await connect();
       } else {
         awaitingCode = true;
-        accessMessage = tr("accountSent");
+        accessMessage = "accountSent";
         renderLobby();
         code.focus();
       }
     } catch {
-      accessMessage = tr(verifying ? "accountCodeFailed" : "accountSendFailed");
+      accessMessage = verifying ? "accountCodeFailed" : "accountSendFailed";
       renderLobby();
     } finally { button.disabled = $("account-reset").disabled = false; }
   });
@@ -3712,7 +3740,7 @@
       if (!result.ok) throw new Error();
       leavePrivateView("logout");
     } catch {
-      accessMessage = tr("accountLogoutFailed");
+      accessMessage = "accountLogoutFailed";
       renderLobby();
       button.disabled = false;
     }
@@ -3731,7 +3759,7 @@
       accessMessage = "";
       await connect();
     } catch {
-      accessMessage = "The test access reference is invalid or expired.";
+      accessMessage = "pilotReferenceFailed";
       renderLobby();
     } finally {
       button.disabled = false;
