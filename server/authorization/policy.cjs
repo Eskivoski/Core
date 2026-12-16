@@ -62,14 +62,23 @@ function createPolicy(storePath, verifiedAccount = () => null, publicDemo = fals
     const host = players?.[room.hostSide];
     if (room.mode === "demo") return true;
     const key = sessionKey(req);
-    if (!hasSubscription(data, host, scenarioId, id === host ? key : undefined)) return false;
-    // Older saves granted existing guests access through the host before sponsorship was recorded.
     const guest = players?.[Object.keys(room.seats).find(side => side !== room.hostSide)];
+    // A verified lab host going offline does not unseat an existing guest.
+    // Never use this for host actions, invitations or a commercial grant.
+    const seatedGuest = payments && scenarioId === "midway-1942" && room.mode === "pvp" &&
+      room.players && id === guest && id !== host && !room.invitation &&
+      (!Object.hasOwn(data.accounts, host) || account(data, host)) && payments.verifiedTestHost(host);
+    if (!seatedGuest && !hasSubscription(data, host, scenarioId, id === host ? key : undefined)) return false;
+    // Older saves granted existing guests access through the host before sponsorship was recorded.
     return !payments || id !== guest || room.guestSponsored !== false || hasSubscription(data, id, scenarioId, key);
   }
 
   current();
   return {
+    enabled(id) {
+      const data = current();
+      return !Object.hasOwn(data.accounts, id) || Boolean(account(data, id));
+    },
     hostAccount: room => playersFor(room)?.[room.hostSide],
     accept: reference => !payments && Boolean(subject(current(), reference)),
     hasOwnSubscription(req, scenarioId) {

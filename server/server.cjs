@@ -211,8 +211,14 @@ function persist(room) {
   fs.renameSync(file + ".tmp", file);
 }
 
+function presence(req) {
+  return { at: Date.now(), session: payments && supabase.presence(req) };
+}
+
 function isPresent(room, side, now = Date.now()) {
-  return side === room.state.computerSide || now - (room.seen[side] ?? 0) < disconnectGrace;
+  const seen = room.seen[side];
+  return side === room.state.computerSide || (now - (seen?.at ?? 0) < disconnectGrace &&
+    (!seen?.session || seen.session.valid(now)));
 }
 
 function pauseForDisconnect(room) {
@@ -221,6 +227,30 @@ function pauseForDisconnect(room) {
   room.pauseVote = null;
   room.clock = 0;
   room.version++;
+}
+
+function interrupt(room) {
+  if (room.state.phase !== "play") return;
+  if (!room.paused) pauseForDisconnect(room);
+  else if (room.pauseVote) {
+    // Keep an agreed pause, but require two new votes after a session loss.
+    room.pauseVote = null;
+    room.version++;
+  } else return;
+  persist(room);
+}
+
+function forgetSession(req) {
+  const key = supabase.sessionKey(req);
+  supabase.forget(req, payments);
+  if (!key) return;
+  for (const room of rooms.values()) {
+    for (const [side, seen] of Object.entries(room.seen)) {
+      if (seen.session?.key !== key) continue;
+      delete room.seen[side];
+      interrupt(room);
+    }
+  }
 }
 
 const fields = (object, keys) => Object.fromEntries(keys.filter(key => object[key] !== undefined)
@@ -324,7 +354,7 @@ function replayCounters(scenario, frame) {
 function seat(secret) {
   return { hash: hash(secret), revision: 0, recent: [] };
 }
-function create(context, side, speed, mode, accountId) {
+function create(context, side, speed, mode, accountId, req) {
   const { engine: M, format } = context;
   const hostKey = token();
   const computerSide = mode !== "pvp" ? M.other(side) : null;
@@ -336,7 +366,7 @@ function create(context, side, speed, mode, accountId) {
     players: { [side]: accountId }, ...format.metadata,
     seats: { [side]: seat(hostKey) }, ready: { us: false, jp: false },
     pauseVote: null, paused: false, pauseReason: null, speed, version: 0, clock: 0, activeAt: Date.now(),
-    seen: { [side]: Date.now() }, history: [], state: M.create({ human: side, computerSide, demo: mode === "demo" })
+    seen: { [side]: presence(req) }, history: [], state: M.create({ human: side, computerSide, demo: mode === "demo" })
   };
   if (organizationPolicy.supports(room)) organization.initialize(context, room, recordFrame);
   persist(room);
@@ -602,6 +632,16 @@ async function dispatch(req, res) {
   // Only a precondition for an already open client. Legacy callers and
   // Website still use the same cookie and normal authorization checks.
   const expectedView = req.headers["x-midway-view"];
+  // Renew only on existing same-origin reads. Never delay sign-out or
+  // replay an order. Recheck the view after any in-flight provider call.
+  if (payments && !pilot && req.method === "GET" &&
+      (!expectedView || expectedView === supabase.viewTag(req)) &&
+      (!req.headers.origin || req.headers.origin === origin) &&
+      [undefined, "same-origin"].includes(req.headers["sec-fetch-site"]) &&
+      (["/api/access", "/api/access/view", "/api/partidas"].includes(pathname) ||
+        /^\/api\/partida\/[a-f0-9]{24}\/estado$/.test(pathname))) {
+    await supabase.renew(req, access.enabled, payments);
+  }
   if (pathname.startsWith("/api/") && expectedView !== undefined) {
     const currentView = supabase?.viewTag(req);
     if (expectedView !== currentView) {
@@ -610,6 +650,7 @@ async function dispatch(req, res) {
     // A session check never loads rooms. Pilot access also requires the
     // current individual grant, even with a matching session tag.
     if (req.method === "GET" && pathname === "/api/access/view") {
+      if (payments && !access.enabled(supabase.account(req))) return json(res, 401, { error: "session_expired" });
       if (pilot && !pilot.admission(req).modes.length) return json(res, 403, { error: "access" });
       return json(res, 200, {});
     }
@@ -664,11 +705,14 @@ async function dispatch(req, res) {
         bindDeveloperSession: Boolean(payments), includeEmail: publicDemo
       });
       invitations?.register(session.account);
-      if (payments) payments.recordVerifiedEmail(session.account, session.verifiedEmail, session.expiresAt, session.key);
+      if (payments) {
+        forgetSession(req);
+        payments.recordVerifiedEmail(session.account, session.verifiedEmail, session.expiresAt, session.key);
+      }
       return json(res, 200, {}, { "Set-Cookie": session.cookie });
     }
     if (operation === "logout") {
-      if (payments) payments.forgetSession(supabase.account(req), supabase.sessionKey(req));
+      if (payments) forgetSession(req);
       return json(res, 200, {}, { "Set-Cookie": supabase.clear() });
     }
   }
@@ -765,7 +809,7 @@ async function dispatch(req, res) {
       return json(res, 429, { error: "limit" });
     creation.set(ip, throttle && now - throttle.since < 60_000 ?
       { since: throttle.since, count: throttle.count + 1 } : { since: now, count: 1 });
-    const { room, hostKey } = create(route.current, input.side, input.speed, mode, accountId);
+    const { room, hostKey } = create(route.current, input.side, input.speed, mode, accountId, req);
     return json(res, 201, { id: room.id, scenario: room.scenario }, { "Set-Cookie": cookie(room, hostKey) });
   }
 
@@ -798,7 +842,7 @@ async function dispatch(req, res) {
     const accountId = access.room(req, room, side);
     if (!accountId) return json(res, 403, { error: "access" });
     if (side) {
-      room.seen[side] = Date.now();
+      room.seen[side] = presence(req);
       return json(res, 200, snapshot(room, side));
     }
     if (!room.invitation || input?.invite !== room.invitation) return json(res, 403, { error: "invite" });
@@ -819,7 +863,7 @@ async function dispatch(req, res) {
     const key = token();
     const now = Date.now();
     const joined = { ...room, seats: { ...room.seats, [guest]: seat(key) },
-      players: { ...room.players, [guest]: accountId }, seen: { ...room.seen, [guest]: now },
+      players: { ...room.players, [guest]: accountId }, seen: { ...room.seen, [guest]: presence(req) },
       invitation: null, version: room.version + 1, activeAt: now,
       ...(invitations ? { guestSponsored } : {}) };
     persist(joined);
@@ -829,6 +873,10 @@ async function dispatch(req, res) {
   const assetRequest = req.method === "GET" && endpoint.endsWith(".js");
   if (side) await refreshRoom(req, room);
   if (!side || !access.room(req, room, side)) {
+    if (payments && side && room.seen[side]?.session?.key === supabase.sessionKey(req)) {
+      delete room.seen[side];
+      interrupt(room);
+    }
     if (assetRequest && url.searchParams.get("fallback") === "lobby") {
       // Exactly the same public preview as the login page, no room metadata.
       return clientAsset(res, route.current, "/" + endpoint);
@@ -837,7 +885,7 @@ async function dispatch(req, res) {
   }
   if (input?.side !== undefined && input.side !== side) return json(res, 403, { error: "seat" });
   if (assetRequest) return clientAsset(res, context, "/" + endpoint, room.id);
-  room.seen[side] = Date.now();
+  room.seen[side] = presence(req);
   if (endpoint === "estado" && req.method === "GET") return json(res, 200, snapshot(room, side));
   if (endpoint === "repeticion" && req.method === "GET") {
     if (room.state.phase !== "end") return json(res, 403, { error: "unfinished" });
@@ -874,7 +922,6 @@ async function dispatch(req, res) {
     const previous = entry.recent.find(item => item.id === input.id);
     if (previous) return json(res, previous.ok ? 200 : 422, { ...snapshot(room, side), accepted: previous.accepted });
     if (input.epoch !== epochFor(room, side) || entry.revision !== input.revision) return json(res, 409, snapshot(room, side));
-    room.seen[side] = Date.now();
     const result = action(room, side, input.cmd);
     const accepted = Array.isArray(result) ? result : undefined;
     const ok = accepted ? accepted.length > 0 : Boolean(result);
@@ -904,13 +951,13 @@ setInterval(() => {
   last = now;
   const wallTime = Date.now();
   for (const room of rooms.values()) {
-    if (room.state.phase !== "play" || room.paused) continue;
+    if (room.state.phase !== "play" || (room.paused && !room.pauseVote)) continue;
     const { engine: M, sides } = contextOf(room);
     if (!sides.every(side => isPresent(room, side, wallTime))) {
-      pauseForDisconnect(room);
-      persist(room);
+      interrupt(room);
       continue;
     }
+    if (room.paused) continue;
     room.clock += elapsed * M.SCALE / 60 * room.speed;
     while (room.clock >= .25 && room.state.phase === "play") {
       room.clock -= .25;
@@ -926,6 +973,7 @@ setInterval(() => {
   }
   if (now - lastSave >= 5000) {
     lastSave = now;
+    supabase?.sweep();
     for (const room of rooms.values()) {
       if (Date.now() - Math.max(room.activeAt, room.lastOrganizationAt ?? 0) > lifetime) {
         fs.rmSync(path.join(dataDir, room.id + ".bin"), { force: true });

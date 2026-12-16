@@ -71,6 +71,9 @@ function createPayments(configPath, fetchPayPal = fetch, { developerOnly = false
   }));
   if (new Set(developers.values()).size !== developers.size) throw new Error("Duplicate Midway developer email");
   const verifiedDevelopers = new Map();
+  // Evidence of a verified test host in this process survives natural
+  // session expiry only for guests already bound to their own seat.
+  const verifiedHosts = new Set();
   const checks = new Map();
 
   async function json(merchant, path, headers, signal, body) {
@@ -165,8 +168,10 @@ function createPayments(configPath, fetchPayPal = fetch, { developerOnly = false
       if (!developers.has(id) || !key) return;
       if (developers.get(id) !== email) {
         verifiedDevelopers.delete(id);
+        verifiedHosts.delete(id);
         return;
       }
+      verifiedHosts.add(id);
       developer(id);
       const sessions = verifiedDevelopers.get(id) ?? new Map();
       sessions.set(key, expiresAt);
@@ -174,6 +179,10 @@ function createPayments(configPath, fetchPayPal = fetch, { developerOnly = false
     },
     forgetSession(id, key) {
       verifiedDevelopers.get(id)?.delete(key);
+      if (!developer(id)) verifiedHosts.delete(id);
+    },
+    verifiedTestHost(id) {
+      return verifiedHosts.has(id);
     },
     async refresh(id, key) {
       const subscription = subscriptions.get(id);
