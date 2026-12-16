@@ -1,0 +1,382 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
+const { test } = require("node:test");
+const { chromium } = require("playwright");
+const { service, definition, prefix } = require("./fixtures/l05/service.cjs");
+
+const fast = process.env.L05_FAST === "1";
+const organization = process.env.MIDWAY_REMOTE_ORGANIZATION === "1";
+const grouping = process.env.MIDWAY_REMOTE_GROUPING === "1";
+// Organization records deployment before the regular minute-zero frame.
+const lastIndex = organization ? 421 : 420;
+const desktop = { width: 1440, height: 900 };
+const mobile = { width: 390, height: 844 };
+const frame = page => page.frameLocator("[data-demo-frame]");
+const sideName = { us: "United States", jp: "Japan" };
+const scenario = "midway-1942";
+
+async function profile(browser, origin, issues) {
+  const context = await browser.newContext({ locale: "en-US", viewport: desktop,
+    ignoreHTTPSErrors: true, serviceWorkers: "block" });
+  context.setDefaultTimeout(15000);
+  context.on("weberror", () => issues.add("browser error"));
+  // Only deny foreign requests. No handler for any same-origin response.
+  await context.route(url => /^https?:$/.test(url.protocol) && url.origin !== origin, route => {
+    issues.add("foreign request");
+    return route.abort();
+  });
+  context.on("request", req => {
+    if (new URL(req.url()).pathname.endsWith("/access/session")) issues.add("pilot login");
+  });
+  context.on("response", res => {
+    if (res.status() >= 500) issues.add("service failure");
+    if (res.status() >= 400 && !["xhr", "fetch"].includes(res.request().resourceType())) issues.add("broken asset");
+  });
+  return context.newPage();
+}
+
+async function home(page, origin, firstVisit = true) {
+  const response = await page.goto(origin);
+  assert.equal(response.status(), 200);
+  if (firstVisit) await page.locator("[data-keep-essential]").first().click();
+}
+
+async function signIn(page, inbox, role, direct = false) {
+  const email = role + "@example.test";
+  const form = page.locator(direct ? "#account-login" : "[data-play-login] .play-login-form");
+  const submit = form.locator("button[type=submit]");
+  const code = form.locator("[autocomplete=one-time-code]");
+  await form.locator("input[type=email]").fill(email);
+  await submit.click();
+  await code.waitFor();
+  await form.locator("[autocomplete=one-time-code]:focus").waitFor();
+  assert.ok(inbox.has(email));
+  if (role === "guest") {
+    // The failed attempt must leave the same invitation and form usable.
+    const url = page.url();
+    await code.fill(String(Number(inbox.get(email)) - 1).padStart(6, "0"));
+    await responseTo(page, "verify", () => submit.click(), 400);
+    await page.locator("#lobby-status").filter({ hasText: /could not be verified/ }).waitFor();
+    assert.ok(page.url() === url && inbox.has(email));
+    assert.equal(await page.locator("#game-area").isVisible(), false);
+  }
+  await code.fill(inbox.get(email));
+  await submit.click();
+  if (!direct) await page.locator("[data-pilot-email]").filter({ hasText: email }).waitFor();
+}
+
+async function invitationForm(page, viewport) {
+  await page.setViewportSize(viewport);
+  await page.locator("#account-email").waitFor();
+  for (const [locale, invitation] of [["es", "invitación"], ["de", "Einladung"], ["pt-BR", "convite"],
+    ["zh-CN", "邀请"], ["en", "invitation"]]) {
+    await page.locator("#language").selectOption(locale);
+    const status = page.locator("#lobby-status");
+    const prompt = await status.innerText();
+    assert.ok(prompt.includes(invitation) && prompt.includes(await page.locator("#account-submit").innerText()));
+    assert.ok(await status.evaluate(node => {
+      const bounds = node.getBoundingClientRect();
+      return bounds.left >= 0 && bounds.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth &&
+        parseFloat(getComputedStyle(node).fontSize) >= 16;
+    }));
+  }
+  await page.locator("#language").press("Tab");
+  await page.locator("#account-email:focus-visible").waitFor();
+  if (viewport === mobile) {
+    for (const id of ["account-email", "account-submit"]) {
+      assert.ok((await page.locator("#" + id).boundingBox()).height >= 44);
+    }
+  }
+}
+
+async function responseTo(page, endpoint, action, expected = 200) {
+  const [response] = await Promise.all([
+    page.waitForResponse(r => new URL(r.url()).pathname.endsWith("/" + endpoint) &&
+      r.request().method() === "POST"), action()
+  ]);
+  assert.equal(response.status(), expected);
+  return response.json();
+}
+
+async function get(page, url, status = 200) {
+  const response = await page.request.get(url, { maxRedirects: 0 });
+  assert.equal(response.status(), status);
+  const data = await response.json();
+  await response.dispose();
+  return data;
+}
+
+async function agree(host, guest, jp, paused) {
+  const verb = paused ? "pause" : "resume";
+  const request = await responseTo(host, "orden", () =>
+    frame(host).locator("#pause").filter({ hasText: "Request " + verb }).click());
+  assert.equal(request.pauseVote, "us");
+  assert.equal(request.paused, !paused);
+  const result = await responseTo(guest, "orden", () =>
+    jp.locator("#pause").filter({ hasText: "Accept " + verb }).click());
+  assert.equal(result.pauseVote, null);
+  assert.equal(result.paused, paused);
+  return result;
+}
+
+async function course(page, view, key, fraction) {
+  await view.locator('#fleet [data-key="' + key + '"]').press("Enter");
+  await view.locator('#actions [data-key="route"]').press("Enter");
+  const map = view.locator("#map");
+  const { width, height } = await map.boundingBox();
+  await map.click({ position: { x: Math.floor(width * fraction), y: Math.floor(height * 0.4) } });
+  const result = await responseTo(page, "orden", () => view.locator('#actions [data-key="confirm"]').click());
+  assert.equal(result.game.bases[key].route.length, 1);
+}
+
+async function roster(view, side) {
+  const factions = await view.locator("#fleet [data-faction]").evaluateAll(nodes =>
+    [...new Set(nodes.map(node => node.dataset.faction))]);
+  assert.deepEqual(factions, [side]);
+}
+
+async function review(page, side, id) {
+  const view = frame(page);
+  const [response] = await Promise.all([
+    page.waitForResponse(r => new URL(r.url()).pathname === prefix + "/api/partida/" + id + "/repeticion"),
+    view.locator("#replay-toggle").press("Enter")
+  ]);
+  assert.equal(response.status(), 200);
+  const track = view.locator("#replay-position");
+  const selector = view.locator("#replay-view");
+  await track.waitFor();
+  assert.equal(await selector.inputValue(), side);
+  assert.equal(await track.getAttribute("max"), String(lastIndex));
+  assert.equal(await track.inputValue(), "0");
+  await roster(view, side);
+  await track.press("ArrowRight");
+  assert.equal(await track.inputValue(), "1");
+  await selector.selectOption(side === "us" ? "jp" : "us");
+  await roster(view, side === "us" ? "jp" : "us");
+  await track.press("End");
+  assert.equal(await track.inputValue(), String(lastIndex));
+  assert.equal(await view.locator("#replay-time").innerText(), "11:30:00");
+  // Large replays can exceed Chromium's DevTools response buffer. Read the
+  // same endpoint with this context's session after exercising the controls.
+  const replay = await get(page, response.url());
+  assert.equal(replay.roomId, id);
+  assert.equal(replay.definition.sha256, definition);
+  assert.equal(replay.frames.length, lastIndex + 1);
+  assert.equal(replay.frames[0].time, 0);
+  assert.ok(replay.frames.slice(-421).every((f, index) => f.time === index));
+  return createHash("sha256").update(JSON.stringify(replay)).digest("hex");
+}
+
+async function exercise(browser, { origin, entry, inbox, restart }, step) {
+  const base = origin + prefix + "/";
+  const issues = new Set();
+  const host = await profile(browser, origin, issues);
+  const guest = await profile(browser, origin, issues);
+  const us = frame(host);
+  step("Play and verified host on " + entry);
+  await home(host, origin);
+  await host.locator('[data-scenario-id="midway-1942"]').press("Enter");
+  await signIn(host, inbox, "host");
+  assert.ok((await get(host, base + "api/access")).modes.includes("pvp"));
+  await us.locator("#game-mode").selectOption("pvp");
+  await us.locator("#side").selectOption("us");
+  await us.locator("#speed").selectOption("4");
+  const created = await responseTo(host, "partidas", () => us.locator("#new-room button").click(), 201);
+  const id = created.id;
+  const room = base + "partida/" + id + "?scenarioId=" + scenario;
+  const api = base + "api/partida/" + id + "/";
+  const bookmark = "#play=" + encodeURIComponent(room.slice(origin.length));
+  await us.locator("#invite-url").waitFor();
+  await us.locator("#copy-invite").waitFor();
+  assert.ok(await us.locator("#invite-url").evaluate(node => node.readOnly));
+  const invite = await us.locator("#invite-url").inputValue();
+  assert.ok(invite.startsWith(room + "#invite=") && /^#invite=[a-f0-9]{48}$/.test(new URL(invite).hash));
+  assert.equal(new URL(host.url()).hash, bookmark);
+  assert.equal((await get(host, api + "estado")).invitationQuota.used, 0);
+
+  step("Shared invitation and signed-out guest");
+  assert.equal((await get(guest, base + "api/access")).signedIn, false);
+  assert.equal((await get(guest, api + "estado", 401)).error, "seat");
+  await guest.goto(invite);
+  await invitationForm(guest, mobile);
+  await signIn(guest, inbox, "guest", true);
+  await guest.locator("#game-area").waitFor();
+  assert.ok(guest.url() === room);
+  await guest.setViewportSize(desktop);
+  await us.locator("#invite-url").waitFor({ state: "hidden" });
+  assert.equal(await us.locator("#invite-url").inputValue(), "");
+  assert.match(await us.locator("#invitation-quota").innerText(), /1\/3/);
+  assert.equal(await us.locator("#player-side").innerText(), sideName.us);
+  assert.equal(await guest.locator("#player-side").innerText(), sideName.jp);
+  assert.deepEqual((await get(guest, base + "api/access")).modes, ["demo"]);
+
+  async function view(page, side) {
+    const state = await get(page, api + "estado");
+    assert.equal(state.roomId, id);
+    assert.equal(state.definition.sha256, definition);
+    assert.equal(state.scenario.id, scenario);
+    assert.equal(state.mode, "pvp");
+    assert.equal(state.speed, 4);
+    assert.equal(state.joined, true);
+    assert.equal(state.invite, null);
+    assert.equal(state.invitationQuota?.used, side === "us" ? 1 : undefined);
+    const { game } = state;
+    assert.equal(game.human, side);
+    assert.deepEqual(Object.keys(game.intel), [side]);
+    assert.deepEqual(Object.keys(game.events), [side]);
+    const flights = Object.values(game.flights);
+    assert.ok(flights.length && flights.every(f => f.side === side));
+    assert.ok(Object.values(game.bases).every(b => b.side === side || b.id === "midway"));
+    assert.equal(Boolean(game.organization), organization);
+    assert.equal(Array.isArray(game.operationalGroups), grouping);
+    return state;
+  }
+
+  step("Spent invitation in a third profile");
+  const third = await profile(browser, origin, issues);
+  await third.goto(invite);
+  await invitationForm(third, desktop);
+  const denied = await responseTo(third, "entrar", () => signIn(third, inbox, "third", true), 403);
+  assert.equal(denied.error, "invite");
+  await third.locator("#lobby-status").filter({ hasText: /used or is invalid/ }).waitFor();
+  assert.equal(await third.locator("#game-area").isVisible(), false);
+  assert.deepEqual((await get(third, base + "api/partidas")).games, []);
+  assert.equal((await get(third, api + "estado", 401)).error, "seat");
+  assert.equal(inbox.size, 0);
+
+  step("Private deployment and both ready votes");
+  for (const [page, side, scope] of [[host, "us", us], [guest, "jp", guest]]) {
+    assert.equal((await view(page, side)).game.phase, "setup");
+    await roster(scope, side);
+    assert.equal((await get(page, api + "repeticion", 403)).error, "unfinished");
+  }
+  const ready = await responseTo(host, "orden", () => us.locator("#start").press("Enter"));
+  assert.equal(ready.game.phase, "setup");
+  assert.deepEqual(ready.ready, { us: true, jp: false });
+  await guest.locator("#room-status").filter({ hasText: "Your opponent is ready" }).waitFor();
+  assert.equal((await view(guest, "jp")).game.time, 0);
+  const started = await responseTo(guest, "orden", () => guest.locator("#start").click());
+  assert.equal(started.game.phase, "play");
+  for (const scope of [us, guest]) await scope.locator("#clock").filter({ hasNotText: "04:30" }).waitFor();
+
+  step("Agreed pause and one course per side");
+  const paused = await agree(host, guest, guest, true);
+  assert.equal(paused.pauseReason, "agreed");
+  assert.ok(paused.game.time > 0);
+  await us.locator("#room-status").filter({ hasText: "Game paused" }).waitFor();
+  await course(host, us, "yorktown", 0.65);
+  await course(guest, guest, "akagi", 0.35);
+  assert.equal((await view(host, "us")).game.time, paused.game.time);
+  assert.equal((await view(guest, "jp")).game.time, paused.game.time);
+  await agree(host, guest, guest, false);
+
+  async function listed(page, side, phase = "In progress") {
+    const link = page.locator("[data-games-list] a");
+    await link.filter({ hasText: sideName[side] }).filter({ hasText: phase }).waitFor();
+    assert.equal(await link.count(), 1);
+    assert.equal(await link.getAttribute("href"), bookmark);
+    assert.match(await link.innerText(), /Midway .*Multiplayer/);
+    return link;
+  }
+
+  step("Guest disconnect, automatic pause and My Games");
+  await guest.goto("about:blank");
+  await us.locator("#room-status").filter({ hasText: "Opponent disconnected" }).waitFor({ timeout: 25000 });
+  const disconnected = await view(host, "us");
+  assert.equal(disconnected.paused, true);
+  assert.equal(disconnected.pauseReason, "disconnect");
+  assert.equal(disconnected.rivalConnected, false);
+  assert.ok(disconnected.game.time > paused.game.time);
+  await home(guest, origin);
+  await guest.locator('a[href="#my-games"]').click();
+  await (await listed(guest, "jp")).click();
+  const jp = frame(guest);
+  await jp.locator("#pause:enabled").waitFor();
+  const saved = { us: await view(host, "us"), jp: await view(guest, "jp") };
+  assert.equal(saved.jp.game.time, disconnected.game.time);
+  assert.equal(saved.jp.paused, true);
+  await host.locator('a[href="#my-games"]').click();
+  await listed(host, "us");
+
+  step("Service restart, host reauthentication and recovery");
+  await Promise.all([host.goto("about:blank"), guest.goto("about:blank")]);
+  await restart(fast);
+  for (const page of [host, guest]) {
+    assert.equal((await get(page, api + "estado", 403)).error, "access");
+    assert.deepEqual((await get(page, base + "api/partidas")).games, []);
+  }
+  await home(host, origin, false);
+  await host.locator("[data-pilot-logout]").click();
+  await host.locator("[data-pilot-login]").first().click();
+  await signIn(host, inbox, "host");
+  await home(guest, origin, false);
+  await guest.locator('a[href="#my-games"]').click();
+  for (const [page, side] of [[host, "us"], [guest, "jp"]]) {
+    await (await listed(page, side)).click();
+    await frame(page).locator("#game-area").waitFor();
+    assert.equal(new URL(page.url()).hash, bookmark);
+    const state = await view(page, side);
+    assert.notEqual(state.epoch, saved[side].epoch);
+    assert.equal(state.paused, true);
+    assert.equal(state.pauseReason, "disconnect");
+    assert.deepEqual(state.game, saved[side].game);
+    assert.equal(state.revision, saved[side].revision);
+    assert.deepEqual(state.invitationQuota, saved[side].invitationQuota);
+  }
+
+  step("Resume to minute 420 with " + (fast ? "assisted scheduling" : "normal scheduling"));
+  await agree(host, guest, jp, false);
+  if (!fast) {
+    for (const hour of ["05", "06", "07", "08", "09", "10", "11"]) {
+      for (const scope of [us, jp]) {
+        await scope.locator("#clock").filter({ hasText: hour + ":" }).waitFor({ timeout: 360000 });
+      }
+      step("Both clocks reached " + hour + ":00");
+    }
+  }
+  for (const scope of [us, jp]) {
+    await scope.locator("#result .result").waitFor({ timeout: fast ? 150000 : 240000 });
+  }
+  const ended = await view(host, "us");
+  assert.equal(ended.game.time, 420);
+  assert.equal(ended.game.phase, "end");
+  assert.ok(ended.game.results);
+  assert.deepEqual((await view(guest, "jp")).game.results, ended.game.results);
+  assert.equal((await get(third, api + "repeticion", 401)).error, "seat");
+
+  step("Host replay");
+  const digest = await review(host, "us", id);
+  step("Guest replay and comparison of " + (lastIndex + 1) + " frames");
+  assert.equal(await review(guest, "jp", id), digest);
+  step("Finished listings and browser checks");
+  for (const [page, side] of [[host, "us"], [guest, "jp"]]) {
+    await page.locator('a[href="#my-games"]').click();
+    await listed(page, side, "Finished");
+  }
+  assert.deepEqual([...issues], []);
+}
+
+test("Midway HTTPS Play to two-sided replay", { timeout: fast ? 300000 : 2700000 }, async t => {
+  let stage = "setup";
+  function step(label) {
+    stage = label;
+    console.log(label);
+  }
+  try {
+    await service(async session => {
+      const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+      try {
+        t.diagnostic("Chromium " + browser.version());
+        await exercise(browser, session, step);
+      } finally {
+        await browser.close();
+      }
+    });
+  } catch (error) {
+    // Playwright call logs and assertion diffs can contain URLs, codes or private state.
+    const location = error.stack?.match(/(?:l05-web-pvp|service)\.cjs:\d+:\d+/)?.[0];
+    throw new Error(stage + " failed at " + (location || "startup") + " (" + error.name + ")");
+  }
+});

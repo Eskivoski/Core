@@ -286,6 +286,9 @@ canvas.placing-note{cursor:crosshair}
   .base-row.drop-after { box-shadow: 0 2px #91eddf; }
 .online-lobby{width:min(38rem,calc(100% - 1rem));margin:1rem auto;padding:1rem}
 .online-lobby p,.online-lobby form{margin-top:.65rem}
+#lobby-status{font-size:1rem;line-height:1.5}
+#account-login input{min-width:0;max-width:100%;font:inherit;padding:.45rem}
+#account-login input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .lobby-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.45rem}
 .lobby-heading select{max-width:100%}
 :is(#lobby-heading,#game-heading,#result-heading,.new-game-link):focus-visible{outline:2px solid var(--gold);outline-offset:2px}
@@ -301,7 +304,7 @@ canvas.placing-note{cursor:crosshair}
 @media (max-width:600px), (pointer:coarse){
   .toolbar :is(button,select), .new-game-link, #start, #toggle-report-filters,
   .map-tool-buttons button, #close-selection, #chat-toggle, .side-tabs button,
-  .lobby-heading select, #new-room :is(button,select), #pane-help .reference-header button,
+  .lobby-heading select, #account-login :is(input,button), #new-room :is(button,select), #pane-help .reference-header button,
   #replay-toggle, #replay-controls :is(button,select), .fleet .base-toggle {
     min-width:44px;min-height:44px
   }
@@ -339,7 +342,7 @@ canvas.placing-note{cursor:crosshair}
     </select>
   </div>
   <p id="lobby-status" class="small" role="status"></p>
-  <form id="account-login" class="controls" hidden>
+  <form id="account-login" class="controls" aria-describedby="lobby-status" hidden>
     <label for="account-email" data-text="accountEmail">Email</label>
     <input id="account-email" type="email" autocomplete="email" maxlength="254" required>
     <label id="account-code-label" for="account-code" data-text="accountCode" hidden>Access code</label>

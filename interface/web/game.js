@@ -3489,7 +3489,7 @@
     $("account-submit").textContent = tr(awaitingCode ? "accountSignIn" : "accountSend");
     $("new-room").hidden = Boolean(roomId) || !allowed.modes.length;
     $("mode-hint").hidden = $("new-room").hidden || $("game-mode").value !== "demo";
-    $("home-link").hidden = !roomId || lobbyMessage === "onlineConnecting";
+    $("home-link").hidden = !roomId || lobbyMessage === "onlineConnecting" || lobbyMessage === "invitationSignIn";
     $("my-games").hidden = Boolean(roomId) || !allowed.accountSession || !allowed.signedIn;
     if (!$("my-games").hidden) {
       $("my-games-status").textContent = !myGames ? tr("accountGamesFailed") :
@@ -3696,6 +3696,9 @@
       if (!allowed.modes.includes(mode.value)) mode.value = allowed.modes[0] ?? "";
       if (mode.value) labelSpeeds($("speed"), mode.value);
       if (!allowed.signedIn && !allowed.supabaseLogin) accessMessage = "signInToPlay";
+      if (roomId && !allowed.signedIn && allowed.supabaseLogin) {
+        lobbyMessage = invite ? "invitationSignIn" : "signInToPlay";
+      }
       if (!roomId && allowed.accountSession && allowed.signedIn) {
         await loadGames();
         if (viewTag && !leaving) setTimeout(checkLobbySession, lobbyCheckMs);
