@@ -17,7 +17,10 @@ async function fixture(t, own = false) {
   const { root, users } = p.server;
   const clock = path.join(root, "time");
   const preload = path.join(root, "time.cjs");
-  const at = seconds => fs.writeFileSync(clock, String(1800000000000 + seconds * 1000));
+  function at(seconds) {
+    fs.writeFileSync(clock + ".tmp", String(1800000000000 + seconds * 1000));
+    fs.renameSync(clock + ".tmp", clock);
+  }
   at(0);
   fs.writeFileSync(preload, "const fs = require('node:fs'); Date.now = () => Number(fs.readFileSync(" +
     JSON.stringify(clock) + ", 'ascii'));");
@@ -169,7 +172,7 @@ for (const own of [false, true]) {
     await room.act(guest, { kind: "pause", paused: true });
     assert.equal((await room.act(renewed, { kind: "pause", paused: true })).paused, false);
     await room.act(guest, { kind: "pause", paused: false });
-    await room.act(renewed, { kind: "pause", paused: false });
+    const frozen = await room.act(renewed, { kind: "pause", paused: false });
     await room.act(guest, { kind: "pause", paused: true });
     at(3800);
     await room.view(guest);
@@ -178,7 +181,8 @@ for (const own of [false, true]) {
     const agreed = await room.view(guest);
     assert.equal(agreed.pauseReason, "agreed");
     assert.equal(agreed.pauseVote, null);
-    assert.equal(agreed.game.time, deserialize(room.bytes()).state.time);
+    assert.equal(agreed.game.time, frozen.game.time);
+    assert.deepEqual(await list(guest), [room.id]);
   });
 }
 
@@ -221,6 +225,25 @@ test("Provider refusal closes a test grant until verified recovery and two new v
   assert.equal((await room.act(guest, { kind: "pause", paused: true })).paused, false);
   await wait(1600);
   assert.ok((await room.view(guest)).game.time > paused.game.time);
+});
+
+test("A temporary provider outage retries once before expiry without changing the view", async t => {
+  const { at, login, request, provider, view } = await fixture(t);
+  const host = await login("host");
+  const tag = await view(host);
+  const read = () => request("/api/access/view", host, undefined, 200, { "X-Midway-View": tag });
+  at(3490);
+  provider.error = 503;
+  await read();
+  await read();
+  assert.equal(provider.calls, 1);
+  provider.error = null;
+  at(3506);
+  await read();
+  assert.equal(provider.calls, 2);
+  at(3601);
+  await read();
+  assert.ok((await request("/api/access", host)).data.modes.includes("pvp"));
 });
 
 for (const race of ["logout", "change", "revocation", "expiry", "identity"]) {

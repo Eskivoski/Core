@@ -137,12 +137,13 @@ function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDom
     },
     async renew(req, enabled, payments) {
       const entry = readSession(req);
-      if (!entry?.refresh || Date.now() < entry.renewAt) return;
+      if (!entry?.refresh) return;
       if (!enabled(entry.account)) {
         discard(entry);
         payments.forgetSession(entry.account, entry.key);
         return;
       }
+      if (Date.now() < entry.renewAt) return;
       entry.pending ??= rotate(entry, enabled, payments).finally(() => { entry.pending = null; });
       await entry.pending;
     },
@@ -152,11 +153,12 @@ function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDom
       if (entry.refresh) discard(entry);
       payments.forgetSession(entry.account, entry.key);
     },
-    // Keep only a deadline and a key with presence, never the request.
+    // No HTTP request or provider token belongs in a persisted room.
     presence(req) {
       const entry = readSession(req);
       if (!entry) return null;
-      return { key: entry.key, valid: now => now < entry.expiresAt };
+      const { key, mac, expiresAt } = entry;
+      return { key, valid: entry.refresh ? now => now < active.get(mac)?.expiresAt : now => now < expiresAt };
     },
     async send(email) {
       await post("/otp", { email: emailOf(email), create_user: true });

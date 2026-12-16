@@ -215,6 +215,13 @@ function presence(req) {
   return { at: Date.now(), session: payments && supabase.presence(req) };
 }
 
+function markPresent(room, side, req) {
+  const prior = room.seen[side];
+  // A fresh login may arrive between the expiry and the next clock tick.
+  if (prior?.session && !prior.session.valid(Date.now())) interrupt(room);
+  room.seen[side] = presence(req);
+}
+
 function isPresent(room, side, now = Date.now()) {
   const seen = room.seen[side];
   return side === room.state.computerSide || (now - (seen?.at ?? 0) < disconnectGrace &&
@@ -842,7 +849,7 @@ async function dispatch(req, res) {
     const accountId = access.room(req, room, side);
     if (!accountId) return json(res, 403, { error: "access" });
     if (side) {
-      room.seen[side] = presence(req);
+      markPresent(room, side, req);
       return json(res, 200, snapshot(room, side));
     }
     if (!room.invitation || input?.invite !== room.invitation) return json(res, 403, { error: "invite" });
@@ -885,7 +892,7 @@ async function dispatch(req, res) {
   }
   if (input?.side !== undefined && input.side !== side) return json(res, 403, { error: "seat" });
   if (assetRequest) return clientAsset(res, context, "/" + endpoint, room.id);
-  room.seen[side] = presence(req);
+  markPresent(room, side, req);
   if (endpoint === "estado" && req.method === "GET") return json(res, 200, snapshot(room, side));
   if (endpoint === "repeticion" && req.method === "GET") {
     if (room.state.phase !== "end") return json(res, 403, { error: "unfinished" });

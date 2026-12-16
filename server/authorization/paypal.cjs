@@ -73,6 +73,7 @@ function createPayments(configPath, fetchPayPal = fetch, { developerOnly = false
   const verifiedDevelopers = new Map();
   // Evidence of a verified test host in this process survives natural
   // session expiry only for guests already bound to their own seat.
+  const testOnly = config.environment === "sandbox" && !merchants.size && !plans.size && !subscriptions.size;
   const verifiedHosts = new Set();
   const checks = new Map();
 
@@ -171,7 +172,7 @@ function createPayments(configPath, fetchPayPal = fetch, { developerOnly = false
         verifiedHosts.delete(id);
         return;
       }
-      verifiedHosts.add(id);
+      if (testOnly) verifiedHosts.add(id);
       developer(id);
       const sessions = verifiedDevelopers.get(id) ?? new Map();
       sessions.set(key, expiresAt);
