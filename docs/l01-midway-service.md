@@ -1,0 +1,88 @@
+# Single Midway service
+
+Use Node 24 and run `node Core/server/midway-service.cjs` from the verified
+installation root. Only serve `Website/` as static content. The entry point
+checks the service settings and starts the same server as development.
+The existing scenario, session, P1, quota and authorization readers run
+before Core creates the save directory or opens SQLite. Verification of
+package bytes and the canonical scenario belongs to the release process.
+
+## Listener and routes
+
+| Setting | Value |
+| --- | --- |
+| `PUBLIC_ORIGIN` | Required canonical HTTPS origin of Website, including any non-default port, without a trailing slash, credentials, path, query or fragment |
+| `PUBLIC_BASE_PATH` | Required, exactly `/play/midway` |
+| `HOST` | `127.0.0.1` (default and only listener) |
+| `PORT` | Required decimal TCP port, 1–65535 for the service. Zero selects a dynamic test port |
+| `TRUSTED_PROXY_IP` | Required, `127.0.0.1`, the local proxy's peer address |
+| `LIBRARY_DIR` | Omit or set to the absolute path of this installation's `Library/` |
+| `SCENARIO_ID` | Omit or set to `midway-1942` |
+
+Terminate HTTPS at the local proxy. Forward the prefix, including the bare
+prefix redirect, unchanged to the listener. Preserve Origin and replace
+`X-Midway-Client-IP` with the actual client IP. Restrict backend access to
+the proxy. The trusted address is used for rate limiting, never for grants.
+Serve both applications on the same origin. Keep request bodies, cookies,
+authorization headers and invitation links out of logs.
+
+Leave `PREVIOUS_BASE_PATHS`, `SCENARIO_CATALOG_FILE`,
+`MIDWAY_WEBSITE_PREVIEW_DIR`, `CIRCUIT_PILOT_PLAYERS_FILE` and
+`HISTORICAL_PILOT_PLAYERS_FILE` unset. Leave `MIDWAY_PUBLIC_DEMO_ONLY`,
+`MIDWAY_PILOT_LOGIN`, `MIDWAY_PILOT_ORGANIZATION` and
+`MIDWAY_PILOT_GROUPING` unset or zero. The basic service requires no
+remote organization options. For local pilots use the full source tree and
+[development entry point](../server/README.md).
+
+## Identity and private files
+
+| Setting | Value |
+| --- | --- |
+| `MIDWAY_SUPABASE_AUTH_URL` | Required HTTPS Auth base, e.g. the project's `/auth/v1`. Only the local mock may use HTTP on `127.0.0.1` |
+| `MIDWAY_SUPABASE_PUBLISHABLE_KEY` | Required publishable API key for that environment |
+| `MIDWAY_AUTH_EMAIL_DOMAIN` | Optional existing email restriction, omit for unrestricted domains |
+| `MIDWAY_SESSION_SECRET_FILE` | Required private file with 32 random bytes encoded as 64 lowercase hex characters |
+| `MIDWAY_ACCESS_FILE` | Required schema 1 authorization store, initially `{"schemaVersion":1,"accounts":{},"references":{}}`. Keep references empty. Core rereads account revocations on each check |
+| `MIDWAY_PAYMENTS_FILE` | Required private [P1 version 2 configuration](../server/README.md#p1-paypal-subscription-access). Each configured merchant needs an external absolute `credentialsFile` |
+| `DATA_DIR` | Required dedicated private save directory. Core may create it under a writable parent |
+| `MIDWAY_INVITATIONS_DB` | Optional private SQLite file, defaults to `profiles-and-invitations.sqlite` in `DATA_DIR`. Pre-create a separate parent directory if used |
+| `MIDWAY_INVITATIONS_LIMIT` | Optional non-negative integer, default 3. Existing P1 quota and scenario rules apply |
+
+Use independent providers, accounts, secrets, logs, sessions and storage
+per environment. For rehearsal use P1 sandbox with empty `merchants`,
+`plans` and `subscriptions` objects. Bind a fictitious host's verified
+account ID and matching email in `developers`. Use a second verified account
+as guest. Developers must verify again after restart to recover full access.
+Keep OTP delivery and verification in a local mock for automated tests.
+
+Use absolute paths outside the whole package. Use dedicated local storage,
+regular files without links, and separate paths for settings, rooms, SQLite
+and its sidecars. Keep the installation read-only for the service account.
+Give it read access to private inputs and read/write access to its save and
+database directories, including create, rename and delete. Use private
+directories (0700), read-only secrets (0400), mutable files (0600) and
+umask 0077 or equivalent ACLs. Allow only trusted operators to change
+configuration or parent directories. Replace authorization data atomically.
+Startup checks paths and configuration structure. The operator must enforce
+ownership, ACLs and exclusive use of storage throughout service life.
+
+## Source checks
+
+`scripts/midway-runtime-files.json` lists the exact Core paths to install.
+Keep the inventory, development clients, rosters and test tooling outside
+the package. From Core, set `LIBRARY_DIR` to an absolute path for the
+reviewed Midway Library (or set `M04_LIBRARY_DIR` for the L01 fixture).
+Set temporary paths to disposable local storage and run
+
+```sh
+node --test tests/l01-midway-service.test.cjs
+node --test tests/t05h-circuit-pilot.test.cjs tests/h03-pilot.test.cjs
+```
+
+The first suite copies only the inventory and selected Library data, checks
+the lobby and canonical definition, verifies P1 access and restart, compares
+installation bytes, and exercises failed startup without writes. It uses
+direct loopback requests with HTTPS Origin and a local identity stub.
+Test the actual HTTPS proxy and Website separately against the packaged
+release. With the full reviewed Library including Britain, also run
+`node --test tests/h03-rooms.cjs` for both pilots together.
