@@ -102,6 +102,7 @@ function instrument(source) {
   return source.replace("function renderMap() {", "$& window.ink = []; window.background = null;")
     .replace("function paintOperationalMarkers(furniture) {", "$& window.furniture = furniture;")
     .replace("\n  localizePage();", `
+  window.zoomTo = target => viewport.zoomWithButton(target / camera.zoom, resetZoom, renderMap);
   window.sample = () => {
     const { x, y, scale } = projection();
     const after = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -215,11 +216,7 @@ test("Midway coordinates clear operational marks and follow the grid through zoo
         // Restore it before zoom and drag even when screenshots are disabled.
         await map.scrollIntoViewIfNeeded();
         for (const target of [2.99, 3.01, near - .01, near + .01]) {
-          await map.evaluate((canvas, target) => {
-            const r = canvas.getBoundingClientRect();
-            canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -Math.log(target / window.sample().zoom) / .0018,
-              clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, cancelable: true }));
-          }, target);
+          await page.evaluate(target => window.zoomTo(target), target);
           const view = await capture(target.toFixed(2));
           assert(Math.abs(view.zoom - target) < .00001);
           assert.deepEqual(view.selected, [unit]);

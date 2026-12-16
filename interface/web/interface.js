@@ -6,6 +6,10 @@ const EskivoskiInterface = (() => {
 
   function createMapViewport(canvas, size, { maxZoom = 5 * Math.exp(.18 * 3) } = {}) {
     const camera = { zoom: 1, x: 0, y: 0 };
+    // The last step is shorter. Store each stop once so reversing retraces it exactly.
+    const levels = [1];
+    while (levels.at(-1) < maxZoom) levels.push(Math.min(maxZoom, levels.at(-1) * 1.35));
+    let wheelDelta = 0, lastWheelTime = 0;
     const mapSize = { left: -8, right: size.width + 8, top: -7, bottom: size.height + 7 };
 
     function fitMapScale() {
@@ -45,12 +49,11 @@ const EskivoskiInterface = (() => {
       return { x: (p.x - t.x) / t.scale, y: (p.y - t.y) / t.scale };
     }
 
-    function zoomAt(factor, cursor, resetZoom, renderMap) {
-      const zoom = Math.max(1, Math.min(maxZoom, camera.zoom * factor));
-      if (zoom === camera.zoom) return;
+    function zoomAt(zoom, cursor, resetZoom, renderMap) {
+      if (zoom === camera.zoom) return false;
       if (zoom === 1) {
         resetZoom();
-        return;
+        return true;
       }
       const anchor = mapPosition(cursor);
       const scale = fitMapScale() * zoom;
@@ -59,20 +62,44 @@ const EskivoskiInterface = (() => {
       camera.y = size.height / 2 - anchor.y + (cursor.y - canvas.height / 2) / scale;
       // Preserve the anchor even when the map has to extend into the margins.
       renderMap();
+      return true;
     }
 
-
+    function nextZoom(direction) {
+      return direction > 0
+        ? levels.find(level => level > camera.zoom) ?? camera.zoom
+        : levels.findLast(level => level < camera.zoom) ?? camera.zoom;
+    }
 
     function zoomWithWheel(event, resetZoom, renderMap) {
       event.preventDefault();
+      const { deltaMode, deltaY, timeStamp } = event;
+      if (!Number.isFinite(deltaY) || !deltaY) return false;
+      // One line, page or normal wheel tick advances at most one stop.
+      // Accumulate smaller movements only within a single direction and burst.
+      const step = 60;
+      const delta = deltaMode === 1 || deltaMode === 2 ? deltaY * step : deltaY;
+      if (timeStamp - lastWheelTime > 200 || wheelDelta * delta < 0) wheelDelta = 0;
+      lastWheelTime = timeStamp;
+      wheelDelta += delta;
+      if (Math.abs(wheelDelta) < step) return false;
+      wheelDelta = Math.abs(delta) >= step ? 0 : wheelDelta - Math.sign(delta) * step;
       syncCanvasSize();
-      const factor = Math.exp(-event.deltaY * (event.deltaMode ? .045 : .0018));
-      zoomAt(factor, cursorPosition(event), resetZoom, renderMap);
+      return zoomAt(nextZoom(-deltaY), cursorPosition(event), resetZoom, renderMap);
+    }
+
+    function zoomByStep(direction, resetZoom, renderMap) {
+      zoomAtCenter(nextZoom(direction), resetZoom, renderMap);
     }
 
     function zoomWithButton(factor, resetZoom, renderMap) {
+      zoomAtCenter(Math.max(1, Math.min(maxZoom, camera.zoom * factor)), resetZoom, renderMap);
+    }
+
+    function zoomAtCenter(zoom, resetZoom, renderMap) {
+      wheelDelta = 0;
       syncCanvasSize();
-      zoomAt(factor, { x: canvas.width / 2, y: canvas.height / 2 }, resetZoom, renderMap);
+      zoomAt(zoom, { x: canvas.width / 2, y: canvas.height / 2 }, resetZoom, renderMap);
     }
 
     function moveCamera(x, y) {
@@ -96,10 +123,12 @@ const EskivoskiInterface = (() => {
     }
 
     function reset() {
+      wheelDelta = 0;
       Object.assign(camera, { zoom: 1, x: 0, y: 0 });
     }
 
-    return { camera, reset, cameraBounds, projection, syncCanvasSize, cursorPosition, mapPosition, zoomWithWheel, zoomWithButton, panTo, moveCamera };
+    return { camera, reset, cameraBounds, projection, syncCanvasSize, cursorPosition, mapPosition,
+      zoomWithWheel, zoomByStep, zoomWithButton, panTo, moveCamera };
   }
 
   function paintMeasure(measure, t, { line, caption, label, language }) {

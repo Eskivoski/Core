@@ -75,8 +75,8 @@ async function rooms(t) {
   return { ids, server, cookie: await server.login("host") };
 }
 
-// Observe the actual glyphs, transforms, ink and canvas hit regions, without
-// changing the projection, camera, timer calculation or layout.
+// Observe the actual glyphs, transforms, ink and hit regions. Only the
+// threshold probes request exact factors between interactive levels.
 function instrument(source) {
   return source.replaceAll("\r\n", "\n").replace("function renderMap() {", "$&\n    window.cards = [];")
     .replace("function paintCounter(sprite, box, layout) {", `$&
@@ -102,6 +102,10 @@ function instrument(source) {
   function drawCounter(sprite, box, layout) {`)
     .replace("  function paintOperationalMarkers(furniture) {", "$&\n    window.furniture = furniture;")
     .replace("\n  localizePage();", `
+  window.zoomTo = target => viewport.zoomWithButton(target / camera.zoom, resetZoom, renderMap);
+  window.cameraAt = cursor => ({
+    ...camera, anchor: mapPosition(cursor ? cursorPosition(cursor) : { x: canvas.width / 2, y: canvas.height / 2 })
+  });
   window.snapshot = () => ({
     zoom: camera.zoom, selected: [...selection], time: (replayFrame() || game).time, paused,
     width: canvas.width, height: canvas.height, cards, furniture,
@@ -144,15 +148,51 @@ function checkLayout(view) {
 }
 
 async function zoom(page, target) {
-  const current = (await read(page)).zoom;
-  await page.locator("#map").evaluate((canvas, factor) => {
-    const r = canvas.getBoundingClientRect();
-    canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -Math.log(factor) / .0018,
-      clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, cancelable: true }));
-  }, target / current);
+  await page.evaluate(target => window.zoomTo(target), target);
   const view = await read(page);
   assert(Math.abs(view.zoom - target) < .00001);
   return view;
+}
+
+async function checkZoomControls(page) {
+  const map = page.locator("#map");
+  await map.scrollIntoViewIfNeeded();
+  const box = await map.boundingBox();
+  const cursor = { clientX: Math.round(box.x + box.width * .35), clientY: Math.round(box.y + box.height * .6) };
+  const levels = [1];
+  for (let i = 0; i < 7; i++) levels.push(levels.at(-1) * 1.35);
+  levels.push(5 * Math.exp(.54));
+  const camera = point => page.evaluate(point => window.cameraAt(point), point);
+  const initial = await camera();
+  assert.equal(initial.zoom, 1);
+  for (const mode of ["buttons", "wheel", "mixed"]) {
+    let index = 0, wheel = mode === "wheel";
+    for (const direction of [1, -1]) {
+      // Include a redundant input at both limits, then reverse immediately.
+      for (let i = 0; i < levels.length; i++) {
+        if (mode === "mixed") wheel = !wheel;
+        const point = wheel ? cursor : null;
+        const before = await camera(point);
+        if (wheel) {
+          await page.mouse.move(cursor.clientX, cursor.clientY);
+          await map.evaluate(canvas => {
+            window.wheeled = false;
+            canvas.addEventListener("wheel", e => { window.wheeled = e.defaultPrevented; }, { once: true });
+          });
+          await page.mouse.wheel(0, -100 * direction);
+          await page.waitForFunction(() => window.wheeled);
+        } else {
+          await page.locator(direction > 0 ? "#zoom-in" : "#zoom-out").click();
+        }
+        index = Math.max(0, Math.min(levels.length - 1, index + direction));
+        const after = await camera(point);
+        assert.equal(after.zoom, levels[index], mode + " at level " + index);
+        if (index === 0) assert.deepEqual(await camera(), initial);
+        else assert(Math.hypot(after.anchor.x - before.anchor.x, after.anchor.y - before.anchor.y) < 1e-8,
+          wheel ? "wheel preserves pointer" : "buttons preserve center");
+      }
+    }
+  }
 }
 
 async function select(page, id) {
@@ -200,6 +240,7 @@ test("Midway zoom keeps projected counters and simulation deadlines legible in p
           await page.locator("#replay-controls").waitFor();
           await page.locator("#replay-view").selectOption("us");
         }
+        if (!touch) await checkZoomControls(page);
         await select(page, "yorktown");
         for (const target of [2.99, 3.01, near - .01, near + .01]) {
           const view = await zoom(page, target);

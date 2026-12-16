@@ -181,12 +181,12 @@ test("Midway describes the current chart and announces only settled navigation i
         const x = box.x + box.width / 2, y = box.y + box.height / 2;
         await page.mouse.move(x, y);
         for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -100);
-        await expectOne("wheel burst", "Zoom 294% · center");
+        await expectOne("wheel burst", "Zoom 605% · center");
         await page.mouse.down();
         await page.mouse.move(x - 100, y + 50, { steps: 10 });
         await quiet();
         await page.mouse.up();
-        await expectOne("drag end", "View moved · Zoom 294% · center");
+        await expectOne("drag end", "View moved · Zoom 605% · center");
       }
       await open("jp");
       assert.equal(await view.textContent(), "Japan · Map overview");
@@ -229,7 +229,7 @@ test("Midway describes the current chart and announces only settled navigation i
         selector.dispatchEvent(new Event("change"));
       });
       await expectOne("replace pending feedback", "Replay · Japan");
-      assert.match(await view.textContent(), /^Replay · Japan · Zoom 120%/);
+      assert.match(await view.textContent(), /^Replay · Japan · Zoom 135%/);
       await quiet();
       await activate("#zoom-reset");
       await expectOne("reset", "Map overview");

@@ -2528,15 +2528,14 @@
     resetZoom();
     confirmMap();
   });
-  for (const [id, factor] of [["zoom-in", 1.35], ["zoom-out", 1 / 1.35]]) {
+  for (const [id, direction] of [["zoom-in", 1], ["zoom-out", -1]]) {
     $(id).addEventListener("click", () => {
-      viewport.zoomWithButton(factor, resetZoom, renderMap);
+      viewport.zoomByStep(direction, resetZoom, renderMap);
       confirmMap();
     });
   }
   canvas.addEventListener("wheel", event => {
-    viewport.zoomWithWheel(event, resetZoom, renderMap);
-    confirmMap(null, { wheel: true });
+    if (viewport.zoomWithWheel(event, resetZoom, renderMap)) confirmMap(null, { wheel: true });
   }, { passive: false });
 
   function deploymentUnitAt(cursor) {
