@@ -1,0 +1,213 @@
+# L06 · Install one Midway release and retire the old laboratory
+
+The installer only prepares a local directory. Switching traffic, changing
+accounts and retiring services are separate operator decisions. Keep the
+destination offline until every check succeeds.
+
+## Install from a trusted checkout
+
+Use Node 24 in a clean operator environment with a reviewed Core checkout
+containing both L06 and L03. The installer invokes only its sibling
+`scripts/midway-release.cjs verify`, by absolute path, from that checkout.
+Keep the checkout, Node installation and module search paths under operator
+control. Do not run tools from the delivery.
+
+Obtain the approved **runtime** manifest SHA-256 through an independent
+release record. Match the three Git commits and trees, V05 source digest,
+`eskivoski.midway.runtime.v1` format and Midway definition
+`b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de`
+against that record after verification. The V05 digest identifies a
+different artifact. Hashing an incoming file yourself cannot establish
+approval.
+
+Use disjoint absolute local paths for the package, tools and destination.
+Use a private existing parent with space for a full copy. Supply a new
+name or an empty directory that may be replaced. Exclude links, mount
+aliases, shared writers, auto-updaters and web roots. Keep exclusive
+control of the trees and their parents for the whole run. Use a read-only
+source. Set `$package`, `$digest` (64 lowercase hex characters) and
+`$target` from the transfer and release record. Run from trusted Core.
+
+```powershell
+$install = (Resolve-Path scripts/midway-install.cjs).Path
+$verify = (Resolve-Path scripts/midway-release.cjs).Path
+$receipt = node $install --source $package --sha256 $digest --out $target
+if ($LASTEXITCODE -ne 0) { throw "Installation failed" }
+if (($receipt | ConvertFrom-Json).manifestSha256 -cne $digest) { throw "Wrong receipt" }
+node $verify verify --dir $target --sha256 $digest
+if ($LASTEXITCODE -ne 0) { throw "Target verification failed" }
+```
+
+L06 checks source, staged bytes, source again and the final directory
+with L03. It checks file identities and metadata across the copy and
+requires a matching JSON receipt and exit code zero at each check.
+Staging uses an exclusive sibling workspace and same-filesystem rename.
+Files are copied as bytes, one file in memory at a time. Set permissions
+separately. An existing empty directory is parked until final verification
+and replaced on success. Its original ACLs do not transfer.
+
+On error stop the handoff. Normal failures remove owned files and restore
+a parked directory. Foreign changes, access errors or interruption can
+leave a target or a `.midway-install-*` workspace in the parent. Isolate
+these, inspect the original empty directory and ownership, and reconcile
+against the release record before manual cleanup. Never sweep a parent
+by pattern. Retry in a fresh destination. Path checks cannot prevent a
+hostile concurrent rename or guarantee power-loss recovery. A directory's
+presence alone does not establish a successful install.
+
+## Establish the actual starting point
+
+The 16 December 2026 project survey recorded the following observations.
+Recheck them on site before scheduling a cutover.
+
+| Observed access | Evidence and limits |
+| --- | --- |
+| `midway.infotec.cc` | Classic IC 004 lobby offered two players. A second network had yet to join. |
+| `eskivoski.infotec.cc` | Public Play returned `publicDemo: true`. Eight sampled site files matched Website #22 and the replica. The replica at `9eef1ca` differed from Website #27 in 15 files. |
+| Private Tailscale pilot on port 8791 | Sign-in required. Two client files matched earlier revisions. Player entitlements were unverified. |
+| Wave 13 | Local rehearsal used two profiles with disposable data. Neither remote game client was established as this release. |
+
+1. Inventory DNS, certificates, listeners, proxy routes, actual document
+   roots, resolved paths, caches, service identities, startup and restart
+   rules, data stores, identity projects, backups and shared dependencies.
+   Record the running processes and versions independently of Git. A few
+   matching HTTP responses cannot identify the entire installation.
+2. Trace the updater for `salvaalba-dev/eskivoski-website` to its actual
+   triggers, branch, checkout, cleanup scope and destinations. Check for
+   other consumers of that tree or job. Save its settings and last good
+   state. Exclude the laboratory from updates, restarts and pruning.
+   If shared, isolate this site first. Drain pending runs and verify the
+   exclusion through a scheduled cycle. Block the switch if any writer
+   can still replace the approved site. No replica sync is needed.
+3. Set a maintenance window, freeze admissions and orders, pause clocks,
+   drain requests and stop all writers to affected stores. Confirm exit
+   and account for unacknowledged actions by revision and history.
+   Coordinate shared writers with their owners. Keep unrelated sites up.
+4. Inventory all stopped rooms, saves, histories, definitions, flags,
+   invitation and profile SQLite databases, associated WAL, SHM or journal
+   files, bindings, access and P1 stores, provider configuration, keys,
+   service definitions, proxy configuration and old software. Capture
+   provider recovery arrangements separately. Hash relative file names
+   and bytes independently. Preserve a consistent encrypted offline copy
+   with restricted access, retention and a tested restore on another
+   private copy. Investigate pending journals before reopening. Never copy
+   a running SQLite file by itself. Protect even rooms absent from My Games.
+
+## Prepare an independent environment
+
+Use new environment-specific state. Preserve old stores for recovery.
+Do not import accounts, access references, keys, sessions, databases,
+game saves, logs or mail configuration from another installation.
+
+- Apply the integrated L01 validation and permissions before startup.
+  Keep release ownership with the installer. Give the service read and
+  traversal access only as needed. Give the static server read access
+  only to `Website/`. Use restrictive ACLs or private directories (0700)
+  and files (0600) for secrets and state. Grant the service writes only
+  to its own private state and required log locations. Allow SQLite to
+  create sidecars in its private directory. Test rights under each
+  actual service identity. Keep temporary files and logs outside all
+  public and package trees.
+- Set `HOST=127.0.0.1`, a dedicated `PORT`, `PUBLIC_ORIGIN` to the exact
+  HTTPS origin without a path, `PUBLIC_BASE_PATH=/play/midway` and
+  `TRUSTED_PROXY_IP` to the actual immediate trusted peer. Resolve
+  `LIBRARY_DIR` to the installed Library. Use a new absolute `DATA_DIR`
+  and a private `profiles-and-invitations.sqlite` there. Confirm the
+  effective database path and invitation limit. Keep a single writer.
+- Provision separate `MIDWAY_ACCESS_FILE`, `MIDWAY_PAYMENTS_FILE`,
+  `MIDWAY_SESSION_SECRET_FILE`, `MIDWAY_SUPABASE_AUTH_URL` and
+  `MIDWAY_SUPABASE_PUBLISHABLE_KEY` through private configuration.
+  Verify provider origin and mail restrictions. For rehearsal use a local
+  identity and mail double, empty access references, P1 version 2 sandbox
+  with empty merchants, plans and subscriptions, and the test host's
+  verified ID and email in `developers`. Use a separate verified guest
+  without host rights. Check quota, revocation and reauthentication.
+  Keep all pilot, preview, local reference and demo-only modes off.
+  Leave both remote organization switches unset for baseline acceptance.
+- Run `node Core/server/midway-service.cjs` from the installed root only
+  after verification. Check that the service cannot reach source trees.
+  Route HTTPS `/` to Website and give `/play/midway` and its descendants
+  priority, preserving the prefix, query, method, Host, Origin and cookies
+  to loopback. Replace any client-supplied `X-Midway-Client-IP` at the
+  trusted proxy with the validated client address. Restrict direct access.
+  Disable shared caching of API, session and room responses. Redact logs
+  and evidence, including account data, cookies, codes and invitation URLs.
+  Deny directory listings and direct access to Core, Library, manifest,
+  tools, private stores and backups.
+
+## Switch and prove the served version
+
+1. Behind maintenance access, switch Website and the game route together
+   to the verified release. Retain the prior configuration offline.
+   Purge stale intermediaries. For each serving instance verify its
+   resolved static root, process entry point, effective Library and private
+   data paths. Re-run L03 on disk after startup and after restart.
+2. From a clean browser and through the intended hostname, compare decoded,
+   uncached response bytes for the homepage, installed `pilot-settings.js`,
+   site scripts and unchanged Core client scripts/styles against their
+   manifest entries. Check rendered game HTML separately because Core
+   substitutes routes. Confirm all requests reach the intended origin and
+   no protected file is available. Repeat after the updater's next cycle.
+3. Check anonymous `GET /play/midway/api/access` for `midway-1942`,
+   `publicDemo: false`, `pilotLogin: false` and `supabaseLogin: true`.
+   Confirm empty initial state. Exercise L05 with two profiles through
+   Play, creation, private invitation, opposite seats, clock, private
+   views, pause, disconnect, My Games, restart, finish and replay.
+   Reject a third profile and invitation reuse. Repeat optional cases
+   with `MIDWAY_REMOTE_ORGANIZATION=1` first and only then
+   `MIDWAY_REMOTE_GROUPING=1` on separate compatible data.
+4. On failure keep admissions closed and follow recovery below. On success
+   open the new route to authorized testers and confirm the journey with
+   two people on different networks. Record only the release digest,
+   tested flags, redacted results and remaining gaps. Keep automated and
+   human evidence separate.
+5. Once the replacement is confirmed, remove obsolete links and routes
+   to classic, demo and private pilot, then disable their dedicated
+   processes, restart triggers and obsolete updater targets. Recheck
+   shared authentication, certificates and other sites before revoking
+   unused credentials or retiring network rules and DNS. Verify old
+   entry points cannot serve games and only the approved pair remains.
+   Retain protected recovery material under the agreed retention policy.
+
+## Recover or repeat
+
+On any mismatch, stop admissions and the new writer, take another full
+checkpoint and protect both generations. Test the previous software on
+an independent copy of the latest stopped state. Verify every room's
+exact definition, save and history versions, organization and grouping
+capabilities, account bindings, grants, revocations, SQLite integrity,
+seat privacy, replay and cold re-entry. Startup alone can run retention.
+Never let two versions write the same store. The [standard reader](check-scenario-revisions.md)
+has limited format coverage and [V11](v11-pilot-saves.md) requires its own
+pilot layout and V05 exports. Neither certifies a runtime rollback.
+
+Only restore a compatible Website, Core, Library, private configuration
+and matching data together. If no new writes occurred, verify that against
+the checkpoint first. If progress exists, preserve the latest data. Block
+rollback if any room, identity or history cannot be reconciled, including
+an organized room with its capability disabled. Keep the compatible
+release available and recover forward on fresh copies. Never overwrite
+newer saves with the pre-cutover backup. Recheck the served version and
+permissions before reopening. See [V06 recovery](v06-rollback.md).
+
+For transfer, repeat the install command with the **same approved digest**
+and unchanged package in a second empty location. Use a different origin,
+provider, secrets and empty private stores. Deny access to the first
+installation. Confirm the first session and invitation cannot grant access,
+no old games or accounts appear, and a new room survives restart. Verify
+both installations again. A content change requires a new release and
+acceptance run. Production requires a separate decision.
+
+## Isolated installer checks
+
+From trusted Core, set the temporary directory to an absolute private
+scratch path outside the checkout. The tests create their own minimal
+contract fixture and verifier double. They require hard links and directory
+links (junctions on Windows). Run the installation procedure above with
+real L03 and the integrated package separately.
+
+```powershell
+$env:TEMP = $env:TMP = $env:TMPDIR = $scratch
+node --test --test-concurrency=1 tests/l06-midway-install.cjs
+if ($LASTEXITCODE) { throw "Installer checks failed" }
+```
