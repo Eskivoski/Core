@@ -239,6 +239,44 @@ service, with a private parent directory writable by those services. Include tha
 database in backups. This P1 store requires Node.js 22.13 or later. Existing rooms
 keep their seats, and the quota counts invitations accepted with the new store.
 
+### Active P1 sessions and recovery
+
+When email verification returns a refresh token, Core keeps it only in
+process memory. The browser receives a random HttpOnly session handle
+scoped to the existing base. Keep this service on one process. A process
+restart requires fresh email verification for these players. Older signed
+cookies and providers without refresh tokens retain their original expiry.
+
+Existing same-origin reads of access, view, game listings and room state
+trigger renewal within the last two minutes (one third for short sessions).
+The provider must accept the [Supabase refresh grant](https://supabase.com/docs/guides/auth/sessions)
+at `/token?grant_type=refresh_token` under the configured Auth base and
+return the same confirmed user ID and email with fresh credentials.
+Concurrent reads share a single exchange. A successful rotation keeps
+`X-Midway-View` stable. No response to a poll replaces a login cookie.
+Sign-out, a replacement login or expiry prevents a late response from
+restoring the old session. A transient failure allows retries after 15
+seconds within the verified lifetime. There is no expiry grace period.
+
+Only the developer-only sandbox (no merchants, plans or subscriptions)
+retains the verified host grant after natural expiry for a guest already
+seated in Midway PvP. That guest still needs a current session, an enabled
+account and any own entitlement required at admission. This grants no
+new seats, host actions or other games. Host account revocation blocks
+the room. Explicit logout or a provider rejection such as HTTP 400 ends
+the test grant when its last active verification is lost. After this or a
+restart, verify the original host again before refreshing the guest list.
+Keep the existing invitation and quota records.
+
+Lost presence stops active play. An agreed pause keeps its reason and
+game time. Once both original players are present, request and accept
+resume again. The session, presence and provider state stay outside the
+room and replay formats.
+
+Run `node --test tests/midway-session-renewal.test.cjs` with the reviewed
+Midway Library and OpenSSL 3. This uses a local HTTPS proxy, a rotating
+Auth stub and simulated wall time with the real game clock.
+
 ## Room and replay versions
 
 The V8 room file, authorized state and finished replay share four fields.

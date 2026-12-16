@@ -66,6 +66,7 @@ test("PayPal access follows completed subscription cycles and survives cancellat
   payments.recordVerifiedEmail(developer, "dev@example.test", developerExpiry, "verified-session");
   await payments.refresh(developer, "verified-session");
   assert.equal(payments.allows(developer, "verified-session"), true);
+  assert.equal(payments.verifiedTestHost(developer), false, "Merchant configurations keep normal P1 checks");
   assert.equal(payments.allows(developer, "unverified-session"), false);
   assert.equal(payments.allows(developer, null), false);
   assert.deepEqual(paths, []);
