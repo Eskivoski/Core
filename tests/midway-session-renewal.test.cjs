@@ -186,6 +186,28 @@ for (const own of [false, true]) {
   });
 }
 
+test("A late provider refusal still withdraws the guest's test grant", async t => {
+  const { at, login, create, request, provider, view, list } = await fixture(t, true);
+  const host = await login("host");
+  const tag = await view(host);
+  const room = await create(host);
+  at(300);
+  const guest = await login("one");
+  await room.call("entrar", guest, { invite: (await room.view(host)).invite });
+  at(3599);
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  provider.started = started.resolve;
+  provider.pending = release.promise;
+  provider.error = 400;
+  const poll = request(room.api + "/estado", host, undefined, 401, { "X-Midway-View": tag });
+  await started.promise;
+  at(3600);
+  release.resolve();
+  assert.equal((await poll).data.error, "session_expired");
+  assert.deepEqual(await list(guest), []);
+  await room.view(guest, 403);
+});
+
 test("Provider refusal closes a test grant until verified recovery and two new votes", async t => {
   const { at, login, create, request, provider, view, list } = await fixture(t, true);
   const host = await login("host");

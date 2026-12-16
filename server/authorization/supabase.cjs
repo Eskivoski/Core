@@ -112,20 +112,21 @@ function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDom
   async function rotate(entry, enabled, payments) {
     try {
       const next = await post("/token?grant_type=refresh_token", { refresh_token: entry.refresh }, 3500);
+      if (!next?.user?.email_confirmed_at || "supabase:" + next.user.id !== entry.account ||
+          emailOf(next.user.email) !== entry.email || !enabled(entry.account)) throw invalid(400);
       // A late reply cannot undo expiry, sign-out or a different login.
       if (!entry.refresh || entry.expiresAt <= Date.now()) return;
       const expiry = expiryOf(next);
-      if ("supabase:" + next.user.id !== entry.account || emailOf(next.user.email) !== entry.email ||
-          !enabled(entry.account)) throw invalid(400);
       update(entry, next, expiry);
       payments.recordVerifiedEmail(entry.account, entry.email, entry.expiresAt, entry.key);
     } catch (error) {
-      if (!entry.refresh || entry.expiresAt <= Date.now()) return;
       // Temporary outages may use only the remaining verified lifetime.
       if (error.status === 429 || error.status === 503) {
         entry.renewAt = Date.now() + 15_000;
         return;
       }
+      // An authoritative rejection still withdraws the test grant if
+      // the request crossed the local deadline while waiting for Auth.
       discard(entry);
       payments.forgetSession(entry.account, entry.key);
     }
