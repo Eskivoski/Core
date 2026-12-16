@@ -71,18 +71,22 @@ async function focus(page, selector) {
 }
 
 // Inspect the browser's own tree. Never dump a full page, URL or input value.
-async function tree(page) {
+async function axNodes(page) {
   const session = await page.context().newCDPSession(page);
   try {
     const { nodes } = await session.send("Accessibility.getFullAXTree");
-    return nodes.filter(n => !n.ignored).map(n => ({
-      role: n.role.value, name: n.name?.value, description: n.description?.value,
-      ...Object.fromEntries(n.properties.filter(p => ["pressed", "disabled", "live"].includes(p.name))
-        .map(p => [p.name, p.value.value]))
-    }));
+    return nodes;
   } finally {
     await session.detach();
   }
+}
+
+async function tree(page) {
+  return (await axNodes(page)).filter(n => !n.ignored).map(n => ({
+    role: n.role.value, name: n.name?.value, description: n.description?.value,
+    ...Object.fromEntries(n.properties.filter(p => ["pressed", "disabled", "live"].includes(p.name))
+      .map(p => [p.name, p.value.value]))
+  }));
 }
 
 function button(nodes, name) {
@@ -121,6 +125,33 @@ const first = '#fleet [data-key="yorktown-wildcat-1"]';
 const organize = '[data-key="organization"]';
 const submit = "#organization-submit";
 
+async function reviewStrength(page, title, parts) {
+  await focus(page, "#organization-review");
+  const nodes = await axNodes(page);
+  const byId = new Map(nodes.map(node => [node.nodeId, node]));
+  // Follow AX child order through row groups and ignored layout wrappers.
+  function descendants(parent, role) {
+    return parent.childIds.flatMap(id => {
+      const child = byId.get(id);
+      return !child.ignored && child.role.value === role ? [child] : descendants(child, role);
+    });
+  }
+  const regions = nodes.filter(n => !n.ignored && n.role.value === "region" &&
+    n.properties.some(p => p.name === "focused" && p.value.value));
+  assert.deepEqual(regions.map(n => n.name.value), [title]);
+  assert.deepEqual(descendants(regions[0], "heading").map(n => n.name.value), [title]);
+  const tables = descendants(regions[0], "table");
+  assert.deepEqual(tables.map(n => n.name.value), ["Aircraft strength"]);
+  const rows = descendants(tables[0], "row").map(row => row.childIds.map(id => byId.get(id)));
+  const expected = [["Current counter", "Before", "After"], ...parts, ["Unit total", "13", "13"]];
+  assert.equal(rows.length, expected.length);
+  for (const [index, cells] of rows.entries()) {
+    assert.deepEqual(cells.map(n => n.role.value), index === 0
+      ? ["columnheader", "columnheader", "columnheader"] : ["rowheader", "cell", "cell"]);
+    assert.deepEqual(cells.map(n => n.name.value), expected[index], title + " row " + (index + 1));
+  }
+}
+
 test("Midway keyboard split, reunion, concurrent focus and opposing seat", { timeout: 60000 }, async t => {
   const { p, visit, host, guest } = await setup(t);
   const { data: { id } } = await p.request(p.basePath + "/api/partidas", host,
@@ -144,11 +175,15 @@ test("Midway keyboard split, reunion, concurrent focus and opposing seat", { tim
   await us.keyboard.press("Control+a");
   await us.keyboard.press("6");
   await enter(us, submit);
-  await focus(us, "#organization-review");
-  assert.ok((await tree(us)).some(n => n.role === "StaticText" && n.name.includes("New part: 6. Remaining: 7.")));
+  const split = [
+    ["VF-3 · Assignment: Yorktown Source part Wildcat · Fighters 5", "13", "7"],
+    ["New part", "—", "6"]
+  ];
+  await reviewStrength(us, "Split", split);
   await enter(us, "#organization-edit");
   await focus(us, "#organization-action");
   await enter(us, submit);
+  await reviewStrength(us, "Split", split);
 
   async function confirm(action) {
     await focus(us, "#organization-review");
@@ -190,12 +225,18 @@ test("Midway keyboard split, reunion, concurrent focus and opposing seat", { tim
   assert.equal(await us.inputValue("#organization-action"), "merge");
   assert.equal(await us.inputValue("#organization-target"), "yorktown-wildcat-1");
   await enter(us, submit);
-  assert.match(await us.innerText("#organization-review"), /Move all 6 aircraft into VF-3/);
+  await reviewStrength(us, "Reunite parts", [
+    ["VF-3 · Part 2 of 2 · Assignment: Yorktown Source part Wildcat · Fighters 8", "6", "0 Removed"],
+    ["VF-3 · Part 1 of 2 · Assignment: Yorktown Surviving part Wildcat · Fighters 5", "7", "13"]
+  ]);
   await confirm("merge");
   await focus(us, "#feedback");
   assert.equal(await us.getAttribute(first, "aria-pressed"), "true");
   assert.equal(await us.locator(row).count(), 0);
   assert.match(await us.innerText(first), /13\/13/);
+  const reunited = await tree(us);
+  assert.equal(button(reunited, "VF-3 · Assignment: Yorktown Wildcat · Fighters 5 13/13 · Ready").pressed, "true");
+  assert.ok(!reunited.some(n => n.role === "button" && n.name.startsWith("VF-3 · Part ")));
   await other.locator(row).waitFor({ state: "detached" });
   await focus(other, "#tab-units");
   assert.match(await other.innerText("#feedback"), /game state changed/);

@@ -18,9 +18,9 @@ Use a private copy for each configuration and follow the [manual protocol](v08-n
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | M1 Select VF-3 | Yorktown unit has 13 aircraft and pressed state | pending | pending | pending | pending | pending |  |  |  |
 | M2 Open and cancel | Named dialog and Escape returns to opener | pending | pending | pending | pending | pending |  |  |  |
-| M3 Review and edit split | Review says 6 and 7 then edit returns to action | pending | pending | pending | pending | pending |  |  |  |
+| M3 Review and edit split | Before and After show source 13 → 7, new part — → 6 and total 13 → 13. Edit returns to the action and the second review agrees. | pending | pending | pending | pending | pending |  |  |  |
 | M4 Confirm split | One acceptance and distinct part labels with part 2 selected | pending | pending | pending | pending | pending |  |  |  |
-| M5 Reunite | Destination identified and 13 aircraft remain without a part fraction | pending | pending | pending | pending | pending |  |  |  |
+| M5 Reunite | Part 2 goes from 6 to 0 (removed), part 1 from 7 to 13 and total stays 13. The selected survivor has no part fraction. | pending | pending | pending | pending | pending |  |  |  |
 | M6 Other window on retired row | Focus moves to Units with changed state notice | pending | pending | pending | pending | pending |  |  |  |
 | M7 Other window editing retired part | Dialog closes and focus moves to changed state notice | pending | pending | pending | pending | pending |  |  |  |
 | M8 Japanese view | No US organization details in labels or notices | pending | pending | pending | pending | pending |  |  |  |

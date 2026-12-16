@@ -11,6 +11,8 @@ $env:CHROME_BIN = '<Chrome executable>'
 node --test tests/v08-browser.cjs
 ```
 
+To isolate the Midway regression, run `node --test --test-name-pattern="Midway keyboard split" tests/v08-browser.cjs`. The test checks the focused review region and the Aircraft strength table in Chrome's accessibility tree before and after editing the split and again before confirming the reunion. To repeat under a nested route, set `$env:H06_BASE_PATH = '/review/pilot'` before running the test. Clear it with `$env:H06_BASE_PATH = $null` to restore the default.
+
 The test uses the real Core clients and local HTTP server on dynamic loopback ports. It stages the H06 pilot and enables Midway organization for the disposable child process. Setup uses the local authentication stub. Midway creation and invitation acceptance use HTTP, then the browser sends the organization orders. The air client creates its game. Two tests hold the outgoing order until the test changes access or moves focus. The server supplies the actual responses.
 
 Chrome's accessibility tree, DOM focus, live region mutations and emulated taps are separate signals. The test samples accessible names, descriptions and state, observes unchanged polls and checks private information against the test roster. It cannot certify speech, every possible disclosure or physical usability.
