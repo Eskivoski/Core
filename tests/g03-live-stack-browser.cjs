@@ -219,6 +219,7 @@ async function openReplay({ page, matchEndpoint }, index) {
   const response = await loading;
   assert.ok(response.ok());
   const track = page.locator("#replay-position");
+  await track.waitFor();
   await track.press("Home");
   for (let i = 0; i < index; i++) await track.press("ArrowRight");
   assert.equal(Number(await track.inputValue()), index);
