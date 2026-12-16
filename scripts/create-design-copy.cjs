@@ -10,8 +10,7 @@ const { locations, inventory, readData, writeCopy } = require("./design-copy-fil
 const { midway, air, parseProposal, revise } = require("./design-proposal.cjs");
 const { editFiles } = require("./design-copy-json.cjs");
 
-const usage = "node scripts/create-design-copy.cjs SOURCE_LIBRARY PROPOSAL.json NEW_LIBRARY";
-const ids = [midway, air];
+const usage = "node scripts/create-design-copy.cjs SOURCE_LIBRARY PROPOSAL.json NEW_LIBRARY [--single-scenario SCENARIO_ID]";
 const choose = identity => selectAdapter(identity, { enableHistoricalPilot: identity.id === air });
 const fingerprint = scenario => definitionFor(scenario).sha256;
 
@@ -31,9 +30,9 @@ function checkSilhouette(text, key) {
   }
 }
 
-// Resolve the two deployments before loading Core. In particular, do not let
+// Resolve the selected deployments before loading Core. In particular, do not let
 // an unrestricted Midway silhouette reference select an arbitrary file.
-function designFiles(root, entries) {
+function designFiles(root, entries, ids) {
   const files = new Map();
   const manifests = new Map();
   const used = new Set();
@@ -82,8 +81,10 @@ function designFiles(root, entries) {
     }
     catalog.set(unit.id, [[key, bytes], silhouette(unit.silhouette)]);
   }
-  const carrier = "units/naval/silhouettes/carrier.svg";
-  files.set(...silhouette(entries.has(carrier) ? carrier : "assets/midway/carrier.svg"));
+  if (ids.includes(midway)) {
+    const carrier = "units/naval/silhouettes/carrier.svg";
+    files.set(...silhouette(entries.has(carrier) ? carrier : "assets/midway/carrier.svg"));
+  }
 
   // Check new instance keys against the full source registry before
   // filtering out unused types. A removed group may be a type's last user.
@@ -97,12 +98,12 @@ function designFiles(root, entries) {
         for (const [key, bytes] of catalog.get(typeId)) selected.set(key, bytes);
       }
     }
-    // Make both manifests available only after writing their dependencies.
+    // Make manifests available only after writing their dependencies.
     return new Map([...selected, ...manifests]);
   };
 }
 
-function loadBoth(root) {
+function loadScenarios(root, ids) {
   return new Map(ids.map(id => {
     const { scenario, adapter } = loadScenarioWithAdapter(root, id, choose);
     adapter.createSimulation(scenario);
@@ -113,49 +114,54 @@ function loadBoth(root) {
   }));
 }
 
-function create(source, proposalFile, target) {
+function create(source, proposalFile, target, singleId) {
   const { library, file, destination } = locations(source, proposalFile, target);
   const proposal = parseProposal(utf8(fs.readFileSync(file), file));
   const { scenarioId, baseDefinitionSha256 } = proposal;
-  const entries = inventory(library, true);
-  const selectFiles = designFiles(library, entries);
-  const original = loadBoth(library);
-  const current = original.get(scenarioId);
+  if (singleId && singleId !== scenarioId) throw new Error("Proposal scenarioId does not match --single-scenario");
+  const ids = singleId ? [scenarioId] : [midway, air];
+  const sourceInventory = () => inventory(library, true, singleId);
+  const entries = sourceInventory();
+  const selectFiles = designFiles(library, entries, ids);
+  const expected = loadScenarios(library, ids);
+  const current = expected.get(scenarioId);
   const before = fingerprint(current);
   if (before !== baseDefinitionSha256) throw new Error("Stale baseDefinitionSha256. Current definition: " + before);
   const revised = revise(current, proposal);
   if (fingerprint(revised) === before) throw new Error("Proposal must change the resolved definition");
-  const sibling = ids.find(id => id !== scenarioId);
-  const files = selectFiles([revised, original.get(sibling)]);
+  expected.set(scenarioId, revised);
+  const files = selectFiles(expected.values());
   editFiles(files, current, revised);
 
   return writeCopy(destination, files, () => {
-    const copy = loadBoth(destination);
-    for (const id of ids) {
-      const expected = id === scenarioId ? revised : original.get(id);
-      if (!isDeepStrictEqual(copy.get(id), expected) || fingerprint(copy.get(id)) !== fingerprint(expected)) {
+    const copy = loadScenarios(destination, ids);
+    for (const [id, scenario] of expected) {
+      if (!isDeepStrictEqual(copy.get(id), scenario) || fingerprint(copy.get(id)) !== fingerprint(scenario)) {
         throw new Error("Unexpected definition change: " + id);
       }
     }
-    if (!isDeepStrictEqual(entries, inventory(library, true))) throw new Error("Source Library changed during creation");
+    if (!isDeepStrictEqual(entries, sourceInventory())) throw new Error("Source Library changed during creation");
+    const sibling = ids.find(id => id !== scenarioId);
     return { destination, scenarioId, before, after: fingerprint(copy.get(scenarioId)),
-      sibling, unchanged: fingerprint(copy.get(sibling)) };
+      sibling, unchanged: sibling && fingerprint(copy.get(sibling)) };
   });
 }
 
 function main(args) {
   if (args.length === 1 && args[0] === "--help") return console.log(usage);
-  if (args.length !== 3 || args.some(arg => !arg.trim() || arg.startsWith("--"))) {
+  const single = args.length === 5 && args[3] === "--single-scenario";
+  const inputs = single ? [...args.slice(0, 3), args[4]] : args;
+  if ((!single && args.length !== 3) || inputs.some(arg => !arg.trim() || arg.startsWith("--"))) {
     console.error(usage);
     process.exitCode = 2;
     return;
   }
   try {
-    const { destination, scenarioId, before, after, sibling, unchanged } = create(...args);
+    const { destination, scenarioId, before, after, sibling, unchanged } = create(...inputs);
     console.log("Created private Library at " + destination);
     console.log(scenarioId + " source definition SHA-256: " + before);
     console.log(scenarioId + " revised definition SHA-256: " + after);
-    console.log(sibling + " unchanged definition SHA-256: " + unchanged);
+    if (sibling) console.log(sibling + " unchanged definition SHA-256: " + unchanged);
   } catch (error) {
     console.error("Could not create design copy: " + error.message.split("\n")[0]);
     process.exitCode = 1;

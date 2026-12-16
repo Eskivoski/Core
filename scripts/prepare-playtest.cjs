@@ -9,7 +9,8 @@ const path = require("node:path");
 const { isDeepStrictEqual } = require("node:util");
 const { locations } = require("./design-copy-files.cjs");
 
-const usage = "node scripts/prepare-playtest.cjs SOURCE_LIBRARY PROPOSAL.json NEW_FOLDER [--play WEBSITE_DIR]";
+const commandLine = "node scripts/prepare-playtest.cjs SOURCE_LIBRARY PROPOSAL.json NEW_FOLDER";
+const usage = commandLine + " [--play WEBSITE_DIR]\n       " + commandLine + " --single-scenario SCENARIO_ID";
 const midway = "midway-1942";
 const air = "battle-of-britain-1940";
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -65,29 +66,37 @@ function playSource(requested, library, file, destination) {
   return website;
 }
 
-function prepare(library, file, destination) {
+function prepare(library, file, destination, singleId) {
   const proposal = fs.readFileSync(file);
   const draft = path.join(destination, "Library");
   const preview = path.join(destination, "preview.html");
 
-  // Claim the outer directory before invoking a writer. E06 owns proposal
-  // validation (including v2 when available) and creates the Library itself.
+  // Claim the outer directory first. The writer validates the proposal
+  // against the requested scope and creates the Library itself.
   fs.mkdirSync(destination, { mode: 0o700 });
   try {
-    command("create-design-copy.cjs", [library, file, draft]);
+    const scope = singleId ? ["--single-scenario", singleId] : [];
+    command("create-design-copy.cjs", [library, file, draft, ...scope]);
     if (!proposal.equals(fs.readFileSync(file))) throw new Error("Proposal changed during preparation");
     const { schemaVersion, scenarioId, baseDefinitionSha256 } = JSON.parse(proposal.toString("utf8"));
-    if (scenarioId !== midway && scenarioId !== air) throw new Error("Unexpected proposal scenario");
-    const siblingId = scenarioId === midway ? air : midway;
+    if (![midway, air].includes(scenarioId) || (singleId && scenarioId !== singleId)) {
+      throw new Error("Unexpected proposal scenario");
+    }
 
     const before = validate(library, scenarioId);
     const after = validate(draft, scenarioId);
-    const sibling = validate(draft, siblingId);
     if (before.definition.sha256 !== baseDefinitionSha256 ||
         before.definition.sha256 === after.definition.sha256 ||
-        !isDeepStrictEqual({ ...before, definition: after.definition }, after) ||
-        !isDeepStrictEqual(validate(library, siblingId), sibling)) {
-      throw new Error("The source, revised or sibling scenario does not match the proposal");
+        !isDeepStrictEqual({ ...before, definition: after.definition }, after)) {
+      throw new Error("The source or revised scenario does not match the proposal");
+    }
+    let sibling;
+    if (!singleId) {
+      const siblingId = scenarioId === midway ? air : midway;
+      sibling = validate(draft, siblingId);
+      if (!isDeepStrictEqual(validate(library, siblingId), sibling)) {
+        throw new Error("The sibling scenario changed during preparation");
+      }
     }
 
     const comparison = command("compare-scenarios.cjs", [library, scenarioId, draft, scenarioId,
@@ -110,8 +119,10 @@ function prepare(library, file, destination) {
 
     fs.writeFileSync(path.join(destination, "comparison.json"), comparison, { flag: "wx", mode: 0o600 });
     const receipt = {
-      schemaVersion: 1, proposal: { schemaVersion, sha256: sha256(proposal) },
-      changed: { before, after }, unchanged: sibling,
+      schemaVersion: singleId ? 2 : 1,
+      proposal: { schemaVersion, sha256: sha256(proposal) },
+      changed: { before, after },
+      ...(singleId ? { scope: "single-scenario" } : { unchanged: sibling }),
       artifacts: { "comparison.json": sha256(comparison), "preview.html": sha256(html) }
     };
     const fd = fs.openSync(path.join(destination, "receipt.json"), "wx", 0o600);
@@ -154,15 +165,16 @@ async function play(draft, website) {
 async function main(args) {
   if (args.length === 1 && args[0] === "--help") return console.log(usage);
   const withPlay = args.length === 5 && args[3] === "--play";
-  const paths = args.slice(0, 3).concat(withPlay ? args[4] : []);
-  if ((args.length !== 3 && !withPlay) || paths.some(value => !value.trim() || value.startsWith("--"))) {
+  const single = args.length === 5 && args[3] === "--single-scenario";
+  const inputs = args.slice(0, 3).concat(withPlay || single ? args[4] : []);
+  if ((args.length !== 3 && !withPlay && !single) || inputs.some(value => !value.trim() || value.startsWith("--"))) {
     console.error("Usage: " + usage);
     process.exitCode = 2;
     return;
   }
   const { library, file, destination } = locations(...args.slice(0, 3));
   const website = withPlay ? playSource(args[4], library, file, destination) : undefined;
-  const draft = prepare(library, file, destination);
+  const draft = prepare(library, file, destination, single ? args[4] : undefined);
   if (website) await play(draft, website);
   console.log("Prepared private playtest at " + JSON.stringify(destination));
 }

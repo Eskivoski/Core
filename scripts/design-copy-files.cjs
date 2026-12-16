@@ -61,14 +61,16 @@ function locations(source, proposal, target) {
 }
 
 // Core's definition intentionally ignores formatting, unused data and some
-// presentation details. Track the entire working tree separately by bytes.
-function inventory(root, skipGit = false) {
+// presentation details. Track the working tree separately by bytes. A
+// single-scenario source excludes other scenario trees before any traversal.
+function inventory(root, skipGit = false, scenarioId) {
   const entries = new Map();
   function visit(relative) {
     const directory = path.join(root, relative);
     requireDirectory(directory);
     for (const name of fs.readdirSync(directory)) {
       if (skipGit && !relative && name === ".git") continue;
+      if (scenarioId && relative === "scenarios/" && name !== scenarioId) continue;
       const key = relative + name;
       const file = path.join(root, key);
       const entry = fs.lstatSync(file);
