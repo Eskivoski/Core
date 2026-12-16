@@ -105,6 +105,49 @@ test("paint returns only the visible ink and halo, including partial clipping or
   assert.equal(draw(320, 256, 2, 400, 0), null);
 });
 
+test("Midway wheel input handles fine motion, direction changes and delta units", () => {
+  const canvas = { width: 400, height: 300, getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 300 }) };
+  const viewport = EskivoskiInterface.createMapViewport(canvas, dimensions, { maxZoom: 2 });
+  let timeStamp = 0;
+  const wheel = (deltaY, deltaMode = 0) => {
+    let prevented = false;
+    const changed = viewport.zoomWithWheel({ deltaY, deltaMode, timeStamp: ++timeStamp,
+      clientX: 120, clientY: 210, preventDefault() { prevented = true; } }, viewport.reset, () => {});
+    assert(prevented);
+    return changed;
+  };
+  assert(!wheel(0));
+  assert(!wheel(100));
+  for (let i = 0; i < 5; i++) assert(!wheel(-10));
+  assert(!wheel(0));
+  assert(wheel(-10));
+  assert.equal(viewport.camera.zoom, 1.35);
+  assert(!wheel(-55));
+  assert(!wheel(5));
+  assert(!wheel(-5));
+  timeStamp += 250;
+  assert(!wheel(-55));
+  assert(wheel(-5));
+  assert.equal(viewport.camera.zoom, 1.35 * 1.35);
+  assert(wheel(-1200));
+  assert.equal(viewport.camera.zoom, 2);
+  assert(!wheel(-3, 1));
+  assert(wheel(1, 2));
+  assert.equal(viewport.camera.zoom, 1.35 * 1.35);
+  assert(wheel(3, 1));
+  assert.equal(viewport.camera.zoom, 1.35);
+  assert(!wheel(-50));
+  viewport.zoomByStep(1, viewport.reset, () => {});
+  assert(!wheel(-10));
+  viewport.reset();
+  assert(!wheel(-50));
+  assert.equal(viewport.camera.zoom, 1);
+  viewport.zoomWithButton(1.7, viewport.reset, () => {});
+  assert.equal(viewport.camera.zoom, 1.7);
+  assert(wheel(-1, 1));
+  assert.equal(viewport.camera.zoom, 1.35 * 1.35);
+});
+
 test("the optional chart draws against the current camera and preserves measurements", () => {
   assert.equal(MidwayChart.create("another-scenario"), null);
   assert.equal(MidwayChart.create("midway-1942", { dimensions, anchor }), null);

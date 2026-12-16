@@ -1,6 +1,10 @@
 # Midway map zoom and deadlines
 
-The map uses the same continuous camera in play and replay. Zoom changes the drawing only. The server projection supplies the designation, current assignment, formation, part numbers, colors and silhouette. A contact keeps its existing sighting symbol at every scale.
+Play and replay share the same zoom levels. Starting at the fitted overview, each button press or normal wheel tick advances one level. Seven increases multiply the scale by 1.35 each time. The eighth reaches the existing cap of `5 × exp(0.54)` (about 8.58×). Zooming out retraces those levels, including the short step back to 8.17×. Buttons keep the center fixed and the wheel keeps the point under the pointer fixed. Returning to 1× resets the camera.
+
+The viewport counts 60 pixels, one line or one page as a step and caps each wheel event at one step. Smaller deltas accumulate in the same direction. A reversal, a gap over 200 ms, a button press or a reset clears partial movement. Zero vertical motion does nothing.
+
+Zoom changes the drawing only. The server projection supplies the designation, current assignment, formation, part numbers, colors and silhouette. A contact keeps its existing sighting symbol at every scale.
 
 | Zoom | Map presentation | Minimum face size in CSS pixels |
 | --- | --- | --- |
@@ -33,9 +37,11 @@ An airborne flight has no return countdown. A previous launch deadline, fuel, sp
 Use Node 24, Playwright and a local Chrome executable. Set `LIBRARY_DIR` to a complete Midway Library checkout, `CHROME_BIN` to Chrome and `NODE_PATH` if needed. Set `B03_OUTPUT` to a separate absolute directory for each Library revision to save map screenshots and `zoom.json`. Set `B02_OUTPUT` for the dense scene. Run from Core.
 
 ```sh
-node --test tests/midway-map-layout.test.cjs tests/midway-map-zoom.test.cjs
+node --test --test-concurrency=2 tests/midway-chart*.test.cjs tests/midway-map-*.test.cjs
 ```
 
 The tests use isolated local rooms and synthetic saves, including a diversion, a timed closure and an old launch deadline on an airborne flight. The zoom test probes canvas drawing and hit rectangles at 320, 390 and 1440 px, at 2.99× and 3.01×, and 0.01× either side of the applicable detail threshold. It also checks live pause and resume, replay navigation, side changes, blocked operations, localized text and keyboard focus. Without `CHROME_BIN` the browser tests are skipped.
 
-Mobile input and screen sizes are emulated. Glyph and collision checks cover the sampled views. Guide lines can cross and map grid coordinates may be obscured. Physical phones, screen reader speech and other browser engines still require separate testing.
+Desktop automation drives both controls separately and in alternation, checking each scale and anchor in both directions. For visual thresholds between stops the browser probes call `zoomWithButton(target / camera.zoom, ...)` directly. This factor API remains independent of the interactive steps.
+
+Mobile input and screen sizes are emulated. Glyph and collision checks cover the sampled views. Guide lines can cross and map grid coordinates may be obscured. Physical wheels, trackpads, phones, screen reader speech and other browser engines still require separate testing.

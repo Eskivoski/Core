@@ -142,6 +142,7 @@ function instrument(source) {
     }
     return { x: left - 40, y: top - 40, width: right - left, height: bottom - top };
   };
+  window.zoomTo = target => viewport.zoomWithButton(target / camera.zoom, resetZoom, renderMap);
   window.readMap = () => ({ ...window.mapDraw, zoom: camera.zoom, replayView,
       width: canvas.width, height: canvas.height, selected: [...selection], marked,
       sprites: sprites.map(({ id, p, bounds, onAnchor, fixed, kind }) => ({ id, p, bounds, onAnchor, fixed, kind, world: mapPosition(p) })) });
@@ -238,11 +239,8 @@ async function clickSprite(page, id, touch, useLabel = false) {
 
 async function zoomTo(page, target) {
   await map(page).scrollIntoViewIfNeeded();
-  await map(page).evaluate((canvas, { current, target }) => {
-    const r = canvas.getBoundingClientRect();
-    canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -Math.log(target / current) / .0018,
-      clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, cancelable: true }));
-  }, { current: (await read(page)).zoom, target });
+  await page.evaluate(target => window.zoomTo(target), target);
+  assert(Math.abs((await read(page)).zoom - target) < .00001);
 }
 
 test("dense Midway map stays legible and selectable in play and replay", { skip: !process.env.CHROME_BIN }, async t => {
