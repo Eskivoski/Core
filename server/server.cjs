@@ -7,9 +7,6 @@ const path = require("node:path");
 const v8 = require("node:v8");
 const { performance } = require("node:perf_hooks");
 const { createCatalog } = require("./scenario-catalog.cjs");
-const { localRequest } = require("./rooms/local-pilot.cjs");
-const circuit = require("./rooms/circuit-pilot.cjs");
-const historical = require("./rooms/historical-pilot.cjs");
 const { roomMetadata } = require("./room-format.cjs");
 const { cookieName, createPolicy } = require("./authorization/policy.cjs");
 const { createEmailLimiter, createSupabaseAuth } = require("./authorization/supabase.cjs");
@@ -34,8 +31,11 @@ const secure = origin?.startsWith("https://") ?? false;
 const basePathPattern = /^(?:\/[a-zA-Z0-9_-]+)+$/;
 const basePath = process.env.PUBLIC_BASE_PATH || "";
 if (basePath && !basePathPattern.test(basePath)) throw new Error("Invalid PUBLIC_BASE_PATH");
-const circuitPlayers = circuit.pilotPlayers(process.env);
-const historicalPlayers = historical.pilotPlayers(process.env);
+const circuit = process.env.CIRCUIT_PILOT_PLAYERS_FILE ? require("./rooms/circuit-pilot.cjs") : null;
+const historical = process.env.HISTORICAL_PILOT_PLAYERS_FILE ? require("./rooms/historical-pilot.cjs") : null;
+const circuitPlayers = circuit?.pilotPlayers(process.env);
+const historicalPlayers = historical?.pilotPlayers(process.env);
+const localRequest = circuit || historical ? require("./rooms/local-pilot.cjs").localRequest : null;
 const scenarios = createCatalog({
   file: process.env.SCENARIO_CATALOG_FILE, basePath, singleId: process.env.SCENARIO_ID || "midway-1942",
   library: path.resolve(process.env.LIBRARY_DIR || path.join(__dirname, "../../Library"))
