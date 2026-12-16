@@ -284,6 +284,22 @@
   };
   const age = c => game.time - c.seen;
 
+  // The full replay uses deployment IDs. Keep them out of the side's
+  // contact buttons, including before a sighting is identified.
+  const replayContactKeys = new Map();
+  function replayContactKey(contact) {
+    const identity = JSON.stringify([replayView, contact.id, contact.label]);
+    if (!replayContactKeys.has(identity)) replayContactKeys.set(identity, "sighting-" + replayContactKeys.size);
+    return replayContactKeys.get(identity);
+  }
+
+  function renderSightings(reference, rows) {
+    // The fixed airfield remains available even without a single observation.
+    updateHTML($("contacts"), reference +
+      '<div id="contact-list" class="contacts" role="group" aria-labelledby="tab-contacts">' + rows + '</div>' +
+      (rows ? "" : '<span class="empty">' + esc(tr("noContacts")) + '</span>'));
+  }
+
   const message = (key, ...args) => () => tr(key, ...args);
 
   function init(view) {
@@ -292,6 +308,7 @@
     clearMapStatus();
     resetChat();
     history = [];
+    replayContactKeys.clear();
     fleetOrder = bases().map(b => b.id);
     draggedBase = null;
     ignoredScouts.clear();
@@ -490,23 +507,23 @@
       const reports = finalFrame && !INTERNAL_REPLAY ? game.events[game.human] :
         replayData.reports.filter(item => item.time <= replay.time &&
           (replayView === "all" || item.side === replayView)).slice(-50).reverse();
-      renderReports(reports);
+      renderReports(reports, replayView);
+      const detail = $("contact-detail");
+      detail.hidden = replayView !== "jp";
+      updateHTML(detail, replayView === "jp" ? esc(tr("estimatedInstallations", replay.midwayIntel.installations) +
+        " · " + runwayStatus(replay.midwayIntel)) : "");
       if (replayView !== "all") {
         const contacts = [...distinctContacts(replay.contacts[replayView])];
-        const detail = $("contact-detail");
-        detail.hidden = replayView !== "jp";
-        updateHTML(detail, replayView === "jp" ? esc(tr("estimatedInstallations", replay.midwayIntel.installations) +
-          " · " + runwayStatus(replay.midwayIntel)) : "");
         const island = replayView === "jp" ? '<button type="button" class="land-marker" data-key="midway" aria-pressed="' +
           (marked === "midway") + '">' + esc(unitName(game.bases.midway.name)) + '</button>' : "";
-        updateHTML($("contacts"), island + contacts.map(c => {
+        renderSightings(island, contacts.map(c => {
           const state = c.sunk ? tr("sunkAt", time(c.sunkAt)) : c.eliminated ? tr("eliminatedContact") :
             c.live ? tr(c.source === "radar" ? "radar" : "visual") : tr("lastKnownAt", time(c.seen));
           const style = c.sunk || c.eliminated ? "sunk-contact" : c.live ? "" : "stale";
-          return '<button type="button" class="' + style + '" data-key="' + esc(c.id) + '" aria-pressed="' + (marked === c.id) +
+          return '<button type="button" class="' + style + '" data-key="' + replayContactKey(c) + '" aria-pressed="' + (marked === c.id) +
             '"><span>' + esc(contactName(c)) + '</span><span class="state">' + esc(state) + '</span></button>';
         }).join(""));
-      }
+      } else updateHTML($("contacts"), "");
       const ship = ships.find(b => b.id === first());
       const flight = active.find(g => g.id === first());
       renderSelectionTitle(unitName(ship?.name) || (flight ? groupName(flight.name) : tr("ordersPane")), ship ?? flight);
@@ -522,9 +539,9 @@
       Number(Boolean(a.sunk || a.eliminated)) - Number(Boolean(b.sunk || b.eliminated)) || Number(b.live) - Number(a.live) ||
       Number(age(a) >= M.MEMORY) - Number(age(b) >= M.MEMORY) ||
       (a.kind === b.kind ? b.seen - a.seen : a.kind === "naval" ? -1 : 1));
-    contacts.unshift({ id: "midway", label: game.bases.midway.name, unitType: "island", fixed: true });
+    const island = { id: "midway", label: game.bases.midway.name, unitType: "island", fixed: true };
     const scouts = followScouts();
-    updateHTML($("contacts"), contacts.map(c => {
+    const row = c => {
       const name = contactName(c);
       const expired = !c.fixed && !c.sunk && !c.eliminated && age(c) >= M.MEMORY;
       const subtitle = c.fixed ? (game.human === "jp" ? runwayStatus(game.midwayIntel) : tr("island")) :
@@ -534,13 +551,16 @@
         (mode === "shadow" ? canShadowContact(c) : scouts.some(g => M.canFollow(game, g, c.id)));
       const style = c.fixed ? (game.human === "jp" && game.midwayIntel.destroyed ? "land-marker sunk-contact" : "land-marker") : (c.sunk || c.eliminated) ? "sunk-contact" : expired ? "stale expired" :
         trackable ? "can-follow" : c.live ? "" : "stale";
-      return '<button type="button" data-key="' + esc(c.id) + '" class="' + style + '" data-faction="' + M.other(game.human) +
+      const faction = c.fixed ? game.bases.midway.side : M.other(game.human);
+      return '<button type="button" data-key="' + esc(c.id) + '" class="' + style + '" data-faction="' + faction +
         '" aria-pressed="' + (c.id === marked) + '"><span class="unit-label">' + iconMarkup(shipIcon(c.unitType, c.id)) + esc(name) +
         '</span><span class="state">' + esc(trackable ? tr("canFollowContact") : subtitle) + "</span></button>";
-    }).join(""));
-    const inspected = contacts.find(c => c.id === marked);
+    };
+    renderSightings(row(island), contacts.map(row).join(""));
+    const inspected = marked === island.id ? island : contacts.find(c => c.id === marked);
     const detail = $("contact-detail");
     detail.hidden = !inspected;
+    if (!inspected) updateHTML(detail, "");
     if (inspected) {
       let estimate = tr("noEstimate");
       let assessedAt = inspected.assessedAt;
@@ -614,8 +634,8 @@
     renderPanels();
   });
 
-  function renderReports(reports) {
-    $("report-filters").dataset.faction = game.human;
+  function renderReports(reports, viewer = game.human) {
+    $("report-filters").dataset.faction = viewer;
     for (const button of $("report-filters").children) {
       button.setAttribute("aria-pressed", String(button.dataset.tone === reportFilter));
     }
@@ -624,7 +644,7 @@
     updateHTML($("log"), reports.length ? reports.map(item => {
       const tone = reportTone(item);
       const side = item.side ? tr(item.side) + " · " : "";
-      return '<li data-tone="' + tone + '" data-faction="' + (item.side || game.human) + '"><time>' +
+      return '<li data-tone="' + tone + '" data-faction="' + (item.side || viewer) + '"><time>' +
         time(item.time) + '</time>' + esc(side + tr(item.key, ...item.args)) + '</li>';
     }).join("") : '<li>' + esc(tr(reportFilter ? "noFilteredReports" : "noReports")) + '</li>');
   }
@@ -638,9 +658,13 @@
     return g.elements.find(e => e.id === report.element && e.status === "air")?.pos ?? M.getPosition(g);
   }
 
+  // Polling replaces the report objects even when the alert is unchanged.
+  const urgentKey = item => JSON.stringify([item.time, item.key, item.unit, item.element, item.args]);
+
   function renderUrgent(reports) {
     const latest = reports.find(item => urgentEvents.has(item.key) && (!reportFilter || reportTone(item) === reportFilter));
-    shownUrgent = game.phase === "play" && latest && latest !== dismissedUrgent && game.time - latest.time <= urgentMinutes ? latest : null;
+    shownUrgent = game.phase === "play" && latest && game.time - latest.time <= urgentMinutes &&
+      urgentKey(latest) !== dismissedUrgent ? latest : null;
     const banner = $("urgent-report");
     const text = $("urgent-text");
     banner.hidden = !shownUrgent;
@@ -674,7 +698,7 @@
   });
 
   $("dismiss-urgent").addEventListener("click", () => {
-    dismissedUrgent = shownUrgent;
+    if (shownUrgent) dismissedUrgent = urgentKey(shownUrgent);
     renderUrgent(game.events[game.human]);
     canvas.focus({ preventScroll: true });
   });
@@ -2786,7 +2810,12 @@
   });
   $("contacts").addEventListener("click", event => {
     const b = event.target.closest("button[data-key]");
-    if (b) contactAction(b.dataset.key);
+    if (!b) return;
+    const key = b.dataset.key;
+    const frame = replayFrame();
+    if (!frame || key === "midway") return contactAction(key);
+    const contact = frame.contacts[replayView]?.find(c => replayContactKey(c) === key);
+    if (contact) contactAction(contact.id);
   });
   $("actions").addEventListener("click", event => {
     const b = event.target.closest("button[data-key]");
@@ -2879,6 +2908,13 @@
 
   function moveReplayTo(index) {
     if (index === replayIndex) return;
+    // Do not carry a later identification back to an anonymous sighting,
+    // or restore a marker after its contact disappeared from the history.
+    if (marked && marked !== "midway") {
+      const sighting = frame => frame.contacts[replayView]?.find(c => c.id === marked);
+      const next = sighting(history[index]);
+      if (!next || (!next.label && sighting(replayFrame())?.label)) marked = null;
+    }
     replayIndex = index;
     const frame = replayFrame();
     for (const id of selection) {
