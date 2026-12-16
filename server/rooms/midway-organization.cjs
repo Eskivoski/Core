@@ -32,6 +32,44 @@ function localRequest(req) {
     !Object.keys(req.headers).some(key => key === "forwarded" || key.startsWith("x-forwarded-"));
 }
 
+function configure(env, { host, origin, basePath, proxyIp, canonicalIp, publicDemo, pilotLogin, supabase, payments }) {
+  const flag = name => {
+    const value = env[name] ?? "0";
+    if (value !== "0" && value !== "1") throw new Error(name + " must be 0 or 1");
+    return value === "1";
+  };
+  const remote = flag("MIDWAY_REMOTE_ORGANIZATION");
+  const grouping = flag("MIDWAY_REMOTE_GROUPING");
+  if (grouping && !remote) throw new Error("MIDWAY_REMOTE_GROUPING requires MIDWAY_REMOTE_ORGANIZATION");
+  const pilot = env.MIDWAY_PILOT_ORGANIZATION === "1";
+  const pilotGrouping = env.MIDWAY_PILOT_GROUPING === "1";
+  if (remote) {
+    if (pilot || pilotGrouping) throw new Error("Do not mix remote and pilot organization options");
+    const url = env.PUBLIC_ORIGIN && new URL(env.PUBLIC_ORIGIN);
+    if (!supabase || !payments || publicDemo || pilotLogin || host !== "127.0.0.1" || !basePath || !proxyIp ||
+        url?.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+      throw new Error("Remote Midway organization requires verified email, P1, HTTPS and a trusted proxy");
+    }
+  }
+  const local = localPilot({
+    enabled: pilot, host, origin, proxyIp, publicDemo, authUrl: env.MIDWAY_SUPABASE_AUTH_URL,
+    paymentsFile: env.MIDWAY_PAYMENTS_FILE, environment: env.NODE_ENV
+  });
+  return {
+    grouping: grouping || (local && pilotGrouping),
+    // Apply the same mode boundary before recovery (including retention) and creation.
+    supports: room => local || (remote && room.mode === "pvp" && room.scenario?.id === "midway-1942"),
+    // Transport only. The regular P1 and seat checks still apply to every room.
+    allowsRequest(req) {
+      if (local) return localRequest(req);
+      if (!remote) return true;
+      const protocol = req.headers["x-forwarded-proto"];
+      return canonicalIp(req.socket.remoteAddress) === proxyIp && Boolean(canonicalIp(req.headers["x-midway-client-ip"])) &&
+        (protocol === undefined || protocol === "https");
+    }
+  };
+}
+
 const versions = { saveVersion: 2, historyVersion: 2 };
 const formats = new WeakMap();
 
@@ -88,4 +126,4 @@ function changedHome(room) {
   return previous.length !== Object.keys(flights).length || previous.some(g => g.home !== flights[g.id]?.home);
 }
 
-module.exports = { localPilot, localRequest, initialize, recover, submit, changedHome, available: organization.available };
+module.exports = { configure, localPilot, localRequest, initialize, recover, submit, changedHome, available: organization.available };
