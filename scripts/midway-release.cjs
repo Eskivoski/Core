@@ -1,0 +1,240 @@
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { isDeepStrictEqual: same, parseArgs } = require("node:util");
+const { verifySource, readManifest, verifyTree, regular, newDestination, sha256, write } = require("./pilot-release.cjs");
+const { createCatalog } = require("../server/scenario-catalog.cjs");
+const { instances } = require("../server/adapters/midway-1942/content.cjs");
+
+const format = "eskivoski.midway.runtime.v1";
+const canonical = "b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de";
+const inventory = "scripts/midway-runtime-files.json";
+const settings = "Website/midway-settings.js";
+const installedSettings = "Website/pilot-settings.js";
+const destination = key => key === settings ? installedSettings : key;
+const encode = value => JSON.stringify(value, null, 2) + "\n";
+const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+const fail = message => { throw new Error(message); };
+
+// Inventories select reviewed files. Neither a directory nor a new sibling
+// inherits permission from an existing file.
+const allowed = {
+  Core: new Set([
+    "engine/modules/aeronaval/flight-operations.js", "engine/modules/aeronaval/midway-engine.js",
+    "interface/web/engine.js", "interface/web/favicon.ico", "interface/web/game.js",
+    "interface/web/index.html", "interface/web/interface.js", "interface/web/text.js",
+    ...["computer", "content", "counters", "operational-groups", "organization", "organization-recovery",
+      "recovery", "simulation"].map(name => "server/adapters/midway-1942/" + name + ".cjs"),
+    ...["invitations", "paypal", "policy", "supabase"].map(name => "server/authorization/" + name + ".cjs"),
+    "server/map-chart.cjs", "server/midway-service.cjs", "server/room-format.cjs",
+    "server/rooms/midway-organization.cjs", "server/scenario-adapters.cjs",
+    "server/scenario-catalog.cjs", "server/scenario-content.cjs", "server/server.cjs"
+  ]),
+  Website: new Set([
+    "cookie-preferences.js", "index.html", "midway-settings.js", "pilot-access.js", "policies.html",
+    "scenario-routes.js", "scenarios.js", "site.js", "styles.css",
+    "assets/artwork/access-pack-binoculars.png", "assets/artwork/homepage-hero-pacific.png",
+    "assets/artwork/welcome-pack-generals-map-table-wide.jpg",
+    ...["ardenne", "battle-of-britain", "desert-war", "midway"].flatMap(name =>
+      [443, 886].map(size => "assets/artwork/cards/scenario-" + name + "-" + size + ".png")),
+    "assets/branding/eskivoski-1024.webp", "assets/branding/favicon.ico",
+    "assets/fonts/libre-baskerville-700.woff2", "assets/fonts/librebaskerville-OFL.txt",
+    "assets/fonts/source-sans-3.woff2", "assets/fonts/sourcesans3-OFL.txt"
+  ])
+};
+
+const runtimePaths = new Set(Object.entries(allowed).flatMap(([name, paths]) =>
+  [...paths].map(file => destination(name + "/" + file))));
+
+function repositories(value) {
+  const result = {};
+  for (const name of ["Core", "Website", "Library"]) {
+    const { commit, tree } = value[name];
+    if (![commit, tree].every(id => typeof id === "string" && /^[a-f0-9]{40}$/.test(id))) {
+      fail("Invalid Git identity for " + name);
+    }
+    result[name] = { commit, tree };
+  }
+  if (!same(value, result)) fail("Unexpected repository metadata");
+  return result;
+}
+
+function read(root, files, key) {
+  if (!Object.hasOwn(files, key)) fail("Missing reviewed file: " + key);
+  const bytes = regular(path.join(root, key));
+  if (sha256(bytes) !== files[key]) fail("Content changed: " + key);
+  return bytes;
+}
+
+function json(root, files, key) {
+  const bytes = read(root, files, key);
+  try {
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    fail("Invalid JSON: " + key);
+  }
+}
+
+function selectComponent(name, list) {
+  if (!Array.isArray(list) || !list.length) fail("Expected a nonempty inventory for " + name);
+  return list.map((file, index) => {
+    if (!allowed[name].has(file)) fail("Unapproved " + name + " inventory entry at index " + index);
+    if (index && list[index - 1] >= file) fail("Expected sorted unique paths in " + name);
+    return name + "/" + file;
+  });
+}
+
+// The reader indexes unit types by ID. Check references against the pinned
+// file map before letting it resolve any artwork or scenario data on disk.
+function selectLibrary(root, files, expected) {
+  const base = "Library/scenarios/midway-1942/";
+  const scenario = base + "scenario.json";
+  const manifest = json(root, files, scenario);
+  const selected = new Set([scenario, "Library/units/visual-profiles.json", "Library/units/naval/silhouettes/carrier.svg"]);
+  const assets = { deployment: "deployment/units.json", balance: "deployment/balance.json",
+    map: "map.json", objectives: "objectives.json" };
+  for (const [field, file] of Object.entries(assets)) {
+    if (manifest[field]?.file !== file) fail("Unexpected Midway reference: " + field);
+    selected.add(base + file);
+  }
+  const deployment = json(root, files, base + assets.deployment);
+  const used = new Set(instances(deployment).map(entry => entry.typeId));
+  const resolved = new Set();
+  for (const key of Object.keys(files)) {
+    const match = /^Library\/units\/(air|land|naval)\/([\w-]+)\.json$/.exec(key);
+    if (!match) continue;
+    const unit = json(root, files, key);
+    if (!used.has(unit.id)) continue;
+    if (resolved.has(unit.id)) fail("Duplicate Midway unit: " + key);
+    resolved.add(unit.id);
+    const [, category, name] = match;
+    const shape = unit.kind === "island" ? "island" : name;
+    if (unit.id !== "ww2-pacific." + name ||
+        unit.silhouette !== "units/" + category + "/silhouettes/" + shape + ".svg") {
+      fail("Unexpected Midway unit or silhouette: " + key);
+    }
+    selected.add(key);
+    selected.add("Library/" + unit.silhouette);
+  }
+  if (resolved.size !== used.size) fail("Unknown unit ID in Midway deployment");
+  for (const key of selected) if (!Object.hasOwn(files, key)) fail("Missing Midway resource: " + key);
+
+  // Use only the operator's trusted Core, even when checking a complete V05.
+  const { metadata } = createCatalog({ library: path.join(root, "Library") }).main.current.format;
+  if (metadata.definition.sha256 !== canonical || !same(metadata, expected)) fail("Unexpected Midway definition or format");
+  return [...selected];
+}
+
+function checkComponents(root, files, origins) {
+  const paths = origins ? [...origins.keys()] : Object.keys(files);
+  for (const key of ["Core/server/midway-service.cjs", "Core/server/server.cjs", "Core/interface/web/index.html",
+    "Core/engine/modules/aeronaval/midway-engine.js", "Core/engine/modules/aeronaval/flight-operations.js",
+    "Website/index.html", "Website/site.js", "Website/styles.css"]) {
+    if (!paths.includes(key)) fail("Missing runtime entry: " + key);
+  }
+  if (!paths.includes(installedSettings) && read(root, files, "Website/site.js").includes("pilot-settings.js")) {
+    fail("Missing runtime settings for Website/site.js");
+  }
+  for (const key of paths) {
+    if (/\.(c?js|html|css)$/.test(key) && /infotec\.cc/i.test(read(root, files, origins?.get(key) ?? key))) {
+      fail("Laboratory settings are not portable: " + key);
+    }
+  }
+}
+
+// Resolve each existing component separately so a junction followed by ".."
+// cannot disappear through lexical normalization.
+function directory(input, output = false) {
+  const windows = process.platform === "win32";
+  const root = path.parse(input).root;
+  if (windows && root && !/^[a-z]:[\\/]$/i.test(root)) fail("Use a local drive path");
+  const parts = input.slice(root.length).split(windows ? /[\\/]/ : "/").filter(Boolean);
+  if (windows && parts.some(part => part !== "." && part !== ".." &&
+      (/[. ]$|:/.test(part) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(part)))) fail("Unsafe path component");
+  const name = output && parts.pop();
+  if (output && (!name || name === "." || name === "..")) fail("Expected a new output directory");
+  let current = root || process.cwd();
+  for (const part of parts) {
+    current = path.join(current, part);
+    if (!fs.lstatSync(current).isDirectory()) fail("Expected an unlinked directory");
+  }
+  const parent = fs.realpathSync.native(current);
+  return output ? path.join(parent, name) : parent;
+}
+
+function verify(root, expected) {
+  const manifest = readManifest(root, expected);
+  const { sourceManifestSha256, scenario, files } = manifest;
+  if (manifest.format !== format || !digest(sourceManifestSha256)) fail("Invalid runtime manifest");
+  const keys = Object.keys(files);
+  const selected = [];
+  for (const key of keys) {
+    if (runtimePaths.has(key)) selected.push(key);
+    else if (!/^Library\/(?:[\w-]+\/)*[\w-]+\.(json|svg)$/.test(key)) fail("Unexpected runtime path");
+  }
+  verifyTree(root, files);
+  checkComponents(root, files);
+  selected.push(...selectLibrary(root, files, scenario));
+  const checked = { format, sourceManifestSha256, repositories: repositories(manifest.repositories), scenario,
+    files: Object.fromEntries(selected.sort().map(key => [key, files[key]])) };
+  if (sha256(encode(checked)) !== expected) fail("Unexpected runtime inventory or manifest encoding");
+  return { manifestSha256: expected, fileCount: keys.length };
+}
+
+function build(source, sourceManifestSha256, out) {
+  const relative = path.relative(source, out);
+  if (!relative || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep))) {
+    fail("Output overlaps the source");
+  }
+  const input = verifySource(source, sourceManifestSha256);
+  const scenario = input.scenarios["midway-1942"];
+  const origins = Object.keys(allowed).flatMap(name =>
+    selectComponent(name, json(source, input.files, name + "/" + inventory)));
+  origins.push(...selectLibrary(source, input.files, scenario));
+  const plan = new Map();
+  for (const key of origins) {
+    const target = destination(key);
+    if (plan.has(target)) fail("Runtime path collision: " + target);
+    if (!Object.hasOwn(input.files, key)) fail("Missing reviewed file: " + key);
+    plan.set(target, key);
+  }
+  checkComponents(source, input.files, plan);
+  const files = Object.fromEntries([...plan.keys()].sort().map(key => [key, input.files[plan.get(key)]]));
+  const bytes = encode({ format, sourceManifestSha256, repositories: repositories(input.repositories), scenario, files });
+  const root = newDestination(out);
+  try {
+    for (const [target, origin] of plan) {
+      const file = path.join(root, target);
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+      write(file, read(source, input.files, origin));
+    }
+    write(path.join(root, "manifest.json"), bytes);
+    const result = verify(root, sha256(bytes));
+    verifySource(source, sourceManifestSha256);
+    return result;
+  } catch (error) {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+    throw error;
+  }
+}
+
+function main([command, ...args]) {
+  if (!["build", "verify"].includes(command)) fail("Expected build or verify. See docs/l03-midway-release.md");
+  const keys = command === "build" ? ["source", "sha256", "out"] : ["dir", "sha256"];
+  const options = Object.fromEntries(keys.map(key => [key, { type: "string", multiple: true }]));
+  const { values } = parseArgs({ options, args });
+  for (const key of keys) {
+    if (values[key]?.length !== 1 || !values[key][0].trim()) fail("Supply --" + key + " exactly once");
+    values[key] = values[key][0];
+  }
+  return command === "build" ? build(directory(values.source), values.sha256, directory(values.out, true)) :
+    verify(directory(values.dir), values.sha256);
+}
+
+try {
+  console.log(JSON.stringify(main(process.argv.slice(2))));
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}
