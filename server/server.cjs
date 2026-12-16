@@ -95,11 +95,10 @@ if ((publicDemo || payments) && (!supabase || pilotLogin || !basePath || host !=
 if (pilotLogin && (host !== "127.0.0.1" || proxyIp || (origin && new URL(origin).hostname !== "127.0.0.1"))) {
   throw new Error("Pilot reference entry is only available on a local, unproxied server");
 }
-const organizationEnabled = organization.localPilot({
-  enabled: process.env.MIDWAY_PILOT_ORGANIZATION === "1", host, origin, proxyIp, publicDemo,
-  authUrl: supabaseSettings.url, paymentsFile, environment: process.env.NODE_ENV
+const organizationPolicy = organization.configure(process.env, {
+  host, origin, basePath, proxyIp, canonicalIp, publicDemo, pilotLogin, supabase, payments
 });
-const groupingEnabled = organizationEnabled && process.env.MIDWAY_PILOT_GROUPING === "1";
+const groupingEnabled = organizationPolicy.grouping;
 const recordFrame = groupingEnabled ? grouping.withGroups(capture, contextOf) : capture;
 const lifetime = 7 * 24 * 3600_000;
 const disconnectGrace = 12_000;
@@ -160,7 +159,7 @@ for (const name of fs.readdirSync(dataDir).filter(name => /^[a-f0-9]{24}\.bin$/.
   let room;
   try {
     room = v8.deserialize(fs.readFileSync(file));
-    if (room?.organization) organization.recover(catalog.context(room), room, id, organizationEnabled);
+    if (room?.organization) organization.recover(catalog.context(room), room, id, organizationPolicy.supports(room));
     else catalog.recover(room, id);
     // Retention applies only to files this process can actually recover.
     if (Date.now() - Math.max(room.activeAt, room.lastOrganizationAt ?? 0) > lifetime) {
@@ -339,7 +338,7 @@ function create(context, side, speed, mode, accountId) {
     pauseVote: null, paused: false, pauseReason: null, speed, version: 0, clock: 0, activeAt: Date.now(),
     seen: { [side]: Date.now() }, history: [], state: M.create({ human: side, computerSide, demo: mode === "demo" })
   };
-  if (organizationEnabled) organization.initialize(context, room, recordFrame);
+  if (organizationPolicy.supports(room)) organization.initialize(context, room, recordFrame);
   persist(room);
   rooms.set(room.id, room);
   return { room, hostKey };
@@ -744,7 +743,7 @@ async function dispatch(req, res) {
       .replace("{{MIDWAY_CONFIGURATION}}", resource("midway-configuration.js"))
       .replace("{{MIDWAY_ART}}", resource("unit-art.js")));
   }
-  if (organizationEnabled && scenarioId === "midway-1942" && !organization.localRequest(req)) {
+  if (scenarioId === "midway-1942" && !organizationPolicy.allowsRequest(req)) {
     return json(res, 403, { error: "access" });
   }
   if (req.method === "POST" && pathname === "/api/partidas") {
