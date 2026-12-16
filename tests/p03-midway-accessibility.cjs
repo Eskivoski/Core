@@ -207,13 +207,15 @@ test("P03 finished Midway room from Play, replay and return to lobby", { timeout
       await activate(page, loc("#replay-toggle"), touch);
       await focused(loc("#replay-view"));
       assert.equal(await room.getByRole("combobox", { name: perspective, exact: true }).count(), 1);
-      assert.match(await loc("#replay-position").ariaSnapshot(), /\d\d:\d\d:\d\d/);
+      const timeline = loc("#replay-position");
+      assert.match(await timeline.ariaSnapshot(), /^- slider ".+":/);
+      const opening = await timeline.getAttribute("aria-valuetext");
+      assert.match(opening, /^\d\d:\d\d:\d\d$/);
       if (!touch) {
-        await loc("#replay-position").focus();
-        const opening = await loc("#replay-position").getAttribute("aria-valuetext");
+        await timeline.focus();
         await page.keyboard.press("End");
-        assert.notEqual(await loc("#replay-position").getAttribute("aria-valuetext"), opening);
-        await focused(loc("#replay-position"));
+        assert.notEqual(await timeline.getAttribute("aria-valuetext"), opening);
+        await focused(timeline);
       }
       if (locale === "pt-BR") await capture(page, "replay-pt-" + (touch ? "390" : "1440"));
       await activate(page, room.getByRole("button", { name: returnResult, exact: true }), touch);
