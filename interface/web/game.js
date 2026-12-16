@@ -466,10 +466,10 @@
       fleetMarkup += '<div class="base-row"' + (replay ? "" : ' draggable="true" data-base="' + esc(b.id) + '"') + '><button type="button" class="base-button' + (b.island ? " land-marker" : "") + '" data-faction="' + b.side + '" data-key="' + esc(b.id) + '" aria-pressed="' + selection.has(b.id) +
         '"><span class="unit-label">' + counterMarkup(b, shipIcon(b.kind, b.id)) + '<span class="base-name">' +
         esc(unitName(b.name)) + '</span></span><span class="state' + (b.hp <= 0 ? ' danger' : '') + '">' + desc + '</span></button>';
+      fleetMarkup += mapReturn(b.id);
       const rosterLabel = list.length + (show ? " −" : " +");
       fleetMarkup += '<button type="button" data-key="expand-' + esc(b.id) + '" class="base-toggle" aria-expanded="' + show +
-        '" aria-label="' + esc(rosterLabel + " · " + tr(show ? "collapseGroups" : "expandGroups", b.name)) + '">' + rosterLabel + '</button>';
-      fleetMarkup += mapReturn(b.id) + '</div>';
+        '" aria-label="' + esc(rosterLabel + " · " + tr(show ? "collapseGroups" : "expandGroups", b.name)) + '">' + rosterLabel + '</button></div>';
       if (!show) continue;
       for (const g of list) {
         const state = replay ? tr(g.state === "air" ? "airborne" : g.state === "lost" ? "lostUnit" : g.serviceBlocked ? "serviceBlocked" : g.state === "service" ? "rearming" : "replayOnBase", rearmTimer(g.until - replay.time)) : status(g);
