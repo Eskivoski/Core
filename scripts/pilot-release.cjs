@@ -16,11 +16,13 @@ const fail = message => { throw new Error(message); };
 // parts of a tree. In particular, keep runtime JSON out of source directories.
 const sources = {
   Core: [
+    /^scripts\/midway-runtime-files\.json$/,
     /^(docs|engine|interface|scripts|server|tests)\/.+\.(md|cjs|js|html|css|svg|ico)$/,
     /^interface\/(historical-air|circuit)\/assets\.json$/,
     /^tests\/fixtures\/(t05a\/(units\/air\/glider|scenarios\/t05a-circuit\/(balance|deployment|map|objectives|scenario))|t06a\/scenario)\.json$/
   ],
   Website: [
+    /^scripts\/midway-runtime-files\.json$/,
     /^[\w-]+\.(js|html|css)$/,
     /^(assets|fixtures)\/.+\.(md|txt|png|jpg|webp|ico|woff2)$/,
     /^(scripts|tests)\/.+\.(cjs|mjs)$/
@@ -154,12 +156,17 @@ function regular(file) {
   return fs.readFileSync(file);
 }
 
-function verify(root, expected) {
+function readManifest(root, expected) {
   if (!/^[a-f0-9]{64}$/.test(expected)) fail("Expected the trusted manifest SHA-256");
   if (!fs.lstatSync(root).isDirectory()) fail("Expected a candidate directory");
   const bytes = regular(path.join(root, "manifest.json"));
   if (sha256(bytes) !== expected) fail("Manifest checksum mismatch");
-  const { schema, repositories, scenarios, files } = JSON.parse(bytes);
+  return JSON.parse(bytes);
+}
+
+function verifySource(root, expected) {
+  const manifest = readManifest(root, expected);
+  const { schema, repositories, scenarios, files } = manifest;
   if (schema !== 1) fail("Unsupported manifest schema");
   for (const name of names) {
     const { commit, tree } = repositories[name];
@@ -174,20 +181,31 @@ function verify(root, expected) {
         !versions.every(value => Number.isSafeInteger(value) && value > 0)) fail("Invalid room metadata for " + id);
   }
 
-  // Derive the entire directory set, including case, from the pinned list.
-  // Never open paths taken directly from a candidate manifest.
-  const missing = new Set(Object.keys(files));
-  const directories = new Set();
-  for (const key of missing) {
+  for (const key of Object.keys(files)) {
     const name = key.split("/")[0];
     if (!names.includes(name)) fail("Invalid manifest path");
     checkPath(name, key.slice(name.length + 1));
+  }
+  verifyTree(root, files);
+  return manifest;
+}
+
+// Derive the entire directory set, including case, from the pinned list.
+// Never open paths taken directly from a candidate manifest.
+function verifyTree(root, files) {
+  const missing = new Set(Object.keys(files));
+  const directories = new Set();
+  for (const key of missing) {
     for (let dir = path.posix.dirname(key); dir !== "."; dir = path.posix.dirname(dir)) {
       directories.add(dir);
     }
   }
+  const paths = [...missing, ...directories, "manifest.json"];
+  if (new Set(paths.map(key => key.toLowerCase())).size !== paths.length) fail("Path collision");
   function visit(prefix) {
-    for (const entry of fs.readdirSync(path.join(root, prefix))) {
+    const entries = fs.readdirSync(path.join(root, prefix));
+    if (!prefix && !entries.includes("manifest.json")) fail("Missing file: manifest.json");
+    for (const entry of entries) {
       const key = prefix + entry;
       if (key === "manifest.json") continue;
       const file = path.join(root, key);
@@ -202,6 +220,10 @@ function verify(root, expected) {
   }
   visit("");
   if (missing.size) fail("Missing file: " + missing.values().next().value);
+}
+
+function verify(root, expected) {
+  const { files } = verifySource(root, expected);
   return { manifestSha256: expected, fileCount: Object.keys(files).length };
 }
 
@@ -250,9 +272,13 @@ function main([command, ...args]) {
   return command === "verify" ? verify(path.resolve(values.dir), values.sha256) : exportCandidate(values);
 }
 
-try {
-  console.log(JSON.stringify(main(process.argv.slice(2))));
-} catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
+module.exports = { verifySource, readManifest, verifyTree, regular, newDestination, sha256, write };
+
+if (require.main === module) {
+  try {
+    console.log(JSON.stringify(main(process.argv.slice(2))));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }
