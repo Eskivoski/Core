@@ -214,6 +214,17 @@ function persist(room) {
   fs.renameSync(file + ".tmp", file);
 }
 
+function deleteRoom(room) {
+  // Finish disk operations before dropping the live room. Leave the P1
+  // profile and sponsored invitation history intact.
+  const file = path.join(dataDir, room.id + ".bin");
+  fs.rmSync(file + ".tmp", { force: true });
+  fs.rmSync(file, { force: true });
+  rooms.delete(room.id);
+  for (const [digest, link] of links) if (link.room === room) links.delete(digest);
+  for (const seat of Object.values(room.seats)) migrations.delete(seat);
+}
+
 function presence(req) {
   return { at: Date.now(), session: payments && supabase.presence(req) };
 }
@@ -531,6 +542,7 @@ function consumeMigration(req, room) {
 async function migrate(req, res, room, seat) {
   if (!seat) return json(res, 401, { error: "seat" });
   await refreshRoom(req, room);
+  if (rooms.get(room.id) !== room) return json(res, 404, { error: "missing" });
   if (!access.room(req, room, seat.side)) return json(res, 403, { error: "access" });
   res.appendHeader("Set-Cookie", cookie(room, seat.key));
   return json(res, 200, { migrated: true });
@@ -806,6 +818,7 @@ async function dispatch(req, res) {
       const side = seatedSide(req, room);
       if (side) {
         await refreshRoom(req, room);
+        if (rooms.get(room.id) !== room) return json(res, 404, { error: "missing" });
         if (!access.room(req, room, side)) return json(res, 403, { error: "access" });
       } else if (!(installed ? linkKind(room) : room.invitation)) return json(res, 404, { error: "missing" });
     }
@@ -855,7 +868,7 @@ async function dispatch(req, res) {
     return json(res, 201, { id: room.id, scenario: room.scenario }, { "Set-Cookie": cookie(room, hostKey) });
   }
 
-  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|link|orden|repeticion|chat|migrar|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
+  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|link|delete|orden|repeticion|chat|migrar|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
   const room = match && rooms.get(match[1]);
   if (!room || contextOf(room).route !== route) return missingRoom(req, res, route, match?.[1]);
   const context = contextOf(room);
@@ -864,6 +877,9 @@ async function dispatch(req, res) {
   // Parse before checking live permissions so a delayed POST cannot act with
   // a session/entitlement which expired while reading the request.
   const input = req.method === "POST" ? await body(req) : null;
+  // A concurrent deletion can win while reading a body or refreshing P1.
+  // Recheck identity after each wait before serving or saving this room.
+  if (rooms.get(room.id) !== room) return json(res, 404, { error: "missing" });
   if (!matchesInput(input, room.scenario.id, room.id)) return json(res, 404, { error: "scenario" });
   if (endpoint === "migrar") {
     if (req.method !== "POST" || route !== catalog.main || room.players || !supabase?.account(req)) {
@@ -873,28 +889,36 @@ async function dispatch(req, res) {
     return migrate(req, res, room, consumeMigration(req, room));
   }
   let side = seatedSide(req, room);
-  if (endpoint === "link") {
+  if (endpoint === "link" || endpoint === "delete") {
     if (!installed || req.method !== "POST" || input?.scenarioId !== scenarioId) {
       return json(res, 404, { error: "missing" });
     }
-    if (!expectedView || side !== room.hostSide) return json(res, 403, { error: "access" });
+    if (!expectedView || side !== room.hostSide || !room.players ||
+        (input.side !== undefined && input.side !== side)) return json(res, 403, { error: "access" });
+    if (endpoint === "delete" && input.confirm !== true) return json(res, 400, { error: "confirm" });
     await refreshRoom(req, room);
-    const kind = linkKind(room);
+    if (rooms.get(room.id) !== room) return json(res, 404, { error: "missing" });
     const session = supabase.presence(req);
-    if (!kind || rooms.get(room.id) !== room || supabase.viewTag(req) !== expectedView ||
+    if (supabase.viewTag(req) !== expectedView ||
         !session?.key || !access.room(req, room, side)) return json(res, 403, { error: "access" });
+    if (endpoint === "delete") {
+      deleteRoom(room);
+      return json(res, 200, { deleted: true });
+    }
+    const kind = linkKind(room);
+    if (!kind) return json(res, 403, { error: "access" });
     return json(res, 200, issueLink(session, room, kind));
   }
   if (endpoint === "entrar" && req.method === "POST") {
     const usingLink = installed && (input?.invite !== undefined || input?.return !== undefined);
     if (supabase?.account(req) && (side || usingLink || (room.invitation && input?.invite === room.invitation))) {
       await refreshRoom(req, room);
+      if (rooms.get(room.id) !== room) return json(res, 404, { error: "missing" });
     }
     side = seatedSide(req, room);
     // Re-evaluate the live seat and issuer after asynchronous entitlement
     // checks. Admission, quota charging and binding below are synchronous.
-    if (installed && (!side || usingLink) &&
-        (rooms.get(room.id) !== room || !validLink(room, side, input))) {
+    if (installed && (!side || usingLink) && !validLink(room, side, input)) {
       return json(res, 403, { error: "invite" });
     }
     if (input?.side !== undefined && input.side !== (side ?? M.other(room.hostSide))) {
@@ -933,6 +957,7 @@ async function dispatch(req, res) {
   }
   const assetRequest = req.method === "GET" && endpoint.endsWith(".js");
   if (side) await refreshRoom(req, room);
+  if (rooms.get(room.id) !== room) return json(res, 404, { error: "missing" });
   if (!side || !access.room(req, room, side)) {
     if (payments && side && room.seen[side]?.session?.key === supabase.sessionKey(req)) {
       delete room.seen[side];

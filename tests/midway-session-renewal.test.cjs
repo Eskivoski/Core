@@ -8,8 +8,8 @@ const http = require("node:http");
 const path = require("node:path");
 const { test } = require("node:test");
 const { setTimeout: wait } = require("node:timers/promises");
-const { deserialize } = require("node:v8");
-const { remote, both } = require("./fixtures/l04/remote.cjs");
+const { deserialize, serialize } = require("node:v8");
+const { remote, both, basePath } = require("./fixtures/l04/remote.cjs");
 const { library, midway } = require("./scenario-fixture.cjs");
 
 // Only wall time moves. Keep the simulation timer, service and TLS proxy real.
@@ -100,6 +100,167 @@ async function installation(t, flags = both) {
   };
   return { ...p, restart, link };
 }
+
+const deletion = { scenarioId: midway, confirm: true };
+
+test("Deletion requires the installed service, explicit consent and the verified host view", async t => {
+  const { restart, login, create, link, view, server, at } = await installation(t);
+  const pilot = await login("host");
+  const room = await create(pilot);
+  const headers = async cookie => ({ "X-Midway-View": await view(cookie) });
+  await room.call("delete", pilot, deletion, 404, await headers(pilot));
+  await restart();
+  const host = await login("host"), guest = await login("one"), stranger = await login("two");
+  const auth = await headers(host);
+  await room.call("entrar", guest, { invite: await link(room, host, "invite") });
+  const before = room.bytes();
+  await room.call("delete", host, undefined, 404, auth);
+  await room.call("delete", host, deletion, 403);
+  await room.call("delete", host, deletion, 403, { ...auth, "X-Midway": "0" });
+  await room.call("delete", host, deletion, 403, { ...auth, Origin: "https://other.example.test" });
+  await room.call("delete", host, { confirm: true }, 404, auth);
+  await room.call("delete", host, { ...deletion, scenarioId: "other" }, 404, auth);
+  for (const confirm of [undefined, false, 1, "true"]) {
+    await room.call("delete", host, { ...deletion, confirm }, 400, auth);
+  }
+  await room.call("delete", room.seat, deletion, 401, auth);
+  await room.call("delete", guest, deletion, 401, auth);
+  await room.call("delete", guest, deletion, 403, await headers(guest));
+  await room.call("delete", guest, { ...deletion, side: "us" }, 403, await headers(guest));
+  await room.call("delete", stranger + "; " + room.seat, deletion, 403, await headers(stranger));
+  at(61);
+  const otherHost = await login("host");
+  await room.call("delete", otherHost, deletion, 401, auth);
+  server.host.enabled = false;
+  server.saveStore();
+  await room.call("delete", host, deletion, 403, auth);
+  server.host.enabled = true;
+  server.saveStore();
+  at(3601);
+  await room.call("delete", host, deletion, 401, auth);
+  assert.ok(room.bytes().equals(before));
+});
+
+test("Deleting a live game closes both seats and a delayed write without refunding sponsorship", async t => {
+  const { restart, login, create, link, view, server, list, request } = await installation(t);
+  await restart();
+  const host = await login("host"), guest = await login("one");
+  const auth = { "X-Midway-View": await view(host) };
+  const room = await create(host), other = await create(host);
+  const otherBytes = other.bytes();
+  const invite = await link(other, host, "invite");
+  await room.call("entrar", guest, { invite: await link(room, host, "invite") });
+  const back = await link(room, host, "return");
+  await room.act(host, { kind: "ready" });
+  assert.equal((await room.act(guest, { kind: "ready" })).game.phase, "play");
+  const db = path.join(server.saves, "profiles-and-invitations.sqlite");
+  const profiles = fs.readFileSync(db);
+  fs.writeFileSync(room.file + ".tmp", room.bytes());
+
+  // Hold a valid guest chat POST open after the listener accepts its headers.
+  const pending = http.request(server.origin + basePath + room.api + "/chat", {
+    method: "POST", signal: AbortSignal.timeout(5000), headers: { Expect: "100-continue",
+      Cookie: guest, "X-Midway": "1", "Content-Type": "application/json", "X-Midway-Client-IP": "127.0.0.1" }
+  });
+  t.after(() => pending.destroy());
+  await once(pending, "continue");
+  const { data, headers } = await request(room.api + "/delete", host, deletion, 200, auth);
+  assert.deepEqual(data, { deleted: true });
+  assert.equal(headers["cache-control"], "no-store");
+  const response = once(pending, "response");
+  pending.end(JSON.stringify({ id: randomUUID(), message: "Too late" }));
+  const [late] = await response;
+  late.resume();
+  assert.equal(late.statusCode, 404);
+  assert.ok(!fs.existsSync(room.file) && !fs.existsSync(room.file + ".tmp"));
+  for (const cookie of [host, guest]) {
+    await room.view(cookie, 404);
+    await room.call("repeticion", cookie, undefined, 404);
+    await request("/partida/" + room.id, cookie, undefined, 404);
+  }
+  await room.call("entrar", guest, { return: back }, 404);
+  await room.call("link", host, { scenarioId: midway }, 404, auth);
+  await room.call("delete", host, deletion, 404, auth);
+  assert.deepEqual(await list(guest), []);
+  assert.deepEqual(await list(host), [other.id]);
+  assert.ok(fs.readFileSync(db).equals(profiles) && other.bytes().equals(otherBytes));
+  assert.ok(await link(other, host, "invite") === invite);
+  await restart();
+  const renewed = await login("host");
+  assert.deepEqual(await list(renewed), [other.id]);
+  assert.deepEqual(await list(await login("one")), []);
+  assert.equal((await other.view(renewed)).invitationQuota.used, 1);
+  await room.view(renewed, 404);
+  assert.ok(!fs.existsSync(room.file));
+});
+
+test("Host deletion covers waiting, paused and finished games across modes", async t => {
+  const { restart, login, create, link, view, server, list } = await installation(t, {});
+  await restart();
+  const host = await login("host");
+  const auth = { "X-Midway-View": await view(host) };
+  const waiting = await create(host), solo = await create(host, "ai"), demo = await create(host, "demo");
+  const invite = await link(waiting, host, "invite");
+  await waiting.call("delete", host, deletion, 200, auth);
+  await waiting.call("entrar", await login("one"), { invite }, 404);
+  await solo.act(host, { kind: "ready" });
+  assert.ok((await solo.act(host, { kind: "pause", paused: false })).paused);
+  await solo.call("delete", host, deletion, 200, auth);
+  await demo.act(host, { kind: "ready" });
+  await server.stop();
+  const saved = deserialize(demo.bytes());
+  Object.assign(saved.state, { phase: "end", time: saved.history.at(-1).time,
+    results: { winner: "draw", us: 0, jp: 0 } });
+  fs.writeFileSync(demo.file, serialize(saved));
+  await restart();
+  const owner = await login("host");
+  await demo.call("repeticion", owner);
+  await demo.call("delete", owner, deletion, 200, { "X-Midway-View": await view(owner) });
+  await demo.call("repeticion", owner, undefined, 404);
+  await restart();
+  assert.deepEqual(await list(await login("host")), []);
+  for (const game of [waiting, solo, demo]) assert.ok(!fs.existsSync(game.file));
+});
+
+test("Deletion takes both embedded and direct boards back to My Games on the next poll",
+  { skip: !process.env.CHROME_BIN }, async t => {
+    const { chromium } = require("playwright");
+    const { origin, restart, login, create, link, view } = await installation(t);
+    await restart();
+    const host = await login("host"), guest = await login("one");
+    const room = await create(host);
+    await room.call("entrar", guest, { invite: await link(room, host, "invite") });
+    const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+    t.after(() => browser.close());
+    const pages = [];
+    for (const cookie of [host, guest]) {
+      const page = await browser.newPage({ ignoreHTTPSErrors: true });
+      page.setDefaultTimeout(10000);
+      const [name, value] = cookie.split("=");
+      await page.context().addCookies([{ name, value, url: origin, secure: true, httpOnly: true }]);
+      // Only stand in for the Website shell. All board and API requests reach Core.
+      const embedded = cookie === host;
+      let showBoard = embedded;
+      await page.route(url => url.pathname === "/", route => {
+        const body = showBoard ? '<iframe data-demo-frame src="' + room.url + '"></iframe>' : "<h1>My Games</h1>";
+        showBoard = false;
+        return route.fulfill({ contentType: "text/html", body });
+      });
+      await page.goto(embedded ? origin + "/#play=" + encodeURIComponent(room.url.slice(origin.length)) : room.url);
+      const board = embedded ? page.frameLocator("iframe") : page;
+      await board.locator("#game-area").waitFor();
+      pages.push(page);
+    }
+    const missing = pages.map(page => page.waitForResponse(response =>
+      new URL(response.url()).pathname === basePath + room.api + "/estado" && response.status() === 404));
+    await room.call("delete", host, deletion, 200, { "X-Midway-View": await view(host) });
+    await Promise.all(missing);
+    for (const page of pages) {
+      await page.waitForURL(origin + "/#my-games");
+      await page.getByRole("heading", { name: "My Games" }).waitFor();
+      assert.equal(await page.locator("iframe, #game-area").count(), 0);
+    }
+  });
 
 test("Installed links follow one verified session, including renewal, logout, replacement and expiry", async t => {
   const { restart, at, login, request, view, create, link, provider } = await installation(t);
