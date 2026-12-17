@@ -71,6 +71,8 @@ function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDom
   // token goes into a cookie, a room or a log. The handle never outlives
   // its server-side authorization and is replaced on every new sign-in.
   const active = new Map();
+  // Signed, non-renewable sessions have no handle to delete on sign-out.
+  const revoked = new Map();
   function discard(session) {
     active.delete(session.mac);
     session.refresh = null;
@@ -102,7 +104,7 @@ function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDom
     const match = sessionPattern.exec(req.headers.cookie ?? "");
     if (!match) return null;
     const [, value, id, expiry, key, developerEmail, publicEmail, mac] = match;
-    if (Number(expiry) <= Date.now() / 1000) return null;
+    if (Number(expiry) <= Date.now() / 1000 || revoked.has(mac)) return null;
     const encodedEmail = developerEmail ?? publicEmail;
     return timingSafeEqual(Buffer.from(mac, "hex"), Buffer.from(signature(value), "hex"))
       ? { account: "supabase:" + id, key: key ?? null, mac, expiresAt: Number(expiry) * 1000,
@@ -128,30 +130,32 @@ function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDom
       // An authoritative rejection still withdraws the test grant if
       // the request crossed the local deadline while waiting for Auth.
       discard(entry);
-      payments.forgetSession(entry.account, entry.key);
+      payments.forgetSession(entry.account, entry.key, true);
     }
   }
 
   return {
     sweep() {
       for (const entry of active.values()) if (entry.expiresAt <= Date.now()) discard(entry);
+      for (const [mac, expiry] of revoked) if (expiry <= Date.now()) revoked.delete(mac);
     },
     async renew(req, enabled, payments) {
       const entry = readSession(req);
       if (!entry?.refresh) return;
       if (!enabled(entry.account)) {
         discard(entry);
-        payments.forgetSession(entry.account, entry.key);
+        payments.forgetSession(entry.account, entry.key, true);
         return;
       }
       if (Date.now() < entry.renewAt) return;
       entry.pending ??= rotate(entry, enabled, payments).finally(() => { entry.pending = null; });
       await entry.pending;
     },
-    forget(req, payments) {
+    forget(req, payments, revokeSigned = false) {
       const entry = readSession(req);
       if (!entry) return;
       if (entry.refresh) discard(entry);
+      else if (revokeSigned) revoked.set(entry.mac, entry.expiresAt);
       payments.forgetSession(entry.account, entry.key);
     },
     // No HTTP request or provider token belongs in a persisted room.
@@ -159,7 +163,8 @@ function createSupabaseAuth({ url, key, secretFile, cookiePath, secure, emailDom
       const entry = readSession(req);
       if (!entry) return null;
       const { key, mac, expiresAt } = entry;
-      return { key, valid: entry.refresh ? now => now < active.get(mac)?.expiresAt : now => now < expiresAt };
+      return { key, valid: entry.refresh ? now => now < active.get(mac)?.expiresAt :
+        now => now < expiresAt && !revoked.has(mac) };
     },
     async send(email) {
       await post("/otp", { email: emailOf(email), create_user: true });

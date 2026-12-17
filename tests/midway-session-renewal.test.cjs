@@ -10,6 +10,7 @@ const { test } = require("node:test");
 const { setTimeout: wait } = require("node:timers/promises");
 const { deserialize } = require("node:v8");
 const { remote, both } = require("./fixtures/l04/remote.cjs");
+const { library, midway } = require("./scenario-fixture.cjs");
 
 // Only wall time moves. Keep the simulation timer, service and TLS proxy real.
 async function fixture(t, own = false) {
@@ -68,6 +69,187 @@ async function fixture(t, own = false) {
   const view = async cookie => (await p.request("/api/access", cookie)).headers["x-midway-view"];
   const list = async cookie => (await p.request("/api/partidas", cookie)).data.games.map(g => g.id);
   return { ...p, provider, secrets, at, restart, view, list };
+}
+
+// Reuse the HTTPS proxy, OTP provider and private files across an upgrade.
+// The installed entry point requires a sibling Library and external storage.
+async function installation(t, flags = both) {
+  const p = await fixture(t);
+  const { root, overrides, start } = p.server;
+  const runtime = path.join(root, "runtime");
+  for (const file of require("../scripts/midway-runtime-files.json")) {
+    const target = path.join(runtime, "Core", file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(path.join(__dirname, "..", file), target);
+  }
+  const data = path.join(runtime, "Library");
+  for (const dir of ["units", "scenarios/" + midway]) {
+    fs.cpSync(path.join(library, dir), path.join(data, dir), { recursive: true });
+  }
+  Object.assign(overrides, { PREVIOUS_BASE_PATHS: "", LIBRARY_DIR: data,
+    MIDWAY_REMOTE_ORGANIZATION: "0", MIDWAY_REMOTE_GROUPING: "0", ...flags });
+  const restart = () => start({ coreServer: path.join(runtime, "Core/server/midway-service.cjs") });
+  const link = async (room, host, kind) => {
+    const { headers, data } = await p.request(room.api + "/link", host, { scenarioId: midway }, 200,
+      { "X-Midway-View": await p.view(host) });
+    assert.equal(headers["cache-control"], "no-store");
+    assert.deepEqual(Object.keys(data).sort(), ["kind", "token"]);
+    assert.equal(data.kind, kind);
+    assert.ok(/^[a-f0-9]{64}$/.test(data.token));
+    return data.token;
+  };
+  return { ...p, restart, link };
+}
+
+test("Installed links follow one verified session, including renewal, logout, replacement and expiry", async t => {
+  const { restart, at, login, request, view, create, link, provider } = await installation(t);
+  await restart();
+  const host = await login("host");
+  const room = await create(host);
+  const tag = await view(host);
+  const post = (cookie, headers, body = { scenarioId: midway }, status = 403) =>
+    room.call("link", cookie, body, status, headers);
+  await post(host, {});
+  await post(host, { "X-Midway-View": tag, "X-Midway": "0" });
+  await post(host, { "X-Midway-View": tag }, {}, 404);
+  await post(host, { "X-Midway-View": tag }, { scenarioId: "other" }, 404);
+  const solo = await create(host, "ai");
+  await solo.call("link", host, { scenarioId: midway }, 403, { "X-Midway-View": tag });
+  const first = await link(room, host, "invite");
+  at(3490);
+  assert.ok(await link(room, host, "invite") === first);
+  assert.equal(provider.calls, 1);
+  at(3601);
+  const guest = await login("one");
+  await post(guest, { "X-Midway-View": tag }, undefined, 401);
+  await post(guest, { "X-Midway-View": await view(guest) });
+  const joined = await room.call("entrar", guest, { invite: first });
+  assert.equal(joined.game.human, "jp");
+  const back = await link(room, host, "return");
+  assert.ok(back !== first);
+  const otherSession = await login("host");
+  const other = await link(room, otherSession, "return");
+  assert.ok(other !== back);
+  await request("/api/access/email/logout", host, {});
+  await room.call("entrar", guest, { return: back }, 403);
+  await room.call("entrar", guest, { return: other });
+  const replacement = await request("/api/access/email/verify", otherSession,
+    { email: "host@example.test", token: "123456" });
+  const next = replacement.headers["set-cookie"][0].split(";")[0];
+  await room.call("entrar", guest, { return: other }, 403);
+  const current = await link(room, next, "return");
+  assert.ok(current !== back && current !== other);
+  at(7100);
+  await view(guest);
+  at(7202);
+  await room.call("entrar", guest, { return: current }, 403);
+  assert.equal((await room.view(guest)).game.human, "jp");
+});
+
+test("Only one account can claim the installed invitation and only acceptance spends quota", async t => {
+  const { restart, login, create, link, view, request, server, list } = await installation(t);
+  await restart();
+  const host = await login("host"), one = await login("one"), two = await login("two");
+  const room = await create(host), other = await create(host);
+  const before = room.bytes();
+  const invite = await link(room, host, "invite");
+  const second = await link(other, host, "invite");
+  assert.ok(second !== invite && await link(room, host, "invite") === invite);
+  assert.ok(room.bytes().equals(before) && deserialize(before).invitation === null);
+  const waiting = await room.view(host);
+  assert.equal(waiting.invite, null);
+  assert.equal(waiting.invitationQuota.used, 0);
+  const row = async cookie => (await request("/api/partidas", cookie)).data.games.find(g => g.id === room.id);
+  assert.deepEqual(await row(host), { id: room.id, scenario: waiting.scenario, mode: "pvp", side: "us",
+    phase: "setup", role: "host", joined: false, paused: false, updatedAt: deserialize(before).activeAt });
+  await room.call("entrar", one, {}, 403);
+  await room.call("entrar", one, { invite: second }, 403);
+  await room.call("entrar", one, { invite, return: invite }, 403);
+  await room.call("entrar", one, { return: invite }, 403);
+  await room.call("entrar", one, { invite, side: "us" }, 403);
+  await room.call("entrar", host, { invite }, 403);
+  server.host.enabled = false;
+  server.saveStore();
+  await room.call("entrar", one, { invite }, 403);
+  server.host.enabled = true;
+  server.saveStore();
+  const results = await Promise.all([one, two].map(async cookie => {
+    const response = await fetch(server.origin + "/play/midway" + room.api + "/entrar", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Midway": "1",
+        "X-Midway-Client-IP": "127.0.0.1", Cookie: cookie }, body: JSON.stringify({ invite })
+    });
+    await response.body.cancel();
+    return response.status;
+  }));
+  assert.deepEqual([...results].sort(), [200, 403]);
+  const [guest, stranger] = results[0] === 200 ? [one, two] : [two, one];
+  assert.deepEqual(await list(stranger), []);
+  assert.equal((await row(guest)).role, "guest");
+  assert.equal((await row(host)).joined, true);
+  await room.call("entrar", guest, { invite }, 403);
+  await room.call("link", guest, { scenarioId: midway }, 403, { "X-Midway-View": await view(guest) });
+  const back = await link(room, host, "return");
+  assert.ok(back !== invite && await link(room, host, "return") === back);
+  await room.call("entrar", stranger, { return: back }, 403);
+  await room.call("entrar", guest, { return: back });
+  await room.call("entrar", guest, { return: back });
+  assert.equal((await other.call("entrar", stranger, { invite: second }, 409)).error, "invitation_scenario");
+  assert.equal((await room.view(host)).invitationQuota.used, 1);
+  for (const token of [invite, second, back]) {
+    assert.ok(!JSON.stringify([await row(host), await row(guest), waiting, await room.view(host)]).includes(token));
+    for (const file of fs.readdirSync(server.saves)) {
+      assert.ok(!fs.readFileSync(path.join(server.saves, file)).includes(token));
+    }
+  }
+});
+
+for (const version of [1, 2]) {
+  test("Installed upgrade keeps paused version " + version + " and disables permanent invitations", async t => {
+    const { server, restart, login, request, link, create, list } = await installation(t, version === 1 ? {} : both);
+    // By default the development server still writes the prior format.
+    // For release checks repeat with an exported pre-upgrade Core tree.
+    const previous = process.env.MIDWAY_PREVIOUS_CORE;
+    await server.start(previous ? { coreServer: path.join(previous, "server/server.cjs") } : {});
+    const original = await login("host"), partner = await login("one");
+    const room = await create(original), waiting = await create(original);
+    const legacy = (await waiting.view(original)).invite;
+    assert.ok(/^[a-f0-9]{48}$/.test(legacy));
+    await room.call("entrar", partner, { invite: (await room.view(original)).invite });
+    await room.act(original, { kind: "ready" });
+    await room.act(partner, { kind: "ready" });
+    await room.act(original, { kind: "pause", paused: false });
+    const paused = await room.act(partner, { kind: "pause", paused: false });
+    const bytes = room.bytes();
+    assert.equal(paused.saveVersion, version);
+    assert.equal(paused.historyVersion, version);
+    assert.equal(paused.pauseReason, "agreed");
+    await restart();
+    const guest = await login("one");
+    assert.deepEqual(await list(guest), [room.id]);
+    const recovered = await room.view(guest);
+    assert.deepEqual(recovered.game, paused.game);
+    assert.equal(recovered.pauseReason, "agreed");
+    assert.equal((await request("/api/partidas", guest)).data.games[0].paused, true);
+    await request("/api/access/email/logout", guest, {});
+    const host = await login("host");
+    assert.equal((await room.view(host)).game.time, paused.game.time);
+    assert.ok(room.bytes().equals(bytes));
+    assert.equal((await waiting.view(host)).invite, null);
+    const third = await login("two");
+    await waiting.call("entrar", third, { invite: legacy }, 403);
+    const current = await link(waiting, host, "invite");
+    const back = await link(room, host, "return");
+    await restart();
+    const h = await login("host"), g = await login("one");
+    await waiting.call("entrar", g, { invite: current }, 403);
+    await room.call("entrar", g, { return: back }, 403);
+    assert.ok(await link(room, h, "return") !== back);
+    assert.equal((await room.view(h)).invitationQuota.used, 1);
+    assert.deepEqual((await room.view(g)).game, paused.game);
+    assert.ok(room.bytes().equals(bytes));
+    await room.act(g, { kind: "pause", paused: true });
+    assert.equal((await room.act(h, { kind: "pause", paused: true })).paused, false);
+  });
 }
 
 test("Two verified rotations keep the same private views during play and agreed pause", async t => {

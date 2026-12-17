@@ -2,7 +2,7 @@
 
 Use Node 24 and run `node Core/server/midway-service.cjs` from the verified
 installation root. Only serve `Website/` as static content. The entry point
-checks the service settings and starts the same server as development.
+checks the service settings and starts Core with installed session links.
 The existing scenario, session, P1, quota and authorization readers run
 before Core creates the save directory or opens SQLite. Verification of
 package bytes and the canonical scenario belongs to the release process.
@@ -66,6 +66,34 @@ configuration or parent directories. Replace authorization data atomically.
 Startup checks paths and configuration structure. The operator must enforce
 ownership, ACLs and exclusive use of storage throughout service life.
 
+## My Games and private links
+
+Deploy with the Website version that supports host links in My Games.
+The installed board links a waiting host to `/#my-games`. The development
+entry point retains its separate invitation flow for older pilots.
+
+* Midway rows in `GET api/partidas` include `role` (`host` or `guest`),
+  `joined` and `paused`. They never carry a link. The host of an unfinished
+  PvP game requests one using `POST api/partida/<id>/link`, JSON
+  `{"scenarioId":"midway-1942"}`, `X-Midway: 1` and the current
+  `X-Midway-View` from authenticated access. A successful response is
+  uncached JSON containing `kind` and a 64-character lowercase hex `token`.
+* Website appends `#invite=<token>` or `#return=<token>` to the direct
+  room URL. Core removes the fragment, handles email verification if needed
+  and posts the corresponding field to `entrar`. Keep tokens out of query
+  strings, parent pages, logs, traces and storage.
+* Copies for the same host session, room and kind are stable across renewal.
+  Signing out, replacing that session, expiry or restart invalidates its
+  links. Opening a seat requires a live invitation. Only a successful
+  sponsored admission charges quota. Occupied rooms allow only their
+  assigned accounts to return. Finished rooms have no links.
+* Keep existing saves and the quota database in place. Old permanent
+  invitations are ignored. Both players can reopen the game in My Games
+  without a link. In the installed developer-only sandbox, an already
+  seated guest may return before the configured host signs in again.
+  A disabled host or removed developer grant still blocks access.
+  Both players must be present to agree to resume play.
+
 ## Source checks
 
 `scripts/midway-runtime-files.json` lists the exact Core paths to install.
@@ -76,9 +104,13 @@ Set temporary paths to disposable local storage and run
 
 ```sh
 node --test tests/l01-midway-service.test.cjs
+node --test tests/midway-session-renewal.test.cjs
 node --test tests/t05h-circuit-pilot.test.cjs tests/h03-pilot.test.cjs
 ```
 
+Set `MIDWAY_PREVIOUS_CORE` to an absolute path to the exported earlier Core
+tree (tested with `b1a2fc8a4`) for cross-version v1 and v2 save checks.
+Otherwise the upgrade tests use the development server as the writer.
 The first suite copies only the inventory and selected Library data, checks
 the lobby and canonical definition, verifies P1 access and restart, compares
 installation bytes, and exercises failed startup without writes. It uses

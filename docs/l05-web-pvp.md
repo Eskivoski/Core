@@ -13,11 +13,10 @@ $env:MIDWAY_REMOTE_ORGANIZATION = $env:MIDWAY_REMOTE_GROUPING = "0"
 $env:L05_FAST = "0"
 ```
 
-Choose one input. For the reference rehearsal use a Website export with a
-fixed public origin and the Midway-only Library. The harness copies the
-current Core client, engine and server and both inputs to scratch, changes
-only the public origin in the copied Website settings, and runs
-`server/server.cjs`.
+Choose one input. For the reference rehearsal use a Website export with
+My Games host links and the Midway-only Library. The harness copies the
+current Core client, engine and server and both inputs to scratch, selects
+Website's installed settings in the copy and runs `server/midway-service.cjs`.
 
 ```powershell
 $env:MIDWAY_RUNTIME_DIR = $null
@@ -63,16 +62,18 @@ test checks their presence and ordinary play. L04 covers organization orders.
   to the real server. Only the email identity provider and inbox are simulated.
   A verified test host has a P1 developer grant. Sandbox merchants, plans and
   subscriptions are empty. The guest has demo access before sponsorship.
-- Play creates a US room. A fresh browser context follows the full invitation
-  from its read-only field, signs in and receives Japan. A third verified
+- Play creates a US room. The board leads the host to My Games. The test
+  captures two identical copies in memory through a clipboard stub. A fresh
+  browser context follows the invitation, signs in and receives Japan. A third verified
   profile cannot reuse the invitation, list the game or read its replay.
   The invitation prompt is checked at 390 and 1440 CSS pixels in five languages.
   An incorrect code must leave the invitation usable for a second attempt.
 - Both players ready up, see private views, agree to pause and give their own
   orders. The guest leaves during play, waits for automatic pause and returns
   through My Games. The same external configuration, SQLite database and room
-  files survive a Core restart. Host verification is process-local, so both
-  seats lose access until the host signs out and signs in again.
+  files survive a Core restart. The guest recovers before host verification.
+  Check return links with and without a signed-in guest and reject a third
+  account. The host signs in again and receives a different return link.
 - Both players recover their own paused state and agree to resume. Check the
   same result at minute 420, all 421 regular frames, matching replay data,
   perspective changes and both finished listings. With organization enabled,
@@ -96,8 +97,8 @@ networks. Keep the loopback harness private. Ask each participant to follow
 the interface unaided and record any step that needs explanation.
 
 1. The host chooses **Play** on Midway, signs in, selects **Two players**,
-   chooses a side and speed, and selects **Create game**. Share the entire
-   invitation privately with the other participant.
+   chooses a side and speed, and selects **Create game**. Follow **Invite
+   from My Games** and copy the invitation privately for the other participant.
 2. The signed-out guest opens the link, verifies their own email on that page
    and checks the opposite side. Confirm one invitation used and no opposing
    private roster. Review deployment and select **Ready to start** separately.
@@ -105,7 +106,7 @@ the interface unaided and record any step that needs explanation.
    and agree to resume. Have the guest close the game. Wait for automatic pause.
    Rejoin through **My Games** without using the invitation again.
 4. If testing an authorized service restart, note the paused time and each
-   player's own order. Reauthenticate the test host first. Reopen through
+   player's own order. Reopen as the guest first, then as the host through
    **My Games**, compare the notes, resume together and play to the result.
    Both players open **Review battle**, change perspective and inspect the
    first and final times. Record timing, usability and connection issues

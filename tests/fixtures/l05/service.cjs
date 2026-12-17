@@ -35,7 +35,7 @@ function inputs() {
   return { temp, runtime, source };
 }
 
-function prepare({ runtime, source }, scratch, origin) {
+function prepare({ runtime, source }, scratch) {
   if (runtime) {
     // The operator verifies the package against the external digest before running us.
     const before = inventory(runtime);
@@ -67,12 +67,9 @@ function prepare({ runtime, source }, scratch, origin) {
     // Reject links before editing settings or letting the service read the copy.
     inventory(target);
   }
-  const settings = path.join(root, "Website/pilot-settings.js");
-  const original = fs.readFileSync(settings, "utf8");
-  const adjusted = original.replace(/publicMidwayOrigin = "https:\/\/[^"]+"/, 'publicMidwayOrigin = "' + origin + '"');
-  assert.ok(adjusted !== original, "Expected the reference Website with its fixed public origin");
-  fs.writeFileSync(settings, adjusted);
-  return { root, entry: "server.cjs" };
+  // Match the release builder's settings selection in the disposable copy.
+  fs.copyFileSync(path.join(root, "Website/midway-settings.js"), path.join(root, "Website/pilot-settings.js"));
+  return { root, entry: "midway-service.cjs" };
 }
 
 function certificates(scratch) {
@@ -199,7 +196,7 @@ async function service(run) {
     await listen(mail.server);
     web = proxy(tls, config);
     config.origin = "https://" + host + ":" + await listen(web);
-    app = prepare(paths, scratch, config.origin);
+    app = prepare(paths, scratch);
     config.site = path.join(app.root, "Website");
     config.assets = inventory(config.site);
     const env = environment(scratch, app, config, mail, tls);

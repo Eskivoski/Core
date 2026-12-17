@@ -105,7 +105,11 @@ async function localServer(t, { prepare, payments = false, pilot = false, legacy
   const host = { enabled: true, subscriptions: { [midway]: grant, [synthetic]: grant } };
   const store = { schemaVersion: 1, references: {}, accounts: { [hostId]: host } };
   const { original, catalogFile, website, settings } = prepare({ root, users, host, store });
-  const saveStore = () => write(file, store);
+  const saveStore = () => {
+    // Concurrent session checks must see a complete store during revocation.
+    write(file + ".tmp", store);
+    fs.renameSync(file + ".tmp", file);
+  };
   saveStore();
   fs.writeFileSync(secret, randomBytes(32).toString("hex"));
   // P1 developer path, with no merchants, plans or subscriptions to call.

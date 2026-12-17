@@ -188,6 +188,17 @@ test("L01 boots only the inventory and Midway data, serving the lobby and enforc
   const renewed = await login("host@example.test");
   const { games } = await (await request("/api/partidas", 200, renewed)).json();
   assert.deepEqual(games.map(game => game.id), [id]);
+  // The stub issues signed sessions without refresh tokens. Signing out
+  // invalidates this exact link even when another host login is still live.
+  const api = "/api/partida/" + id;
+  const tag = (await request("/api/access", 200, renewed)).headers.get("x-midway-view");
+  const { token } = await (await request(api + "/link", 200, renewed, { scenarioId: midway },
+    { "X-Midway-View": tag })).json();
+  assert.ok(/^[a-f0-9]{64}$/.test(token));
+  await login("host@example.test");
+  await request("/api/access/email/logout", 200, renewed, {});
+  await request(api + "/entrar", 403, guest, { invite: token });
+  await request(api + "/link", 401, renewed, { scenarioId: midway }, { "X-Midway-View": tag });
   await p.stop();
   const database = path.join(p.env.DATA_DIR, "profiles-and-invitations.sqlite");
   p.env.MIDWAY_INVITATIONS_DB = path.join(p.privateDir, "profiles.sqlite");
