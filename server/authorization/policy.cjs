@@ -115,7 +115,11 @@ function createPolicy(storePath, verifiedAccount = () => null, publicDemo = fals
       for (const room of rooms) {
         const side = Object.keys(room.seats).find(side => room.seats[side] && room.players?.[side] === id);
         if (side && entitled(data, req, id, room, room.players)) {
+          const midway = room.scenario.id === "midway-1942";
           games.push({ id: room.id, scenario: room.scenario, mode: room.mode, side,
+            ...(midway ? { role: side === room.hostSide ? "host" : "guest",
+              joined: room.mode !== "pvp" || Object.keys(room.seats).some(key => key !== room.hostSide && room.seats[key]),
+              paused: Boolean(room.paused) } : {}),
             phase: room.state.phase, updatedAt: room.activeAt });
         }
       }

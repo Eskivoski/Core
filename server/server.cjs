@@ -6,6 +6,8 @@ const { isIP, SocketAddress } = require("node:net");
 const path = require("node:path");
 const v8 = require("node:v8");
 const { performance } = require("node:perf_hooks");
+// Only the validated single-scenario service has Website's My Games flow.
+const installed = require.main?.filename === path.join(__dirname, "midway-service.cjs");
 const { createCatalog } = require("./scenario-catalog.cjs");
 const { roomMetadata } = require("./room-format.cjs");
 const { cookieName, createPolicy } = require("./authorization/policy.cjs");
@@ -62,7 +64,7 @@ const supabase = Object.values(supabaseSettings).some(Boolean)
     emailDomain: process.env.MIDWAY_AUTH_EMAIL_DOMAIN }) : null;
 const paymentsFile = process.env.MIDWAY_PAYMENTS_FILE;
 const payments = paymentsFile ? createPayments(paymentsFile, undefined, {
-  developerOnly: Boolean(circuitPlayers || historicalPlayers)
+  developerOnly: Boolean(circuitPlayers || historicalPlayers), installed
 }) : null;
 const invitationsLimit = process.env.MIDWAY_INVITATIONS_LIMIT ?? "3";
 if (payments && (!/^\d+$/.test(invitationsLimit) || !Number.isSafeInteger(Number(invitationsLimit)))) {
@@ -167,6 +169,7 @@ for (const name of fs.readdirSync(dataDir).filter(name => /^[a-f0-9]{24}\.bin$/.
       continue;
     }
     room.clock = 0;
+    if (installed) room.invitation = null;
     room.seen = {};
     if (room.state.phase === "play" && !room.paused) pauseForDisconnect(room);
     rooms.set(room.id, room);
@@ -249,7 +252,7 @@ function interrupt(room) {
 
 function forgetSession(req) {
   const key = supabase.sessionKey(req);
-  supabase.forget(req, payments);
+  supabase.forget(req, payments, installed);
   if (!key) return;
   for (const room of rooms.values()) {
     for (const [side, seen] of Object.entries(room.seen)) {
@@ -365,7 +368,7 @@ function create(context, side, speed, mode, accountId, req) {
   const { engine: M, format } = context;
   const hostKey = token();
   const computerSide = mode !== "pvp" ? M.other(side) : null;
-  const invitation = computerSide ? null : token();
+  const invitation = installed || computerSide ? null : token();
   let id;
   do { id = randomBytes(12).toString("hex"); } while (fs.existsSync(path.join(dataDir, id + ".bin")));
   const room = {
@@ -539,6 +542,35 @@ function seatedSide(req, room) {
   return account && room.players
     ? contextOf(room).sides.find(side => room.seats[side] && room.players[side] === account)
     : playerSeat(req, room)?.side;
+}
+
+// Keep only a digest and a live session check. A new process, a new login
+// or a different room/kind yields a different link without writing a save.
+const links = new Map();
+function linkKind(room) {
+  if (room.mode !== "pvp" || !room.players || room.state.phase === "end") return null;
+  const guest = contextOf(room).engine.other(room.hostSide);
+  if (room.seats[guest] && room.players[guest]) return "return";
+  if (!room.seats[guest] && !room.players[guest] && room.state.phase === "setup") return "invite";
+  return null;
+}
+
+function issueLink(session, room, kind) {
+  const token = createHmac("sha256", bootKey).update(["link", room.id, kind, session.key].join(":")).digest("hex");
+  links.set(hash(token), { room, kind, session });
+  return { kind, token };
+}
+
+function validLink(room, side, input) {
+  const kind = linkKind(room);
+  if (!kind || kind !== (side ? "return" : "invite") ||
+      (input?.invite !== undefined && input?.return !== undefined)) return false;
+  const token = input?.[kind];
+  if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) return false;
+  const link = links.get(hash(token));
+  const host = room.players[room.hostSide];
+  return link?.room === room && link.kind === kind && link.session.valid(Date.now()) &&
+    access.enabled(host) && payments.allows(host, link.session.key);
 }
 
 function json(res, status, payload, extra = {}) {
@@ -775,7 +807,7 @@ async function dispatch(req, res) {
       if (side) {
         await refreshRoom(req, room);
         if (!access.room(req, room, side)) return json(res, 403, { error: "access" });
-      } else if (!room.invitation) return json(res, 404, { error: "missing" });
+      } else if (!(installed ? linkKind(room) : room.invitation)) return json(res, 404, { error: "missing" });
     }
   }
   const asset = assets.get(page ? "/" : pathname);
@@ -790,7 +822,10 @@ async function dispatch(req, res) {
     // Ask there for the exact assets, with a public login fallback for visitors.
     const resource = name => page ? route.base + "/api/partida/" + page[1] + "/" + name + "?fallback=lobby"
       : route.base + "/" + name;
-    return res.end(fs.readFileSync(file, "utf8").replaceAll("{{MIDWAY_BASE_PATH}}", route.base)
+    let html = fs.readFileSync(file, "utf8");
+    if (installed) html = html.replace(/<!-- legacy invitation -->[\s\S]*?<!-- end invitation -->/,
+      '<a id="share-games" href="/#my-games" target="_top" data-text="shareGames" hidden>Invite from My Games</a>');
+    return res.end(html.replaceAll("{{MIDWAY_BASE_PATH}}", route.base)
       .replace("{{MIDWAY_CONFIGURATION}}", resource("midway-configuration.js"))
       .replace("{{MIDWAY_ART}}", resource("unit-art.js")));
   }
@@ -820,7 +855,7 @@ async function dispatch(req, res) {
     return json(res, 201, { id: room.id, scenario: room.scenario }, { "Set-Cookie": cookie(room, hostKey) });
   }
 
-  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|orden|repeticion|chat|migrar|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
+  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|link|orden|repeticion|chat|migrar|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
   const room = match && rooms.get(match[1]);
   if (!room || contextOf(room).route !== route) return missingRoom(req, res, route, match?.[1]);
   const context = contextOf(room);
@@ -838,11 +873,30 @@ async function dispatch(req, res) {
     return migrate(req, res, room, consumeMigration(req, room));
   }
   let side = seatedSide(req, room);
+  if (endpoint === "link") {
+    if (!installed || req.method !== "POST" || input?.scenarioId !== scenarioId) {
+      return json(res, 404, { error: "missing" });
+    }
+    if (!expectedView || side !== room.hostSide) return json(res, 403, { error: "access" });
+    await refreshRoom(req, room);
+    const kind = linkKind(room);
+    const session = supabase.presence(req);
+    if (!kind || rooms.get(room.id) !== room || supabase.viewTag(req) !== expectedView ||
+        !session?.key || !access.room(req, room, side)) return json(res, 403, { error: "access" });
+    return json(res, 200, issueLink(session, room, kind));
+  }
   if (endpoint === "entrar" && req.method === "POST") {
-    if (supabase?.account(req) && (side || (room.invitation && input?.invite === room.invitation))) {
+    const usingLink = installed && (input?.invite !== undefined || input?.return !== undefined);
+    if (supabase?.account(req) && (side || usingLink || (room.invitation && input?.invite === room.invitation))) {
       await refreshRoom(req, room);
     }
     side = seatedSide(req, room);
+    // Re-evaluate the live seat and issuer after asynchronous entitlement
+    // checks. Admission, quota charging and binding below are synchronous.
+    if (installed && (!side || usingLink) &&
+        (rooms.get(room.id) !== room || !validLink(room, side, input))) {
+      return json(res, 403, { error: "invite" });
+    }
     if (input?.side !== undefined && input.side !== (side ?? M.other(room.hostSide))) {
       return json(res, 403, { error: "seat" });
     }
@@ -852,7 +906,7 @@ async function dispatch(req, res) {
       markPresent(room, side, req);
       return json(res, 200, snapshot(room, side));
     }
-    if (!room.invitation || input?.invite !== room.invitation) return json(res, 403, { error: "invite" });
+    if (!installed && (!room.invitation || input?.invite !== room.invitation)) return json(res, 403, { error: "invite" });
     let guestSponsored;
     if (invitations) {
       const hostAccount = room.players[room.hostSide];
@@ -981,6 +1035,9 @@ setInterval(() => {
   if (now - lastSave >= 5000) {
     lastSave = now;
     supabase?.sweep();
+    for (const [digest, link] of links) {
+      if (!link.session.valid(wallTime) || !rooms.has(link.room.id) || link.kind !== linkKind(link.room)) links.delete(digest);
+    }
     for (const room of rooms.values()) {
       if (Date.now() - Math.max(room.activeAt, room.lastOrganizationAt ?? 0) > lifetime) {
         fs.rmSync(path.join(dataDir, room.id + ".bin"), { force: true });

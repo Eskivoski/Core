@@ -3401,6 +3401,19 @@
   const scenarioId = MidwayIdentity.scenario.id;
   const scenarioQuery = id => "?scenarioId=" + encodeURIComponent(id);
   const roomPath = (id, scenario) => MidwayScenarioBases[scenario] + "/partida/" + id + scenarioQuery(scenario);
+  const shareGames = $("share-games");
+  // Keep the fragment in this page only, including across OTP retries.
+  let pendingLink = null;
+  if (shareGames && roomId) {
+    const hasLink = () => /^#(?:invite|return)=/.test(location.hash);
+    if (hasLink()) {
+      const match = /^#(invite|return)=([a-f0-9]{64})$/.exec(location.hash);
+      pendingLink = match ? { [match[1]]: match[2] } : { invite: "" };
+      window.history.replaceState(null, "", roomPath(roomId, scenarioId));
+    }
+    // Opening another link for the same room can be a fragment-only navigation.
+    window.addEventListener("hashchange", () => { if (hasLink()) location.reload(); });
+  }
   const websiteFrame = () => window.frameElement?.hasAttribute("data-demo-frame");
   const websitePlay = () => websiteFrame() && parent.location.hash.startsWith("#play=");
   const websiteDemo = () => websiteFrame() && parent.location.hash === "#midway-demo";
@@ -3534,14 +3547,17 @@
     $("pause").disabled = game.phase !== "play" || busy || !connected || !room.rivalConnected;
     $("pause").textContent = tr(solo ? (paused ? "resume" : "pause") : room.pauseVote === side ? "onlineWithdraw" : room.pauseVote
       ? (paused ? "onlineAcceptResume" : "onlineAcceptPause") : (paused ? "onlineRequestResume" : "onlineRequestPause"));
-    $("invite-url").hidden = $("copy-invite").hidden = !room.invite;
+    if (shareGames) shareGames.hidden = solo || !setup || room.joined;
+    else {
+      $("invite-url").hidden = $("copy-invite").hidden = !room.invite;
+      const link = room.invite ? location.origin + roomPath(roomId, scenarioId) + "#invite=" + room.invite : "";
+      if ($("invite-url").value !== link) $("invite-url").value = link;
+    }
     const quota = room.invitationQuota;
     const quotaLabel = $("invitation-quota");
     quotaLabel.hidden = !quota;
     const quotaText = quota ? tr("onlineInvitationQuota", quota.used, quota.limit) : "";
     if (quotaLabel.textContent !== quotaText) quotaLabel.textContent = quotaText;
-    const link = room.invite ? location.origin + roomPath(roomId, scenarioId) + "#invite=" + room.invite : "";
-    if ($("invite-url").value !== link) $("invite-url").value = link;
     const info = !connected ? "onlineReconnecting" : roomError || (replayLoading ? "onlineReplayLoading" :
       copied && room.invite ? "onlineCopied" : setup && !room.joined ? "onlineWait" :
       ready ? "onlineReadyWait" : setup && room.ready[rival] ? "onlineRivalReady" :
@@ -3680,7 +3696,7 @@
 
   async function connect() {
     renderLobby();
-    const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
+    const invite = shareGames ? pendingLink?.invite : new URLSearchParams(location.hash.slice(1)).get("invite");
     try {
       const eligibility = await request(MidwayBasePath + "/api/access");
       if (!eligibility.ok || eligibility.data.scenarioId !== scenarioId) throw new Error("Access check failed");
@@ -3696,15 +3712,15 @@
       if (mode.value) labelSpeeds($("speed"), mode.value);
       if (!allowed.signedIn && !allowed.supabaseLogin) accessMessage = "signInToPlay";
       if (roomId && !allowed.signedIn && allowed.supabaseLogin) {
-        lobbyMessage = invite ? "invitationSignIn" : "signInToPlay";
+        lobbyMessage = pendingLink?.return ? "returnSignIn" : invite ? "invitationSignIn" : "signInToPlay";
       }
       if (!roomId && allowed.accountSession && allowed.signedIn) {
         await loadGames();
         if (viewTag && !leaving) setTimeout(checkLobbySession, lobbyCheckMs);
       }
       if (!roomId || !allowed.signedIn) return renderLobby();
-      let result = await request(api + "/estado");
-      if (result.status === 401) {
+      let result = pendingLink ? await request(api + "/entrar", pendingLink) : await request(api + "/estado");
+      if (result.status === 401 && !pendingLink) {
         for (const previous of MidwayPreviousBasePaths) {
           const migration = await request(previous + "/api/partida/" + roomId + "/migrar",
             { prepare: allowed.accountSession }).catch(() => null);
@@ -3720,7 +3736,8 @@
         // A newly admitted player still has the public login page and its
         // preview. Reload without the secret to bind the saved revision.
         if (!MidwayRoomId) return location.replace(roomPath(roomId, scenarioId));
-        if (invite) window.history.replaceState(null, "", roomPath(roomId, scenarioId));
+        pendingLink = null;
+        if (invite && !shareGames) window.history.replaceState(null, "", roomPath(roomId, scenarioId));
         connected = true;
         receive(result.data);
         setTimeout(poll, 500);
@@ -3729,7 +3746,8 @@
       lobbyMessage = result.status === 401 ? "onlineNoSeat" :
         result.data?.error === "invitation_limit" ? "onlineInvitationLimit" :
         result.data?.error === "invitation_scenario" ? "onlineInvitationScenario" :
-        invite && result.status === 403 ? "onlineLinkInvalid" : "onlineUnavailable";
+        pendingLink?.return ? "returnDenied" :
+        (pendingLink || invite) && result.status === 403 ? "onlineLinkInvalid" : "onlineUnavailable";
     } catch { lobbyMessage = "onlineUnavailable"; }
     renderLobby();
   }
@@ -3830,7 +3848,7 @@
     }
   });
 
-  $("copy-invite").addEventListener("click", async () => {
+  $("copy-invite")?.addEventListener("click", async () => {
     const input = $("invite-url");
     input.select();
     try {

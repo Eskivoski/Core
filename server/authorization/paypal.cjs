@@ -33,7 +33,7 @@ function matchesAmount(amount, plan) {
     money.test(amount.value) && Number(amount.value) === Number(plan.amount);
 }
 
-function createPayments(configPath, fetchPayPal = fetch, { developerOnly = false } = {}) {
+function createPayments(configPath, fetchPayPal = fetch, { developerOnly = false, installed = false } = {}) {
   const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
   if (developerOnly && (config.environment !== "sandbox" ||
       [config.merchants, config.plans, config.subscriptions].some(group => Object.keys(group).length))) {
@@ -71,10 +71,10 @@ function createPayments(configPath, fetchPayPal = fetch, { developerOnly = false
   }));
   if (new Set(developers.values()).size !== developers.size) throw new Error("Duplicate Midway developer email");
   const verifiedDevelopers = new Map();
-  // Evidence of a verified test host in this process survives natural
-  // session expiry only for guests already bound to their own seat.
+  // Only for existing seats. An installed sandbox can recover them from
+  // the saved host binding and current allowlist before the host signs in.
   const testOnly = config.environment === "sandbox" && !merchants.size && !plans.size && !subscriptions.size;
-  const verifiedHosts = new Set();
+  const verifiedHosts = new Set(testOnly && installed ? developers.keys() : []);
   const checks = new Map();
 
   async function json(merchant, path, headers, signal, body) {
@@ -178,9 +178,9 @@ function createPayments(configPath, fetchPayPal = fetch, { developerOnly = false
       sessions.set(key, expiresAt);
       verifiedDevelopers.set(id, sessions);
     },
-    forgetSession(id, key) {
+    forgetSession(id, key, rejected = false) {
       verifiedDevelopers.get(id)?.delete(key);
-      if (!developer(id)) verifiedHosts.delete(id);
+      if ((!installed || rejected) && !developer(id)) verifiedHosts.delete(id);
     },
     verifiedTestHost(id) {
       return verifiedHosts.has(id);

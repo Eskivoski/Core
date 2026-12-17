@@ -263,10 +263,16 @@ retains the verified host grant after natural expiry for a guest already
 seated in Midway PvP. That guest still needs a current session, an enabled
 account and any own entitlement required at admission. This grants no
 new seats, host actions or other games. Host account revocation blocks
-the room. Explicit logout or a provider rejection such as HTTP 400 ends
+the room. In development, explicit logout or a provider rejection such as HTTP 400 ends
 the test grant when its last active verification is lost. After this or a
 restart, verify the original host again before refreshing the guest list.
 Keep the existing invitation and quota records.
+
+The [installed service](../docs/l01-midway-service.md#my-games-and-private-links)
+uses session-bound links and allows a seated guest in a developer-only sandbox
+to recover after host logout or restart using the saved binding and current
+developer allowlist. Provider rejection still withdraws the last verification
+in the running service. Commercial entitlement checks remain unchanged.
 
 Lost presence stops active play. An agreed pause keeps its reason and
 game time. Once both original players are present, request and accept

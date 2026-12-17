@@ -173,6 +173,12 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   const base = origin + prefix + "/";
   const issues = new Set();
   const host = await profile(browser, origin, issues);
+  // Keep the copied value in the test process, off the system clipboard.
+  let copied;
+  await host.exposeFunction("captureCopy", value => { copied = value; });
+  await host.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: window.captureCopy } });
+  });
   const guest = await profile(browser, origin, issues);
   const us = frame(host);
   step("Play and verified host on " + entry);
@@ -188,12 +194,24 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   const room = base + "partida/" + id + "?scenarioId=" + scenario;
   const api = base + "api/partida/" + id + "/";
   const bookmark = "#play=" + encodeURIComponent(room.slice(origin.length));
-  await us.locator("#invite-url").waitFor();
-  await us.locator("#copy-invite").waitFor();
-  assert.ok(await us.locator("#invite-url").evaluate(node => node.readOnly));
-  const invite = await us.locator("#invite-url").inputValue();
-  assert.ok(invite.startsWith(room + "#invite=") && /^#invite=[a-f0-9]{48}$/.test(new URL(invite).hash));
+  await us.locator("#share-games").waitFor();
+  assert.equal(await us.locator("#invite-url, #copy-invite").count(), 0);
   assert.equal(new URL(host.url()).hash, bookmark);
+  await us.locator("#share-games").click();
+  step("Copy from My Games");
+  async function copyLink(kind) {
+    const name = kind === "invite" ? "Copy invitation" : "Copy return link";
+    copied = null;
+    const response = await responseTo(host, "link", () => host.getByRole("button", { name }).click());
+    await host.locator("[data-games-list] [role=status]").filter({ hasText: "Link copied" }).waitFor();
+    assert.ok(response.kind === kind && /^[a-f0-9]{64}$/.test(response.token));
+    assert.ok(copied === room + "#" + kind + "=" + response.token);
+    assert.ok(new URL(host.url()).hash === "#my-games" && !(await host.content()).includes(response.token));
+    return copied;
+  }
+  const invite = await copyLink("invite");
+  assert.ok(await copyLink("invite") === invite);
+  await (await listed(host, "us", "Waiting for opponent")).click();
   assert.equal((await get(host, api + "estado")).invitationQuota.used, 0);
 
   step("Shared invitation and signed-out guest");
@@ -201,12 +219,12 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   assert.equal((await get(guest, api + "estado", 401)).error, "seat");
   await guest.goto(invite);
   await invitationForm(guest, mobile);
+  assert.ok(guest.url() === room);
   await signIn(guest, inbox, "guest", true);
   await guest.locator("#game-area").waitFor();
   assert.ok(guest.url() === room);
   await guest.setViewportSize(desktop);
-  await us.locator("#invite-url").waitFor({ state: "hidden" });
-  assert.equal(await us.locator("#invite-url").inputValue(), "");
+  await us.locator("#share-games").waitFor({ state: "hidden" });
   assert.match(await us.locator("#invitation-quota").innerText(), /1\/3/);
   assert.equal(await us.locator("#player-side").innerText(), sideName.us);
   assert.equal(await guest.locator("#player-side").innerText(), sideName.jp);
@@ -272,12 +290,13 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   assert.equal((await view(guest, "jp")).game.time, paused.game.time);
   await agree(host, guest, guest, false);
 
-  async function listed(page, side, phase = "In progress") {
+  async function listed(page, side, phase = "Paused") {
     const link = page.locator("[data-games-list] a");
     await link.filter({ hasText: sideName[side] }).filter({ hasText: phase }).waitFor();
     assert.equal(await link.count(), 1);
     assert.equal(await link.getAttribute("href"), bookmark);
-    assert.match(await link.innerText(), /Midway .*Multiplayer/);
+    assert.match(await link.innerText(), /Midway[\s\S]*Multiplayer/);
+    if (side === "jp" || phase === "Finished") assert.equal(await page.locator("[data-games-list] button").count(), 0);
     return link;
   }
 
@@ -299,18 +318,41 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   assert.equal(saved.jp.paused, true);
   await host.locator('a[href="#my-games"]').click();
   await listed(host, "us");
+  step("Return link for the assigned guest only");
+  const back = await copyLink("return");
+  await third.goto(back);
+  await third.locator("#lobby-status").filter({ hasText: "Check your account" }).waitFor();
+  assert.ok(third.url() === room && !await third.locator("#game-area").isVisible());
+  await guest.goto(back);
+  await guest.locator("#game-area").waitFor();
+  assert.ok(guest.url() === room);
+  assert.equal((await view(guest, "jp")).game.time, disconnected.game.time);
 
   step("Service restart, host reauthentication and recovery");
   await Promise.all([host.goto("about:blank"), guest.goto("about:blank")]);
   await restart(fast);
-  for (const page of [host, guest]) {
-    assert.equal((await get(page, api + "estado", 403)).error, "access");
-    assert.deepEqual((await get(page, base + "api/partidas")).games, []);
-  }
+  assert.equal((await get(host, api + "estado", 403)).error, "access");
+  assert.deepEqual((await get(host, base + "api/partidas")).games, []);
+  await home(guest, origin, false);
+  await guest.locator('a[href="#my-games"]').click();
+  await listed(guest, "jp");
+  assert.equal((await view(guest, "jp")).game.time, disconnected.game.time);
   await home(host, origin, false);
   await host.locator("[data-pilot-logout]").click();
   await host.locator("[data-pilot-login]").first().click();
   await signIn(host, inbox, "host");
+  await listed(host, "us");
+  step("Return after a new verification");
+  const renewed = await copyLink("return");
+  assert.ok(renewed !== back);
+  await guest.context().clearCookies({ name: "eskivoski_player" });
+  await guest.goto(renewed);
+  await guest.locator("#lobby-status").filter({ hasText: "account you used" }).waitFor();
+  await signIn(guest, inbox, "guest", true);
+  await guest.locator("#game-area").waitFor();
+  assert.ok(guest.url() === room);
+  assert.equal((await view(guest, "jp")).game.time, disconnected.game.time);
+
   await home(guest, origin, false);
   await guest.locator('a[href="#my-games"]').click();
   for (const [page, side] of [[host, "us"], [guest, "jp"]]) {
@@ -342,6 +384,11 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   const ended = await view(host, "us");
   assert.equal(ended.game.time, 420);
   assert.equal(ended.game.phase, "end");
+  const viewTag = (await host.request.get(base + "api/access")).headers()["x-midway-view"];
+  const closed = await host.request.post(api + "link", {
+    headers: { "X-Midway": "1", "X-Midway-View": viewTag }, data: { scenarioId: scenario }
+  });
+  assert.equal(closed.status(), 403);
   assert.ok(ended.game.results);
   assert.deepEqual((await view(guest, "jp")).game.results, ended.game.results);
   assert.equal((await get(third, api + "repeticion", 401)).error, "seat");
