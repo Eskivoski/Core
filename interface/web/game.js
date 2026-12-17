@@ -3461,7 +3461,8 @@
       throw error;
     });
     if (leaving) throw new Error("View closed");
-    if (payload.error === "session_changed" || payload.error === "session_expired" ||
+    if ((shareGames && roomRequest && result.status === 404 && payload.error === "missing") ||
+        payload.error === "session_changed" || payload.error === "session_expired" ||
         (denied && payload.error !== "unfinished") || (room && roomRequest && payload.error === "incompatible_room")) {
       leavePrivateView(payload.error);
       throw new Error("View changed");
@@ -3645,6 +3646,11 @@
     connected = false;
     document.body.hidden = true;
     const logout = reason === "logout";
+    if (shareGames && roomId && reason === "missing") {
+      if (!websitePlay()) return location.replace("/#my-games");
+      parent.history.replaceState(null, "", "/#my-games");
+      return parent.location.reload();
+    }
     if (websitePlay() || websiteDemo()) {
       if (logout) parent.history.replaceState(null, "", "#scenarios-title");
       parent.location.reload();

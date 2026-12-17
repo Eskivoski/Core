@@ -296,7 +296,9 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
     assert.equal(await link.count(), 1);
     assert.equal(await link.getAttribute("href"), bookmark);
     assert.match(await link.innerText(), /Midway[\s\S]*Multiplayer/);
-    if (side === "jp" || phase === "Finished") assert.equal(await page.locator("[data-games-list] button").count(), 0);
+    const actions = page.locator("[data-games-list]");
+    if (side === "jp") assert.equal(await actions.locator("button").count(), 0);
+    if (phase === "Finished") assert.equal(await actions.getByRole("button", { name: /copy/i }).count(), 0);
     return link;
   }
 

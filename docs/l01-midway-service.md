@@ -93,6 +93,14 @@ entry point retains its separate invitation flow for older pilots.
   seated guest may return before the configured host signs in again.
   A disabled host or removed developer grant still blocks access.
   Both players must be present to agree to resume play.
+* To permanently delete a listed game, the host confirms in My Games.
+  Website sends `POST api/partida/<id>/delete` with the same view and
+  request headers as link creation and JSON
+  `{"scenarioId":"midway-1942","confirm":true}`. Success returns HTTP 200
+  with `{"deleted":true}`. This removes the save and replay for both
+  players in any mode or phase, including finished games. Existing links
+  stop working and open boards return to My Games on the next state poll.
+  Profiles, past invitation usage and other games are unchanged.
 
 ## Source checks
 
