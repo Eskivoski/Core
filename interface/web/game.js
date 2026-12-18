@@ -742,6 +742,7 @@
   }
 
   function organizationOptions() {
+    if (room?.waitingForResume) return null;
     if (!organizationAvailable() || mode || selection.size !== 1) return;
     const from = first();
     const flight = game.flights[from];
@@ -1051,7 +1052,8 @@
     if (mode) commands.push(action("back"));
     renderSelectionTitle(title, selection.size === 1 ? (groups[0] ?? selected) : null);
     showSelectionDetail(detail, groups.length === 1 && !selected ? groups[0] : null);
-    updateHTML($("actions"), game.phase === "play" || loss ? organizationButton() + commands.join("") : "");
+    updateHTML($("actions"), !room?.waitingForResume && (game.phase === "play" || loss)
+      ? organizationButton() + commands.join("") : "");
   }
 
   function renderSelectionTitle(title, unit) {
@@ -3374,7 +3376,7 @@
   $("chat-form").addEventListener("submit", async event => {
     event.preventDefault();
     const message = chatInput.value.trim();
-    if (!message || chatBusy || !connected || !room?.joined || room.mode !== "pvp") return;
+    if (!message || chatBusy || !connected || !room?.joined || room.mode !== "pvp" || room.waitingForResume) return;
     chatBusy = true;
     chatInput.readOnly = true;
     try {
@@ -3549,7 +3551,7 @@
     labelSpeeds($("live-speed"), room.mode);
     $("live-speed").value = String(room.speed);
     $("live-speed").disabled = busy || !connected || game.phase === "end";
-    $("map-chat").hidden = solo;
+    $("map-chat").hidden = solo || room.waitingForResume;
     $("start").disabled = busy || !connected;
     $("start").textContent = tr(solo ? "start" : ready ? "onlineUnready" : "onlineReady");
     $("actions").inert = busy || !connected || ready;
@@ -3571,7 +3573,7 @@
       copied && room.invite ? "onlineCopied" : setup && !room.joined ? "onlineWait" :
       ready ? "onlineReadyWait" : setup && room.ready[rival] ? "onlineRivalReady" :
       game.phase !== "play" ? null : room.pauseVote === side ? "onlinePausePending" :
-      !room.rivalConnected ? "onlineRivalOffline" : !solo && room.pauseReason === "disconnect" ? "onlineRestored" :
+      !room.rivalConnected ? "onlineRivalOffline" : room.waitingForResume ? "onlineRestored" :
       paused ? "onlinePaused" : null);
     const status = $("room-status");
     const label = info ? tr(info) : "";
@@ -3583,6 +3585,7 @@
     if (!snapshot?.game || (room && snapshot.epoch === room.epoch && snapshot.version < room.version)) return;
     const firstView = !game;
     const phaseChanged = game && game.phase !== snapshot.game.phase;
+    const enteredWait = snapshot.waitingForResume && !room?.waitingForResume;
     const changed = !room || snapshot.epoch !== room.epoch || snapshot.version !== room.version;
     if (phaseChanged || (room && snapshot.epoch !== room.epoch)) clearMapStatus();
     room = snapshot;
@@ -3609,7 +3612,7 @@
         }
       }
     }
-    if (phaseChanged) {
+    if (phaseChanged || enteredWait) {
       deploymentDrag = null;
       mapNotes.clearPlacement();
       mode = null; draft = []; marked = null; notice = null;
@@ -3624,7 +3627,7 @@
   }
 
   async function remote(cmd) {
-    if (busy || !connected || !room) return null;
+    if (busy || !connected || !room || (room.waitingForResume && cmd.kind !== "pause")) return null;
     busy = true;
     roomError = null;
     renderRoom();
