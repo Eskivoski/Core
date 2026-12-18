@@ -83,7 +83,8 @@ function certificates(scratch) {
 
 function provider(tls) {
   const key = secret();
-  const accounts = new Map(["host", "guest", "third"].map(role => [role + "@example.test", randomUUID()]));
+  const accounts = new Map(["host", "current-host", "guest", "current-guest", "third"]
+    .map(role => [role + "@example.test", randomUUID()]));
   const inbox = new Map();
   const server = https.createServer(tls, async (req, res) => {
     const reply = (status, data = {}) => {
@@ -108,7 +109,9 @@ function provider(tls) {
         user: { id: accounts.get(email), email, email_confirmed_at: new Date().toISOString() } });
     } catch { reply(400); }
   });
-  return { key, server, inbox, developers: { ["supabase:" + accounts.get("host@example.test")]: "host@example.test" } };
+  const developers = Object.fromEntries(["host@example.test", "current-host@example.test"]
+    .map(email => ["supabase:" + accounts.get(email), email]));
+  return { key, server, inbox, developers };
 }
 
 async function listen(server) {

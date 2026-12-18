@@ -3402,13 +3402,21 @@
   const scenarioQuery = id => "?scenarioId=" + encodeURIComponent(id);
   const roomPath = (id, scenario) => MidwayScenarioBases[scenario] + "/partida/" + id + scenarioQuery(scenario);
   const shareGames = $("share-games");
+  const roomLink = /^#(invite|return)=([a-f0-9]{64})$/.exec(location.hash);
+  if (shareGames && window.top === window && roomId && (!location.hash || roomLink) &&
+      location.pathname + location.search === roomPath(roomId, scenarioId)) {
+    // The installed Website owns the room bookmark. Pass a legacy secret only
+    // in the fragment so the embedded room can validate it as usual.
+    const bookmark = "/#play=" + encodeURIComponent(roomPath(roomId, scenarioId));
+    location.replace(bookmark + (roomLink ? "&" + roomLink[1] + "=" + roomLink[2] : ""));
+    return;
+  }
   // Keep the fragment in this page only, including across OTP retries.
   let pendingLink = null;
   if (shareGames && roomId) {
     const hasLink = () => /^#(?:invite|return)=/.test(location.hash);
     if (hasLink()) {
-      const match = /^#(invite|return)=([a-f0-9]{64})$/.exec(location.hash);
-      pendingLink = match ? { [match[1]]: match[2] } : { invite: "" };
+      pendingLink = roomLink ? { [roomLink[1]]: roomLink[2] } : { invite: "" };
       window.history.replaceState(null, "", roomPath(roomId, scenarioId));
     }
     // Opening another link for the same room can be a fragment-only navigation.

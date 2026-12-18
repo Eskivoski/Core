@@ -246,7 +246,9 @@ test("Deletion takes both embedded and direct boards back to My Games on the nex
         showBoard = false;
         return route.fulfill({ contentType: "text/html", body });
       });
-      await page.goto(embedded ? origin + "/#play=" + encodeURIComponent(room.url.slice(origin.length)) : room.url);
+      // The noncanonical path still exercises a standalone board.
+      await page.goto(embedded ? origin + "/#play=" + encodeURIComponent(room.url.slice(origin.length)) :
+        room.url.split("?")[0]);
       const board = embedded ? page.frameLocator("iframe") : page;
       await board.locator("#game-area").waitFor();
       pages.push(page);

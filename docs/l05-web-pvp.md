@@ -14,7 +14,8 @@ $env:L05_FAST = "0"
 ```
 
 Choose one input. For the reference rehearsal use a Website export with
-My Games host links and the Midway-only Library. The harness copies the
+My Games host links and installed room bookmarks that accept invitation and
+return fragments, and the Midway-only Library. The harness copies the
 current Core client, engine and server and both inputs to scratch, selects
 Website's installed settings in the copy and runs `server/midway-service.cjs`.
 
@@ -60,12 +61,15 @@ test checks their presence and ordinary play. L04 covers organization orders.
 
 - One local HTTPS origin serves Website at `/` and proxies `/play/midway/`
   to the real server. Only the email identity provider and inbox are simulated.
-  A verified test host has a P1 developer grant. Sandbox merchants, plans and
+  Both verified test hosts have P1 developer grants. Sandbox merchants, plans and
   subscriptions are empty. The guest has demo access before sponsorship.
-- Play creates a US room. The board leads the host to My Games. The test
-  captures two identical copies in memory through a clipboard stub. A fresh
-  browser context follows the invitation, signs in and receives Japan. A third verified
-  profile cannot reuse the invitation, list the game or read its replay.
+- Play creates two US rooms under separate hosts to exercise current and
+  historical invitations with independent quotas. Both open the same Website game view for
+  the host and the newly verified Japanese guest. Only the host can delete
+  the first save. For the second, the test captures two identical copies in
+  memory through a clipboard stub. A third verified profile cannot reuse the
+  invitation, list the game or read its replay. A tokenless direct room
+  requires access through Website. The guest can reopen from the Core lobby.
   The invitation prompt is checked at 390 and 1440 CSS pixels in five languages.
   An incorrect code must leave the invitation usable for a second attempt.
 - Both players ready up, see private views, agree to pause and give their own

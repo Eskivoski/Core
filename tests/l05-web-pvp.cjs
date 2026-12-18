@@ -43,50 +43,59 @@ async function home(page, origin, firstVisit = true) {
   if (firstVisit) await page.locator("[data-keep-essential]").first().click();
 }
 
-async function signIn(page, inbox, role, direct = false) {
+async function websiteGames(page) {
+  const header = page.getByRole("button", { name: "Website header" });
+  if (await header.isVisible() && await header.getAttribute("aria-expanded") === "false") {
+    await header.press("Enter");
+  }
+  const link = page.locator('a[href="#my-games"]');
+  await link.waitFor();
+  await link.press("Enter");
+  await page.waitForURL(url => url.hash === "#my-games");
+}
+
+async function signIn(page, inbox, role, room = null) {
   const email = role + "@example.test";
-  const form = page.locator(direct ? "#account-login" : "[data-play-login] .play-login-form");
+  const form = room ? room.locator("#account-login") : page.locator("[data-play-login] .play-login-form");
   const submit = form.locator("button[type=submit]");
   const code = form.locator("[autocomplete=one-time-code]");
   await form.locator("input[type=email]").fill(email);
-  await submit.click();
+  await responseTo(page, "send", () => submit.click());
   await code.waitFor();
   await form.locator("[autocomplete=one-time-code]:focus").waitFor();
   assert.ok(inbox.has(email));
-  if (role === "guest") {
+  if (room && role === "guest") {
     // The failed attempt must leave the same invitation and form usable.
     const url = page.url();
     await code.fill(String(Number(inbox.get(email)) - 1).padStart(6, "0"));
     await responseTo(page, "verify", () => submit.click(), 400);
-    await page.locator("#lobby-status").filter({ hasText: /could not be verified/ }).waitFor();
+    await room.locator("#lobby-status").filter({ hasText: /could not be verified/ }).waitFor();
     assert.ok(page.url() === url && inbox.has(email));
-    assert.equal(await page.locator("#game-area").isVisible(), false);
+    assert.equal(await room.locator("#game-area").isVisible(), false);
   }
   await code.fill(inbox.get(email));
-  await submit.click();
-  if (!direct) await page.locator("[data-pilot-email]").filter({ hasText: email }).waitFor();
+  await responseTo(page, "verify", () => submit.click());
 }
 
-async function invitationForm(page, viewport) {
-  await page.setViewportSize(viewport);
-  await page.locator("#account-email").waitFor();
+async function invitationForm(scope, viewport) {
+  await scope.locator("#account-email").waitFor();
   for (const [locale, invitation] of [["es", "invitación"], ["de", "Einladung"], ["pt-BR", "convite"],
     ["zh-CN", "邀请"], ["en", "invitation"]]) {
-    await page.locator("#language").selectOption(locale);
-    const status = page.locator("#lobby-status");
+    await scope.locator("#language").selectOption(locale);
+    const status = scope.locator("#lobby-status");
     const prompt = await status.innerText();
-    assert.ok(prompt.includes(invitation) && prompt.includes(await page.locator("#account-submit").innerText()));
+    assert.ok(prompt.includes(invitation) && prompt.includes(await scope.locator("#account-submit").innerText()));
     assert.ok(await status.evaluate(node => {
       const bounds = node.getBoundingClientRect();
       return bounds.left >= 0 && bounds.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth &&
         parseFloat(getComputedStyle(node).fontSize) >= 16;
     }));
   }
-  await page.locator("#language").press("Tab");
-  await page.locator("#account-email:focus-visible").waitFor();
+  await scope.locator("#language").press("Tab");
+  await scope.locator("#account-email:focus-visible").waitFor();
   if (viewport === mobile) {
     for (const id of ["account-email", "account-submit"]) {
-      assert.ok((await page.locator("#" + id).boundingBox()).height >= 44);
+      assert.ok((await scope.locator("#" + id).boundingBox()).height >= 44);
     }
   }
 }
@@ -173,61 +182,105 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   const base = origin + prefix + "/";
   const issues = new Set();
   const host = await profile(browser, origin, issues);
+  const currentHost = await profile(browser, origin, issues);
   // Keep the copied value in the test process, off the system clipboard.
   let copied;
-  await host.exposeFunction("captureCopy", value => { copied = value; });
-  await host.addInitScript(() => {
-    Object.defineProperty(navigator, "clipboard", { value: { writeText: window.captureCopy } });
-  });
+  for (const page of [host, currentHost]) {
+    await page.exposeFunction("captureCopy", value => { copied = value; });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: window.captureCopy } });
+    });
+  }
   const guest = await profile(browser, origin, issues);
   const us = frame(host);
-  step("Play and verified host on " + entry);
-  await home(host, origin);
-  await host.locator('[data-scenario-id="midway-1942"]').press("Enter");
-  await signIn(host, inbox, "host");
-  assert.ok((await get(host, base + "api/access")).modes.includes("pvp"));
-  await us.locator("#game-mode").selectOption("pvp");
-  await us.locator("#side").selectOption("us");
-  await us.locator("#speed").selectOption("4");
-  const created = await responseTo(host, "partidas", () => us.locator("#new-room button").click(), 201);
-  const id = created.id;
-  const room = base + "partida/" + id + "?scenarioId=" + scenario;
-  const api = base + "api/partida/" + id + "/";
-  const bookmark = "#play=" + encodeURIComponent(room.slice(origin.length));
-  await us.locator("#share-games").waitFor();
-  assert.equal(await us.locator("#invite-url, #copy-invite").count(), 0);
-  assert.equal(new URL(host.url()).hash, bookmark);
-  await us.locator("#share-games").click();
-  step("Copy from My Games");
-  async function copyLink(kind) {
+  const jp = frame(guest);
+  async function createRoom(page, role) {
+    await home(page, origin);
+    await page.locator('[data-scenario-id="midway-1942"]').press("Enter");
+    await signIn(page, inbox, role);
+    assert.ok((await get(page, base + "api/access")).modes.includes("pvp"));
+    const us = frame(page);
+    await us.locator("#game-mode").selectOption("pvp");
+    await us.locator("#side").selectOption("us");
+    await us.locator("#speed").selectOption("4");
+    const { id } = await responseTo(page, "partidas", () => us.locator("#new-room button").click(), 201);
+    const room = base + "partida/" + id + "?scenarioId=" + scenario;
+    const bookmark = "#play=" + encodeURIComponent(room.slice(origin.length));
+    await us.locator("#share-games").waitFor();
+    assert.equal(await us.locator("#invite-url, #copy-invite").count(), 0);
+    assert.equal(new URL(page.url()).hash, bookmark);
+    await us.locator("#share-games").click();
+    return { id, room, bookmark };
+  }
+  async function copyLink(kind, target, page = host) {
     const name = kind === "invite" ? "Copy invitation" : "Copy return link";
     copied = null;
-    const response = await responseTo(host, "link", () => host.getByRole("button", { name }).click());
-    await host.locator("[data-games-list] [role=status]").filter({ hasText: "Link copied" }).waitFor();
+    const response = await responseTo(page, "link", () => page.getByRole("button", { name }).click());
+    await page.locator("[data-games-list] [role=status]").filter({ hasText: "Link copied" }).waitFor();
     assert.ok(response.kind === kind && /^[a-f0-9]{64}$/.test(response.token));
-    assert.ok(copied === room + "#" + kind + "=" + response.token);
-    assert.ok(new URL(host.url()).hash === "#my-games" && !(await host.content()).includes(response.token));
+    assert.ok(copied === origin + "/" + target + "&" + kind + "=" + response.token);
+    assert.ok(new URL(page.url()).hash === "#my-games" && !(await page.content()).includes(response.token));
     return copied;
   }
-  const invite = await copyLink("invite");
-  assert.ok(await copyLink("invite") === invite);
+  const historical = (room, link) => room + "#" + new URL(link).hash.split("&")[1];
+
+  async function sharedRoom(page, bookmark, side) {
+    const scope = frame(page);
+    await scope.locator("#game-area").waitFor();
+    assert.ok(page.url() === origin + "/" + bookmark);
+    assert.equal(await page.locator("[data-demo-frame]").count(), 1);
+    assert.equal(await page.locator("#game-area").count(), 0);
+    assert.equal(await scope.locator("#player-side").innerText(), sideName[side]);
+  }
+
+  step("Current invitation, two seats in Website and host-only deletion on " + entry);
+  const current = await createRoom(currentHost, "current-host");
+  const currentInvite = await copyLink("invite", current.bookmark, currentHost);
+  await currentHost.locator("[data-games-list] a").click();
+  const currentGuest = await profile(browser, origin, issues);
+  await home(currentGuest, origin);
+  await currentGuest.goto(currentInvite);
+  await signIn(currentGuest, inbox, "current-guest", frame(currentGuest));
+  await sharedRoom(currentGuest, current.bookmark, "jp");
+  await sharedRoom(currentHost, current.bookmark, "us");
+  const guestView = (await currentGuest.request.get(base + "api/access")).headers()["x-midway-view"];
+  const rejected = await currentGuest.request.post(base + "api/partida/" + current.id + "/delete", {
+    headers: { "X-Midway": "1", "X-Midway-View": guestView }, data: { scenarioId: scenario, confirm: true }
+  });
+  assert.equal(rejected.status(), 403);
+  await currentGuest.context().close();
+  await websiteGames(currentHost);
+  await currentHost.getByRole("button", { name: "Delete game", exact: true }).click();
+  const deleted = await responseTo(currentHost, "delete", () => currentHost.locator("[data-delete]").click());
+  assert.equal(deleted.deleted, true);
+  await currentHost.getByText(/^Game deleted\./).waitFor();
+  await currentHost.context().close();
+
+  step("Copy and reuse an invitation from My Games");
+  const { id, room, bookmark } = await createRoom(host, "host");
+  const api = base + "api/partida/" + id + "/";
+  const invite = await copyLink("invite", bookmark);
+  assert.ok(await copyLink("invite", bookmark) === invite);
   await (await listed(host, "us", "Waiting for opponent")).click();
   assert.equal((await get(host, api + "estado")).invitationQuota.used, 0);
 
-  step("Shared invitation and signed-out guest");
+  step("Historical invitation and signed-out guest");
   assert.equal((await get(guest, base + "api/access")).signedIn, false);
   assert.equal((await get(guest, api + "estado", 401)).error, "seat");
-  await guest.goto(invite);
-  await invitationForm(guest, mobile);
-  assert.ok(guest.url() === room);
-  await signIn(guest, inbox, "guest", true);
-  await guest.locator("#game-area").waitFor();
-  assert.ok(guest.url() === room);
+  await home(guest, origin);
+  await guest.setViewportSize(mobile);
+  await guest.goto(historical(room, invite));
+  await invitationForm(jp, mobile);
+  assert.ok(guest.url() === origin + "/" + bookmark);
+  const admitted = await responseTo(guest, "entrar", () => signIn(guest, inbox, "guest", jp));
+  assert.equal(admitted.game.human, "jp");
+  await sharedRoom(guest, bookmark, "jp");
+  await sharedRoom(host, bookmark, "us");
   await guest.setViewportSize(desktop);
   await us.locator("#share-games").waitFor({ state: "hidden" });
   assert.match(await us.locator("#invitation-quota").innerText(), /1\/3/);
   assert.equal(await us.locator("#player-side").innerText(), sideName.us);
-  assert.equal(await guest.locator("#player-side").innerText(), sideName.jp);
+  assert.equal(await jp.locator("#player-side").innerText(), sideName.jp);
   assert.deepEqual((await get(guest, base + "api/access")).modes, ["demo"]);
 
   async function view(page, side) {
@@ -254,18 +307,36 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
 
   step("Spent invitation in a third profile");
   const third = await profile(browser, origin, issues);
+  const thirdRoom = frame(third);
+  await home(third, origin);
   await third.goto(invite);
-  await invitationForm(third, desktop);
-  const denied = await responseTo(third, "entrar", () => signIn(third, inbox, "third", true), 403);
+  await invitationForm(thirdRoom, desktop);
+  const denied = await responseTo(third, "entrar", () => signIn(third, inbox, "third", thirdRoom), 403);
   assert.equal(denied.error, "invite");
-  await third.locator("#lobby-status").filter({ hasText: /used or is invalid/ }).waitFor();
-  assert.equal(await third.locator("#game-area").isVisible(), false);
+  await thirdRoom.locator("#lobby-status").filter({ hasText: /used or is invalid/ }).waitFor();
+  assert.equal(await thirdRoom.locator("#game-area").isVisible(), false);
   assert.deepEqual((await get(third, base + "api/partidas")).games, []);
   assert.equal((await get(third, api + "estado", 401)).error, "seat");
   assert.equal(inbox.size, 0);
 
+  step("Malformed fragments and tokenless direct room access");
+  await third.goto(room + "#invite=invalid");
+  await third.locator("#lobby-status").filter({ hasText: /used or is invalid/ }).waitFor();
+  assert.equal(third.url(), room);
+  assert.equal(await third.locator("#game-area").isVisible(), false);
+  // Reload the direct path from a different document after Core removes the malformed fragment.
+  await home(third, origin, false);
+  await third.goto(room);
+  await third.getByText("This game is unavailable for your account.", { exact: true }).waitFor();
+  assert.equal(new URL(third.url()).hash, bookmark);
+  await guest.goto(room);
+  await sharedRoom(guest, bookmark, "jp");
+  await jp.getByRole("link", { name: "Back to lobby" }).click();
+  await jp.locator("#my-games-list a").filter({ hasText: "Japan" }).click();
+  await sharedRoom(guest, bookmark, "jp");
+
   step("Private deployment and both ready votes");
-  for (const [page, side, scope] of [[host, "us", us], [guest, "jp", guest]]) {
+  for (const [page, side, scope] of [[host, "us", us], [guest, "jp", jp]]) {
     assert.equal((await view(page, side)).game.phase, "setup");
     await roster(scope, side);
     assert.equal((await get(page, api + "repeticion", 403)).error, "unfinished");
@@ -273,22 +344,22 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   const ready = await responseTo(host, "orden", () => us.locator("#start").press("Enter"));
   assert.equal(ready.game.phase, "setup");
   assert.deepEqual(ready.ready, { us: true, jp: false });
-  await guest.locator("#room-status").filter({ hasText: "Your opponent is ready" }).waitFor();
+  await jp.locator("#room-status").filter({ hasText: "Your opponent is ready" }).waitFor();
   assert.equal((await view(guest, "jp")).game.time, 0);
-  const started = await responseTo(guest, "orden", () => guest.locator("#start").click());
+  const started = await responseTo(guest, "orden", () => jp.locator("#start").click());
   assert.equal(started.game.phase, "play");
-  for (const scope of [us, guest]) await scope.locator("#clock").filter({ hasNotText: "04:30" }).waitFor();
+  for (const scope of [us, jp]) await scope.locator("#clock").filter({ hasNotText: "04:30" }).waitFor();
 
   step("Agreed pause and one course per side");
-  const paused = await agree(host, guest, guest, true);
+  const paused = await agree(host, guest, jp, true);
   assert.equal(paused.pauseReason, "agreed");
   assert.ok(paused.game.time > 0);
   await us.locator("#room-status").filter({ hasText: "Game paused" }).waitFor();
   await course(host, us, "yorktown", 0.65);
-  await course(guest, guest, "akagi", 0.35);
+  await course(guest, jp, "akagi", 0.35);
   assert.equal((await view(host, "us")).game.time, paused.game.time);
   assert.equal((await view(guest, "jp")).game.time, paused.game.time);
-  await agree(host, guest, guest, false);
+  await agree(host, guest, jp, false);
 
   async function listed(page, side, phase = "Paused") {
     const link = page.locator("[data-games-list] a");
@@ -310,24 +381,22 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   assert.equal(disconnected.pauseReason, "disconnect");
   assert.equal(disconnected.rivalConnected, false);
   assert.ok(disconnected.game.time > paused.game.time);
-  await home(guest, origin);
-  await guest.locator('a[href="#my-games"]').click();
+  await home(guest, origin, false);
+  await websiteGames(guest);
   await (await listed(guest, "jp")).click();
-  const jp = frame(guest);
   await jp.locator("#pause:enabled").waitFor();
   const saved = { us: await view(host, "us"), jp: await view(guest, "jp") };
   assert.equal(saved.jp.game.time, disconnected.game.time);
   assert.equal(saved.jp.paused, true);
-  await host.locator('a[href="#my-games"]').click();
+  await websiteGames(host);
   await listed(host, "us");
   step("Return link for the assigned guest only");
-  const back = await copyLink("return");
-  await third.goto(back);
-  await third.locator("#lobby-status").filter({ hasText: "Check your account" }).waitFor();
-  assert.ok(third.url() === room && !await third.locator("#game-area").isVisible());
-  await guest.goto(back);
-  await guest.locator("#game-area").waitFor();
-  assert.ok(guest.url() === room);
+  const back = await copyLink("return", bookmark);
+  await third.goto(historical(room, back));
+  await thirdRoom.locator("#lobby-status").filter({ hasText: "Check your account" }).waitFor();
+  assert.ok(third.url() === origin + "/" + bookmark && !await thirdRoom.locator("#game-area").isVisible());
+  await guest.goto(historical(room, back));
+  await sharedRoom(guest, bookmark, "jp");
   assert.equal((await view(guest, "jp")).game.time, disconnected.game.time);
 
   step("Service restart, host reauthentication and recovery");
@@ -336,7 +405,7 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   assert.equal((await get(host, api + "estado", 403)).error, "access");
   assert.deepEqual((await get(host, base + "api/partidas")).games, []);
   await home(guest, origin, false);
-  await guest.locator('a[href="#my-games"]').click();
+  await websiteGames(guest);
   await listed(guest, "jp");
   assert.equal((await view(guest, "jp")).game.time, disconnected.game.time);
   await home(host, origin, false);
@@ -345,18 +414,17 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   await signIn(host, inbox, "host");
   await listed(host, "us");
   step("Return after a new verification");
-  const renewed = await copyLink("return");
+  const renewed = await copyLink("return", bookmark);
   assert.ok(renewed !== back);
   await guest.context().clearCookies({ name: "eskivoski_player" });
   await guest.goto(renewed);
-  await guest.locator("#lobby-status").filter({ hasText: "account you used" }).waitFor();
-  await signIn(guest, inbox, "guest", true);
-  await guest.locator("#game-area").waitFor();
-  assert.ok(guest.url() === room);
+  await jp.locator("#lobby-status").filter({ hasText: "account you used" }).waitFor();
+  await signIn(guest, inbox, "guest", jp);
+  await sharedRoom(guest, bookmark, "jp");
   assert.equal((await view(guest, "jp")).game.time, disconnected.game.time);
 
   await home(guest, origin, false);
-  await guest.locator('a[href="#my-games"]').click();
+  await websiteGames(guest);
   for (const [page, side] of [[host, "us"], [guest, "jp"]]) {
     await (await listed(page, side)).click();
     await frame(page).locator("#game-area").waitFor();
@@ -401,7 +469,7 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   assert.equal(await review(guest, "jp", id), digest);
   step("Finished listings and browser checks");
   for (const [page, side] of [[host, "us"], [guest, "jp"]]) {
-    await page.locator('a[href="#my-games"]').click();
+    await websiteGames(page);
     await listed(page, side, "Finished");
   }
   assert.deepEqual([...issues], []);
