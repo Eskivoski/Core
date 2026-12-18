@@ -48,7 +48,9 @@ async function websiteGames(page) {
   if (await header.isVisible() && await header.getAttribute("aria-expanded") === "false") {
     await header.press("Enter");
   }
-  await page.locator('a[href="#my-games"]').press("Enter");
+  const link = page.locator('a[href="#my-games"]');
+  await link.waitFor();
+  await link.press("Enter");
   await page.waitForURL(url => url.hash === "#my-games");
 }
 
