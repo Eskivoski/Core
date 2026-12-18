@@ -61,10 +61,10 @@ test checks their presence and ordinary play. L04 covers organization orders.
 
 - One local HTTPS origin serves Website at `/` and proxies `/play/midway/`
   to the real server. Only the email identity provider and inbox are simulated.
-  A verified test host has a P1 developer grant. Sandbox merchants, plans and
+  Both verified test hosts have P1 developer grants. Sandbox merchants, plans and
   subscriptions are empty. The guest has demo access before sponsorship.
-- Play creates two US rooms to exercise current and historical invitations
-  with separate saves. Both invitations open the same Website game view for
+- Play creates two US rooms under separate hosts to exercise current and
+  historical invitations with independent quotas. Both open the same Website game view for
   the host and the newly verified Japanese guest. Only the host can delete
   the first save. For the second, the test captures two identical copies in
   memory through a clipboard stub. A third verified profile cannot reuse the

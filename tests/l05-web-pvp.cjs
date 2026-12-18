@@ -49,7 +49,7 @@ async function websiteGames(page) {
     await header.press("Enter");
   }
   await page.locator('a[href="#my-games"]').press("Enter");
-  assert.equal(new URL(page.url()).hash, "#my-games");
+  await page.waitForURL(url => url.hash === "#my-games");
 }
 
 async function signIn(page, inbox, role, room = null) {
