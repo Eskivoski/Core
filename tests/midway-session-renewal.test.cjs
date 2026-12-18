@@ -9,7 +9,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { setTimeout: wait } = require("node:timers/promises");
 const { deserialize, serialize } = require("node:v8");
-const { remote, both, basePath } = require("./fixtures/l04/remote.cjs");
+const { remote, both, order, basePath } = require("./fixtures/l04/remote.cjs");
 const { library, midway } = require("./scenario-fixture.cjs");
 
 // Only wall time moves. Keep the simulation timer, service and TLS proxy real.
@@ -478,6 +478,65 @@ test("A recovered guest can inspect but cannot order until two present players a
   }
   assert.fail("The simulation clock did not advance after both players agreed");
 });
+
+for (const interruption of ["presence timeout", "timeout with a pending vote", "logout"]) {
+  test("An agreed pause requires fresh consent after " + interruption, async t => {
+    const { at, create, link, login, request, restart } = await installation(t);
+    await restart();
+    let host = await login("host");
+    const guest = await login("one");
+    const room = await create(host, "pvp", 4);
+    await room.call("entrar", guest, { invite: await link(room, host, "invite") });
+    await room.act(host, { kind: "ready" });
+    await room.act(guest, { kind: "ready" });
+    await room.act(host, { kind: "pause", paused: false });
+    const agreed = await room.act(guest, { kind: "pause", paused: false });
+    assert.equal(agreed.pauseReason, "agreed");
+    assert.equal(agreed.waitingForResume, false);
+    const ship = Object.values(agreed.game.bases).find(unit => unit.side === "jp");
+    const course = { kind: "course", ids: [ship.id], route: [] };
+    const frozen = await room.act(guest, course);
+    assert.equal(frozen.waitingForResume, false);
+
+    if (interruption === "logout") {
+      await request("/api/access/email/logout", host, {});
+    } else if (interruption === "timeout with a pending vote") {
+      assert.equal((await room.act(host, { kind: "pause", paused: true })).pauseVote, "us");
+      at(7);
+      await room.view(guest);
+      at(13);
+    } else {
+      // The timer must detect the absence even before a player returns.
+      const version = deserialize(room.bytes()).version;
+      at(15);
+      const deadline = performance.now() + 2000;
+      while (deserialize(room.bytes()).version === version && performance.now() < deadline) await wait(25);
+      assert.ok(deserialize(room.bytes()).version > version);
+    }
+
+    const waiting = await room.call("orden", guest, order(frozen, course), 422);
+    assert.equal(waiting.rivalConnected, false);
+    assert.equal(waiting.paused, true);
+    assert.equal(waiting.waitingForResume, true);
+    assert.equal(waiting.pauseVote, null);
+    assert.deepEqual(waiting.game, frozen.game);
+
+    if (interruption === "logout") {
+      at(90);
+      host = await login("host");
+      await room.view(guest);
+    }
+    assert.equal((await room.view(host)).waitingForResume, true);
+    const first = await room.act(guest, { kind: "pause", paused: true });
+    assert.equal(first.pauseVote, "jp");
+    assert.equal(first.paused, true);
+    assert.equal(first.game.time, frozen.game.time);
+    const resumed = await room.act(host, { kind: "pause", paused: true });
+    assert.equal(resumed.paused, false);
+    assert.equal(resumed.waitingForResume, false);
+    assert.deepEqual(Object.keys(resumed.game.events), ["us"]);
+  });
+}
 
 test("Two verified rotations keep the same private views during play and agreed pause", async t => {
   const { at, login, create, request, provider, view, secrets, restart, list } = await fixture(t);

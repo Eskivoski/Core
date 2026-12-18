@@ -108,7 +108,7 @@ const chatLimit = 80;
 const chatLength = 240;
 const chatInterval = 750;
 const rooms = new Map();
-const recoveredRooms = new WeakSet();
+const resumeRequired = new WeakSet();
 const unavailable = new Map();
 const creation = new Map();
 const token = () => randomBytes(24).toString("hex");
@@ -175,7 +175,7 @@ for (const name of fs.readdirSync(dataDir).filter(name => /^[a-f0-9]{24}\.bin$/.
     if (room.state.phase === "play" && !room.paused) pauseForDisconnect(room);
     if (room.mode === "pvp" && room.state.phase === "play") {
       room.pauseVote = null;
-      recoveredRooms.add(room);
+      resumeRequired.add(room);
     }
     rooms.set(room.id, room);
   } catch (error) {
@@ -235,10 +235,12 @@ function presence(req) {
 }
 
 function markPresent(room, side, req) {
-  const prior = room.seen[side];
-  // A returning player may arrive between the presence deadline and the next tick.
-  if (prior && !isPresent(room, side)) interrupt(room);
-  room.seen[side] = presence(req);
+  const seen = presence(req);
+  // Check both previous leases before this request can renew either of them.
+  if (room.state.phase === "play" && !contextOf(room).sides.every(player => isPresent(room, player, seen.at))) {
+    interrupt(room);
+  }
+  room.seen[side] = seen;
 }
 
 function isPresent(room, side, now = Date.now()) {
@@ -248,7 +250,7 @@ function isPresent(room, side, now = Date.now()) {
 }
 
 function waitingForResume(room) {
-  return room.mode === "pvp" && room.paused && (room.pauseReason === "disconnect" || recoveredRooms.has(room));
+  return room.mode === "pvp" && room.paused && (room.pauseReason === "disconnect" || resumeRequired.has(room));
 }
 
 function pauseForDisconnect(room) {
@@ -262,11 +264,13 @@ function pauseForDisconnect(room) {
 function interrupt(room) {
   if (room.state.phase !== "play") return;
   if (!room.paused) pauseForDisconnect(room);
-  else if (room.pauseVote) {
-    // Keep an agreed pause, but require two new votes after a session loss.
+  else {
+    const startsWaiting = room.mode === "pvp" && !waitingForResume(room);
+    if (!startsWaiting && !room.pauseVote) return;
+    if (startsWaiting) resumeRequired.add(room);
     room.pauseVote = null;
     room.version++;
-  } else return;
+  }
   persist(room);
 }
 
@@ -450,7 +454,7 @@ function action(room, side, cmd) {
     if (room.pauseVote === side) room.pauseVote = null;
     else if (room.pauseVote) {
       room.paused = !room.paused;
-      if (!room.paused) recoveredRooms.delete(room);
+      if (!room.paused) resumeRequired.delete(room);
       room.pauseReason = room.paused ? "agreed" : null;
       room.pauseVote = null;
       room.clock = 0;
@@ -1051,7 +1055,8 @@ setInterval(() => {
   last = now;
   const wallTime = Date.now();
   for (const room of rooms.values()) {
-    if (room.state.phase !== "play" || (room.paused && !room.pauseVote)) continue;
+    if (room.state.phase !== "play") continue;
+    if (room.paused && !room.pauseVote && (room.mode !== "pvp" || waitingForResume(room))) continue;
     const { engine: M, sides } = contextOf(room);
     if (!sides.every(side => isPresent(room, side, wallTime))) {
       interrupt(room);
