@@ -108,6 +108,7 @@ const chatLimit = 80;
 const chatLength = 240;
 const chatInterval = 750;
 const rooms = new Map();
+const recoveredRooms = new WeakSet();
 const unavailable = new Map();
 const creation = new Map();
 const token = () => randomBytes(24).toString("hex");
@@ -172,6 +173,10 @@ for (const name of fs.readdirSync(dataDir).filter(name => /^[a-f0-9]{24}\.bin$/.
     if (installed) room.invitation = null;
     room.seen = {};
     if (room.state.phase === "play" && !room.paused) pauseForDisconnect(room);
+    if (room.mode === "pvp" && room.state.phase === "play") {
+      room.pauseVote = null;
+      recoveredRooms.add(room);
+    }
     rooms.set(room.id, room);
   } catch (error) {
     console.error("Room %s preserved, recovery failed: %s", name, error.message);
@@ -231,8 +236,8 @@ function presence(req) {
 
 function markPresent(room, side, req) {
   const prior = room.seen[side];
-  // A fresh login may arrive between the expiry and the next clock tick.
-  if (prior?.session && !prior.session.valid(Date.now())) interrupt(room);
+  // A returning player may arrive between the presence deadline and the next tick.
+  if (prior && !isPresent(room, side)) interrupt(room);
   room.seen[side] = presence(req);
 }
 
@@ -240,6 +245,10 @@ function isPresent(room, side, now = Date.now()) {
   const seen = room.seen[side];
   return side === room.state.computerSide || (now - (seen?.at ?? 0) < disconnectGrace &&
     (!seen?.session || seen.session.valid(now)));
+}
+
+function waitingForResume(room) {
+  return room.mode === "pvp" && room.paused && (room.pauseReason === "disconnect" || recoveredRooms.has(room));
 }
 
 function pauseForDisconnect(room) {
@@ -406,7 +415,8 @@ function snapshot(room, side) {
     revision: room.seats[side].revision, ready: room.ready,
     joined: room.mode !== "pvp" || Boolean(room.seats[M.other(side)]), rivalConnected: isPresent(room, M.other(side)),
     paused: room.paused, pauseReason: room.pauseReason, pauseVote: room.pauseVote,
-    chat: room.chat ?? [],
+    waitingForResume: waitingForResume(room),
+    chat: waitingForResume(room) ? [] : room.chat ?? [],
     speed: room.speed, invite: isHost ? room.invitation : null,
     ...(Number.isFinite(starts) ? { invitationQuota: invitations.quota(hostAccount, room.scenario.id, starts) } : {})
   };
@@ -440,6 +450,7 @@ function action(room, side, cmd) {
     if (room.pauseVote === side) room.pauseVote = null;
     else if (room.pauseVote) {
       room.paused = !room.paused;
+      if (!room.paused) recoveredRooms.delete(room);
       room.pauseReason = room.paused ? "agreed" : null;
       room.pauseVote = null;
       room.clock = 0;
@@ -979,6 +990,7 @@ async function dispatch(req, res) {
       frames: room.history.map(frame => replayCounters(context.scenario, frame)), reports: room.state.reports, audit: room.state.audit });
   }
   if (endpoint === "chat" && req.method === "POST") {
+    if (waitingForResume(room)) return json(res, 422, snapshot(room, side));
     const message = typeof input?.message === "string" ? input.message.trim() : "";
     if (!message || message.length > chatLength || /[\x00-\x1f\x7f]/.test(message) ||
         typeof input?.id !== "string" || !/^[a-f0-9-]{36}$/.test(input.id))
@@ -1002,12 +1014,14 @@ async function dispatch(req, res) {
       return json(res, 400, { error: "invalid" });
     const entry = room.seats[side];
     if (room.organization && (input.cmd.kind === "organization" || entry.organization?.has(input.id))) {
-      const status = organization.submit(context, room, side, input, epochFor(room, side), recordFrame, persist);
+      const status = organization.submit(context, room, side, input, epochFor(room, side), recordFrame, persist,
+        waitingForResume(room));
       return json(res, status, snapshot(room, side));
     }
     const previous = entry.recent.find(item => item.id === input.id);
     if (previous) return json(res, previous.ok ? 200 : 422, { ...snapshot(room, side), accepted: previous.accepted });
     if (input.epoch !== epochFor(room, side) || entry.revision !== input.revision) return json(res, 409, snapshot(room, side));
+    if (waitingForResume(room) && input.cmd.kind !== "pause") return json(res, 422, snapshot(room, side));
     const result = action(room, side, input.cmd);
     const accepted = Array.isArray(result) ? result : undefined;
     const ok = accepted ? accepted.length > 0 : Boolean(result);

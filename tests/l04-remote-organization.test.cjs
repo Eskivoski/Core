@@ -256,6 +256,7 @@ test("L04 plays both perspectives through a live formation, restart, reassignmen
     assert.equal(retry.game.flights[child], undefined);
     assert.equal(retry.game.flights[us].count, 13);
     await room.call("orden", host, order(opening, split(us)), 409);
+    await room.act(host, split(us), 422);
 
     await finish(server, room);
     await restart();

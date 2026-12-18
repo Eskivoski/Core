@@ -93,7 +93,7 @@ function recover(context, room, id, enabled) {
 
 // Keep requests private to the seat. A request can be retried after recovery,
 // even if its source was retired or the ordinary 32-command window has moved.
-function submit(context, room, side, input, epoch, capture, persist) {
+function submit(context, room, side, input, epoch, capture, persist, waitingForResume) {
   const seat = room.seats[side];
   const { id, revision, cmd } = input;
   const fields = Object.keys(cmd).sort().map(key => [key, cmd[key]]);
@@ -101,6 +101,7 @@ function submit(context, room, side, input, epoch, capture, persist) {
   const prior = seat.organization?.get(id);
   if (prior) return prior.digest === digest ? prior.status : 409;
   if (seat.recent.some(entry => entry.id === id) || epoch !== input.epoch || seat.revision !== revision) return 409;
+  if (waitingForResume) return 422;
 
   // Stage mutable simulation data separately. Frames are immutable and can
   // be shared. Publish the transition and its receipt only after the rename.
