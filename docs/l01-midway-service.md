@@ -76,11 +76,19 @@ the source view. A denied destination or failed save leaves the source
 under the current view's control. Cancel closes the dialog without sending
 a switch request.
 
+An account controls at most one installed Midway room. A new tab or
+private link to another room cannot take control while that account still
+holds the active room. To move control between views of the same room,
+use that room's transfer prompt. Voluntary release or 12 seconds without
+a valid signal frees the account to enter another room.
+
 The source save is committed before the browser opens the destination
-through the regular Website launch path. If navigation fails after that
-commit, go to **My Games** and open the destination again. If access remains
-unavailable, reopen the source from **My Games** as the same account. Its
-seat and progress remain available. In a paused PvP battle, both players
+through the regular Website launch path. Core reserves the destination
+for the account for up to 12 seconds while its new view loads. If navigation
+fails after the commit, go to **My Games** and open the destination again.
+If the destination stays unavailable, wait for the reservation to expire,
+then reopen the source from **My Games** as the same account. Its seat and
+progress remain available. In a paused PvP battle, both players
 must reconnect and each accept resuming. An old open board cannot resume
 just by regaining focus. Following a restart in the developer lab, verify
 the account again before reopening either room.

@@ -113,6 +113,7 @@ if (!Number.isFinite(warningPercent) || warningPercent <= 0 ||
 // and saved seats. A process restart ends the previous connections.
 const playSessions = new WeakMap();
 const viewControls = new WeakMap();
+const accountControls = new Map();
 const chatLimit = 80;
 const chatLength = 240;
 const chatInterval = 750;
@@ -273,6 +274,33 @@ function presence(req) {
   return { at: Date.now(), session: payments && supabase.presence(req) };
 }
 
+function activeControl(accountId, now) {
+  const control = accountControls.get(accountId);
+  if (!control) return undefined;
+  if (now - control.at < disconnectGrace && rooms.get(control.room.id) === control.room) return control;
+  accountControls.delete(accountId);
+}
+
+function setControl(req, room, side, view, at) {
+  let controls = viewControls.get(room);
+  if (!controls) viewControls.set(room, controls = {});
+  const control = { room, side, view, at, revision: token(), sessionKey: supabase.sessionKey(req) };
+  controls[side] = control;
+  accountControls.set(room.players[side], control);
+}
+
+function releaseControl(control) {
+  control.at = -Infinity;
+  const accountId = control.room.players[control.side];
+  if (accountControls.get(accountId) === control) accountControls.delete(accountId);
+}
+
+function rejectOtherRoom(res, active, room) {
+  if (!active || active.room === room) return false;
+  json(res, 409, { error: "control_other_room" });
+  return true;
+}
+
 function authorizeControl(req, res, room, side, now, { enter = false, transfer } = {}) {
   if (!installed) return true;
   const view = req.headers["x-midway-control"];
@@ -280,22 +308,26 @@ function authorizeControl(req, res, room, side, now, { enter = false, transfer }
     json(res, 400, { error: "control_view" });
     return false;
   }
-  let controls = viewControls.get(room);
-  const current = controls?.[side];
-  const active = current && now - current.at < disconnectGrace;
+  const accountId = room.players[side];
+  const current = viewControls.get(room)?.[side];
   if (current?.switchedTo && current.view === view) {
     json(res, 409, { error: "control_available" });
     return false;
   }
-  // A transfer can replace only the generation the player confirmed.
-  if (transfer !== undefined ? transfer === current?.revision : enter && !active) {
-    if (!controls) viewControls.set(room, controls = {});
-    controls[side] = { view, at: now, revision: token() };
+  const active = activeControl(accountId, now);
+  if (rejectOtherRoom(res, active, room)) return false;
+  // Only an entry can claim a vacant or reserved room. A transfer is scoped
+  // to the current view generation of this same room.
+  if (transfer !== undefined ? active?.view && transfer === active.revision : enter && !active?.view) {
+    setControl(req, room, side, view, now);
     return true;
   }
-  if (transfer === undefined && active && current.view === view) return true;
-  json(res, 409, active
-    ? { error: "control_occupied", transfer: current.revision }
+  if (transfer === undefined && active?.view === view) {
+    active.sessionKey = supabase.sessionKey(req);
+    return true;
+  }
+  json(res, 409, active?.view
+    ? { error: "control_occupied", transfer: active.revision }
     : { error: "control_available" });
   return false;
 }
@@ -348,8 +380,11 @@ function interrupt(room) {
 
 function forgetSession(req) {
   const key = supabase.sessionKey(req);
+  const accountId = installed && supabase.account(req);
   supabase.forget(req, payments, installed);
   if (!key) return;
+  const control = accountControls.get(accountId);
+  if (control?.sessionKey === key) releaseControl(control);
   for (const room of rooms.values()) {
     for (const [side, seen] of Object.entries(room.seen)) {
       if (seen.session?.key !== key) continue;
@@ -1019,8 +1054,9 @@ async function dispatch(req, res) {
     }
     const accountId = access.room(req, room, side);
     if (!accountId) return json(res, 403, { error: "access" });
+    const now = Date.now();
+    if (installed && rejectOtherRoom(res, activeControl(accountId, now), room)) return;
     if (side) {
-      const now = Date.now();
       if (installed && usingLink && req.headers["x-midway-control-entry"] !== "1") {
         return json(res, 200, { joined: true });
       }
@@ -1050,7 +1086,6 @@ async function dispatch(req, res) {
     }
     const guest = M.other(room.hostSide);
     const key = token();
-    const now = Date.now();
     const joined = { ...room, seats: { ...room.seats, [guest]: seat(key) },
       players: { ...room.players, [guest]: accountId }, seen: installed ? room.seen : { ...room.seen, [guest]: presence(req) },
       invitation: null, version: room.version + 1, activeAt: now,
@@ -1104,16 +1139,12 @@ async function dispatch(req, res) {
     const current = viewControls.get(room)?.[side];
     const epoch = epochFor(room, side);
     const view = req.headers["x-midway-control"];
-    if (current?.view === view && input.epoch === epoch && current?.switchedTo === destination.id) {
-      return json(res, 200, { switched: destination.id });
-    }
-    if (!current || current.view !== view || committedAt - current.at >= disconnectGrace ||
-        input.epoch !== epoch || playSessionStatus(playSessions.get(room)?.[side], committedAt) !== "active") {
+    const active = activeControl(room.players[side], committedAt);
+    if (current?.view === view && input.epoch === epoch && current?.switchedTo === destination.id &&
+        active?.room === destination) return json(res, 200, { switched: destination.id });
+    if (!current || current !== active || current.view !== view || input.epoch !== epoch ||
+        playSessionStatus(playSessions.get(room)?.[side], committedAt) !== "active") {
       return json(res, 409, { error: "switch_changed" });
-    }
-    const target = viewControls.get(destination)?.[targetSide];
-    if (target && committedAt - target.at < disconnectGrace) {
-      return json(res, 409, { error: "switch_occupied" });
     }
 
     // Persist a staged room before changing the live room, lease or presence.
@@ -1132,15 +1163,18 @@ async function dispatch(req, res) {
     }
     Object.assign(room, saved);
     delete room.seen[side];
-    current.at = -Infinity;
+    releaseControl(current);
     current.switchedTo = destination.id;
+    // The destination is reserved during navigation. Its new document still
+    // needs normal entry authorization before it can read state or order.
+    setControl(req, destination, targetSide, null, committedAt);
     return json(res, 200, { switched: destination.id });
   }
   if (endpoint === "release-control" && req.method === "POST") {
     if (!installed) return json(res, 404, { error: "missing" });
     const current = viewControls.get(room)?.[side];
     // An unload can arrive after a transfer. Release only this document's control.
-    if (current && current.view === req.headers["x-midway-control"]) current.at = -Infinity;
+    if (current && current.view === req.headers["x-midway-control"]) releaseControl(current);
     return json(res, 200, {});
   }
   const entry = playSessions.get(room)?.[side];
@@ -1160,7 +1194,7 @@ async function dispatch(req, res) {
     if (entry && input?.epoch !== epochFor(room, side)) return json(res, 409, { error: "play_session_changed" });
     if (entry) {
       entry.closed = true;
-      if (installed) viewControls.get(room)[side].at = -Infinity;
+      if (installed) releaseControl(viewControls.get(room)[side]);
       checkPlaySession(room, side, now);
     }
     return json(res, 200, {});
@@ -1277,6 +1311,7 @@ setInterval(() => {
   if (now - lastSave >= 5000) {
     lastSave = now;
     supabase?.sweep();
+    for (const accountId of accountControls.keys()) activeControl(accountId, wallTime);
     for (const [digest, link] of links) {
       if (!link.session.valid(wallTime) || !rooms.has(link.room.id) || link.kind !== linkKind(link.room)) links.delete(digest);
     }

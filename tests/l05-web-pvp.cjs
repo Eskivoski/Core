@@ -281,6 +281,13 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   await currentHost.waitForFunction(id => document.querySelector("[data-demo-frame]")?.contentWindow?.location.pathname.endsWith("/" + id), draftId);
   await sharedRoom(currentHost, draftBookmark, "us");
   await frame(currentGuest).locator("#room-status").filter({ hasText: "Your opponent has left." }).waitFor();
+  const oldRoomTab = await currentHost.context().newPage();
+  await oldRoomTab.goto(origin + "/" + current.bookmark);
+  const oldBoard = frame(oldRoomTab);
+  await oldBoard.locator("#view-control-title").filter({ hasText: "You have another active game." }).waitFor();
+  assert.equal(await oldBoard.locator("#view-control-transfer").isVisible(), false);
+  assert.equal(await oldBoard.locator("#game-area").isVisible(), false);
+  await oldRoomTab.close();
   await reviewSwitch();
   await responseTo(currentHost, "switch-room", () => sourceBoard.locator("#switch-confirm").click());
   await currentHost.waitForURL(origin + "/" + current.bookmark);

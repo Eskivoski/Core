@@ -37,6 +37,7 @@ const MidwayText = (() => {
     "playSessionDescription": ["Renueva la sesión para volver a dar órdenes.", "Renew your session to give orders again.", "Verlängere deine Sitzung, um wieder Befehle zu erteilen.", "续期后才能再次下达命令。", "Renove a sessão para voltar a dar ordens."],
     "playSessionRemaining": ["La sesión se cerrará en", "Your session closes in", "Deine Sitzung endet in", "会话将在以下时间后关闭", "A sua sessão termina em"],
     "playSessionSeat": ["La partida y tu plaza se conservan según las reglas del modo.", "Your game and seat are kept according to the rules for this mode.", "Partie und Platz bleiben nach den Regeln des Spielmodus erhalten.", "对局和座位按当前模式的规则保留。", "A partida e a sua vaga são mantidas segundo as regras do modo."],
+    "controlOtherRoom": ["Tienes otra partida activa. Usa Mis partidas desde ese tablero para cambiar.", "You have another active game. Use My Games in that board to switch.", "Du hast eine andere aktive Partie. Wechsle dort über Meine Partien.", "你有另一场进行中的对局。请在该对局中使用我的对局进行切换。", "Você tem outra partida ativa. Use Minhas partidas nesse tabuleiro para mudar."],
     "controlOccupied": ["Otra vista tiene el control", "Another view has control", "Eine andere Ansicht hat die Kontrolle", "另一窗口拥有控制权", "Outra janela tem o controle"],
     "controlTransfer": ["Trasladar el control", "Transfer control", "Kontrolle übertragen", "转移控制权", "Transferir controle"],
     "controlMoved": ["El control se ha trasladado", "Control has been transferred", "Die Kontrolle wurde übertragen", "控制权已转移", "O controle foi transferido"],

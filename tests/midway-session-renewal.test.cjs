@@ -123,13 +123,14 @@ test("Switching saves the source once and preserves both rooms through restart",
     return paused.game.time;
   }
   const sourceTime = await playAndPause(source, player, rival);
+  await source.call("release-control", player, {});
   const targetTime = await playAndPause(target, host, player);
   await target.call("release-control", player, {});
   const sourceState = await source.view(player);
   const original = source.bytes(), targetOriginal = target.bytes();
   const post = { confirm: true, destination: target.id, epoch: sourceState.epoch };
   const stillClosed = async () => assert.equal((await target.call("estado", player, undefined, 409,
-    { "X-Midway-Control-Entry": "0" })).error, "control_available");
+    { "X-Midway-Control-Entry": "0" })).error, "control_other_room");
 
   assert.ok((await list(player)).includes(target.id));
   await source.call("switch-room", player, { ...post, confirm: false }, 400);
@@ -164,6 +165,9 @@ test("Switching saves the source once and preserves both rooms through restart",
   const results = await Promise.all([source.call("switch-room", player, post),
     source.call("switch-room", player, post)]);
   assert.deepEqual(results, [{ switched: target.id }, { switched: target.id }]);
+  const freshSource = { "X-Midway-Control": randomUUID(), "X-Midway-Control-Entry": "1" };
+  const freshTarget = { "X-Midway-Control": randomUUID(), "X-Midway-Control-Entry": "1" };
+  assert.equal((await source.call("estado", player, undefined, 409, freshSource)).error, "control_other_room");
   assert.equal(deserialize(source.bytes()).version, deserialize(original).version + 1);
   const response = once(late, "response");
   // Use the same controlling document as the original order.
@@ -176,7 +180,11 @@ test("Switching saves the source once and preserves both rooms through restart",
   assert.equal(notice.rivalLeft, true);
   assert.equal(notice.rivalConnected, false);
   assert.equal(notice.waitingForResume, true);
-  assert.equal((await target.view(player)).game.time, targetTime);
+  const arrived = await target.call("estado", player, undefined, 200, freshTarget);
+  assert.equal(arrived.game.time, targetTime);
+  assert.equal((await target.call("orden", player, order(arrived, { kind: "pause", paused: true }),
+    200, freshTarget)).pauseVote, "jp");
+  assert.equal((await source.call("estado", player, undefined, 409, freshSource)).error, "control_other_room");
 
   await restart();
   [player, rival, host] = await Promise.all(["one", "two", "host"].map(login));
@@ -187,10 +195,69 @@ test("Switching saves the source once and preserves both rooms through restart",
   assert.equal((await source.view(player)).game.time, sourceTime);
   assert.equal((await source.act(player, { kind: "pause", paused: true })).paused, true);
   assert.equal((await source.act(rival, { kind: "pause", paused: true })).paused, false);
+  await source.call("release-control", player, {});
   assert.equal((await target.view(player)).game.time, targetTime);
   await target.view(host);
   assert.equal((await target.act(player, { kind: "pause", paused: true })).paused, true);
   assert.equal((await target.act(host, { kind: "pause", paused: true })).paused, false);
+});
+
+test("An account can claim only one room across concurrent views and links", async t => {
+  const { restart, at, login, create, link } = await installation(t, both, true);
+  await restart();
+  const firstLogin = await login("host"), rival = await login("one");
+  at(61);
+  const secondLogin = await login("host");
+  const a = await create(firstLogin, "ai"), b = await create(firstLogin, "demo");
+  const invited = await create(rival);
+  const invitation = await link(invited, rival, "invite");
+  const headers = () => ({ "X-Midway-Control": randomUUID(), "X-Midway-Control-Entry": "1" });
+  const aView = headers(), bView = headers(), guestView = headers();
+  const contestants = [[a, firstLogin, aView], [b, secondLogin, bView]];
+  const results = await Promise.allSettled(contestants.map(([room, cookie, view]) =>
+    room.call("estado", cookie, undefined, 200, view)));
+  const winner = results.findIndex(result => result.status === "fulfilled");
+  assert.notEqual(winner, -1);
+  assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+  assert.match(results[1 - winner].reason.message, /returned 409/);
+  const [active, activeLogin, activeView] = contestants[winner];
+  const [blocked, blockedLogin, blockedView] = contestants[1 - winner];
+  const conflict = { error: "control_other_room" };
+  assert.deepEqual(await blocked.call("estado", blockedLogin, undefined, 409, blockedView), conflict);
+  assert.deepEqual(await blocked.call("entrar", blockedLogin, {}, 409, blockedView), conflict);
+  assert.deepEqual(await invited.call("entrar", blockedLogin, { invite: invitation }, 409, guestView), conflict);
+  assert.equal((await invited.view(rival)).joined, false);
+
+  const state = results[winner].value;
+  await active.call("orden", activeLogin, order(state, { kind: "ready" }), 200, activeView);
+  at(72.9);
+  assert.deepEqual(await blocked.call("estado", blockedLogin, undefined, 409, blockedView), conflict);
+  at(73);
+  await invited.call("entrar", blockedLogin, { invite: invitation }, 200, guestView);
+  const joined = await invited.call("estado", blockedLogin, undefined, 200, guestView);
+  assert.equal(joined.game.human, "jp");
+  assert.deepEqual(await active.call("orden", activeLogin, order(state, { kind: "ready" }), 409, activeView), conflict);
+
+  // The account can leave this room voluntarily and enter a different one.
+  await invited.call("release-control", blockedLogin, {}, 200, guestView);
+  const other = await blocked.call("estado", blockedLogin, undefined, 200, blockedView);
+  const returnLink = await link(invited, rival, "return");
+  assert.deepEqual(await invited.call("entrar", blockedLogin, { return: returnLink }, 409, {
+    ...headers(), "X-Midway-Control-Entry": "0"
+  }), conflict);
+  await active.call("release-control", activeLogin, {}, 200, activeView);
+  assert.equal((await blocked.call("estado", blockedLogin, undefined, 200, blockedView)).epoch, other.epoch);
+  await blocked.call("release-control", blockedLogin, {}, 200, blockedView);
+  const returned = await invited.call("entrar", blockedLogin, { return: returnLink }, 200, guestView);
+  assert.equal(returned.game.human, "jp");
+  await invited.call("switch-room", blockedLogin, { confirm: true, destination: blocked.id, epoch: returned.epoch },
+    200, guestView);
+  // A failed destination launch leaves the reservation in place for one grace period.
+  const recoveredView = headers();
+  at(84.9);
+  assert.deepEqual(await invited.call("estado", blockedLogin, undefined, 409, recoveredView), conflict);
+  at(85);
+  assert.equal((await invited.call("estado", blockedLogin, undefined, 200, recoveredView)).game.human, "jp");
 });
 
 test("My Games can cancel a switch and recover from a failed destination launch",
@@ -648,6 +715,7 @@ for (const version of [1, 2]) {
     const host = await login("host");
     assert.equal((await room.view(host)).game.time, paused.game.time);
     assert.ok(room.bytes().equals(bytes));
+    await room.call("release-control", host, {});
     assert.equal((await waiting.view(host)).invite, null);
     const third = await login("two");
     await waiting.call("entrar", third, { invite: legacy }, 403);
@@ -1282,6 +1350,7 @@ test("The play warning handles touch, renewal retries and timeout over HTTPS",
         await dialog.waitFor({ state: "hidden" });
         assert.equal(attempts, 3);
         assert.equal((await state()).playSession.status, "active");
+        await room.call("release-control", host, {}, 200, { "X-Midway-Control": control });
       } else {
         await advance(4210);
         await timer.filter({ hasNotText: initialTime }).waitFor();

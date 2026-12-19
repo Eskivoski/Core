@@ -3470,9 +3470,9 @@
     if (switchDialog.open && !switching) switchDialog.close();
     controlRevision = payload.transfer;
     transferControl.hidden = Boolean(room) || !controlRevision;
-    $("view-control-title").textContent = tr(payload.error === "control_occupied"
-      ? room ? "controlMoved" : "controlOccupied"
-      : "controlDisconnected");
+    const message = payload.error === "control_other_room" ? "controlOtherRoom" :
+      payload.error === "control_occupied" ? (room ? "controlMoved" : "controlOccupied") : "controlDisconnected";
+    $("view-control-title").textContent = tr(message);
     if (!controlDialog.open) controlDialog.showModal();
   }
 
@@ -3615,7 +3615,7 @@
       throw error;
     });
     if (leaving) throw new Error("View closed");
-    if (roomRequest && controlView && ["control_available", "control_occupied"].includes(payload.error)) {
+    if (roomRequest && controlView && ["control_available", "control_occupied", "control_other_room"].includes(payload.error)) {
       showControlConflict(payload);
     }
     if (room && roomRequest && payload.error === "play_session_closed") {
