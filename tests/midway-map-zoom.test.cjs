@@ -277,15 +277,15 @@ test("Midway zoom keeps projected counters and simulation deadlines legible in p
         const air = await select(page, parent);
         await capture("air", air);
         assert(card(air, parent).height >= 100);
-        assert.deepEqual(lines(card(air, parent)), ["VF-3", "1/2", "Yorktown"]);
+        assert.deepEqual(lines(card(air, parent)), ["VF-3", "Yorktown"]);
         if (!await button(page, child).isVisible()) await button(page, "expand-hornet").press("Enter");
         const diverted = await select(page, child);
         await capture("diversion", diverted);
-        assert.deepEqual(lines(card(diverted, child)), ["VF-3", "2/2", "Hornet"]);
+        assert.deepEqual(lines(card(diverted, child)), ["VF-3", "Hornet"]);
         if (replay) {
           const track = page.locator("#replay-position");
           await track.press("ArrowRight");
-          assert.deepEqual(lines(card(await read(page), child)), ["VF-3", "2/2", "Enterprise"]);
+          assert.deepEqual(lines(card(await read(page), child)), ["VF-3", "Enterprise"]);
           const next = await select(page, "yorktown");
           assert(lines(card(next, "yorktown")).includes("Cubierta 09:15"));
           await track.press("ArrowRight");

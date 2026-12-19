@@ -9,7 +9,7 @@ const v8 = require("node:v8");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
 const pilot = require("../server/rooms/midway-organization.cjs");
 const { serverOperations } = require("../scripts/measure-midway-rooms.cjs");
-const { withoutReadTime } = require("./fixtures/midway-view.cjs");
+const { resumeRecoveredPlay, withoutReadTime } = require("./fixtures/midway-view.cjs");
 const { fixture, library, midway, synthetic, bases } = require("./scenario-fixture.cjs");
 
 const root = process.env.M04_LIBRARY_DIR || library;
@@ -57,7 +57,7 @@ async function server(t, payments = false) {
     const bytes = () => fs.readFileSync(file);
     const read = () => v8.deserialize(bytes());
     const join = async view => (await p.request(api + "/entrar", guest, { invite: view.invite })).data;
-    return { id, file, state, post, act, get, join, bytes, read };
+    return { id, api, file, state, post, act, get, join, bytes, read };
   }
   return { ...p, restart, create, host, guest, outsider };
 }
@@ -79,7 +79,7 @@ async function advance(p, room, until) {
   }
   ops.persist(saved, p.saves, fs, v8, path);
   await p.restart();
-  return room.state();
+  return resumeRecoveredPlay(p, room.api, p.host, p.guest);
 }
 
 test("T06H scopes organization to new compatible rooms on an explicit local server", async t => {
@@ -374,7 +374,7 @@ test("T06H keeps native recovery groups outside player numbering and preserves l
   capture(saved);
   ops.persist(saved, p.saves, fs, v8, path);
   await p.restart();
-  let view = await room.state();
+  let view = await resumeRecoveredPlay(p, room.api, p.host, p.guest);
   assert.equal(view.game.flights[detached.id].counter.entryId, first);
   assert.equal(view.game.flights[detached.id].counter.assignmentId, "enterprise");
   assert.equal(view.game.flights[detached.id].counter.part, undefined);

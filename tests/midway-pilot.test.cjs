@@ -422,7 +422,7 @@ test("Midway resolves unique content IDs, constrains overrides and keeps balance
   assert.throws(() => loadScenario(copy, scenarioId), /Unknown unit ID/);
 });
 
-test("Midway counters preserve separate Wildcat IDs through landing and number real diversions",
+test("Midway counters preserve separate Wildcat IDs and assignments through landing and diversion",
   { skip: !fs.existsSync(path.join(library, "units", "visual-profiles.json")) }, () => {
     const scenario = loadScenario(library, scenarioId);
     const { engine } = createSimulation(scenario);
@@ -459,8 +459,8 @@ test("Midway counters preserve separate Wildcat IDs through landing and number r
     engine.tick(game);
     const detached = Object.values(game.flights).find(group => group.name.diverted);
     const parts = counters();
-    assert.deepEqual(parts.get(second.id).part, { index: 1, total: 2 });
-    assert.deepEqual(parts.get(detached.id).part, { index: 2, total: 2 });
+    assert.equal(parts.get(second.id).part, undefined);
+    assert.equal(parts.get(detached.id).part, undefined);
     assert.equal(parts.get(detached.id).entryId, second.id);
     assert.equal(parts.get(detached.id).originId, "yorktown");
     assert.equal(parts.get(detached.id).assignmentId, "enterprise");

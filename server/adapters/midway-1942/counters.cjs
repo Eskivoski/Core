@@ -45,20 +45,18 @@ function projectCounters(scenario, bases, flights) {
     const counter = project(flight, entryId, reference);
     counter.originId = reference.origin;
     counter.assignmentId = flight.home ?? flight.base;
-    if (flight.lineage && !serial) counter.parentId = flight.lineage.parentId;
+    // Diversions retain their historical reference and effective base.
+    // Only the player's organization lineage participates in part numbering.
+    if (serial) continue;
+    if (flight.lineage) counter.parentId = flight.lineage.parentId;
     const lineage = lineages.get(entryId) ?? [];
-    lineage.push({ counter, serial });
+    lineage.push(counter);
     lineages.set(entryId, lineage);
   }
   for (const members of lineages.values()) {
-    // Keep the existing diversion display for ordinary entries. A detached
-    // group never contributes to a player's split or its numbering.
-    const lineage = members.some(({ counter }) => counter.parentId) ?
-      members.filter(({ serial }) => !serial) : members;
-    if (lineage.length < 2) continue;
-    lineage.sort((a, b) => a.serial - b.serial);
-    lineage.forEach(({ counter }, index) => {
-      counter.part = { index: index + 1, total: lineage.length };
+    if (members.length < 2 || !members.some(counter => counter.parentId)) continue;
+    members.forEach((counter, index) => {
+      counter.part = { index: index + 1, total: members.length };
     });
   }
   return projected;
