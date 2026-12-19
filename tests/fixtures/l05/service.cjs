@@ -233,7 +233,12 @@ async function service(run) {
     }
 
     await boot(false);
-    await run({ origin: config.origin, inbox: mail.inbox, entry: app.entry, async restart(fast) {
+    await run({ origin: config.origin, inbox: mail.inbox, entry: app.entry, blockSave(id) {
+      assert.match(id, /^[a-f0-9]{24}$/);
+      const blocker = path.join(scratch, "rooms", id + ".bin.tmp");
+      fs.mkdirSync(blocker);
+      return () => fs.rmdirSync(blocker);
+    }, async restart(fast) {
       assert.equal(child.exitCode, null);
       await stop();
       await boot(fast);

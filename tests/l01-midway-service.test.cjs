@@ -161,7 +161,7 @@ test("L01 boots only the inventory and Midway data, serving the lobby and enforc
   await request("/api/access/session", 404, "", {});
   const anonymous = await (await request("/api/access", 200)).json();
   assert.deepEqual(anonymous, { signedIn: false, modes: [], pilotLogin: false, supabaseLogin: true,
-    accountSession: false, publicDemo: false, publicPayments: true, scenarioId: midway });
+    accountSession: false, publicDemo: false, publicPayments: true, savedRoomSwitch: true, scenarioId: midway });
   const game = { mode: "pvp", side: "us", speed: 1 };
   await request("/api/partidas", 403, "", game);
   const guest = await login("guest@example.test");

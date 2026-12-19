@@ -114,6 +114,8 @@ if (!Number.isFinite(warningPercent) || warningPercent <= 0 ||
 const playSessions = new WeakMap();
 const viewControls = new WeakMap();
 const accountControls = new Map();
+const savedRoomSwitches = new Map();
+const savedRoomSwitchWindow = 30_000;
 const chatLimit = 80;
 const chatLength = 240;
 const chatInterval = 750;
@@ -292,6 +294,30 @@ function setControl(req, accountId, room, side, view, at) {
 function releaseControl(control) {
   control.at = -Infinity;
   if (accountControls.get(control.accountId) === control) accountControls.delete(control.accountId);
+}
+
+function commitRoomSwitch(req, control, destination, targetSide, now) {
+  const { room, side, accountId } = control;
+  const saved = { ...room, activeAt: now, version: room.version + 1 };
+  if (room.state.phase === "play") {
+    Object.assign(saved, { paused: true, pauseReason: "disconnect", pauseVote: null, clock: 0 });
+  }
+  if (room.mode === "pvp") {
+    saved.switchDepartures = [...new Set([...(room.switchDepartures ?? []), side])];
+  }
+  try {
+    persist(saved);
+  } catch (error) {
+    console.error("Could not save room before switch: %s", error.code ?? error.name);
+    return false;
+  }
+  Object.assign(room, saved);
+  delete room.seen[side];
+  releaseControl(control);
+  control.switchedTo = destination.id;
+  // The new document must still authorize normal entry.
+  setControl(req, accountId, destination, targetSide, null, now);
+  return true;
 }
 
 function rejectOtherRoom(res, active, room) {
@@ -682,6 +708,77 @@ function seatedSide(req, room) {
     : playerSeat(req, room)?.side;
 }
 
+async function switchSavedRoom(req, res, route, expectedView) {
+  const input = await body(req);
+  const accountId = supabase.account(req);
+  const sessionKey = supabase.sessionKey(req);
+  if (!expectedView || expectedView !== supabase.viewTag(req) || !accountId || !sessionKey) {
+    return json(res, 401, { error: "session_changed" });
+  }
+  const confirmation = input?.confirmation;
+  if (typeof input?.destination !== "string" || !/^[a-f0-9]{24}$/.test(input.destination) ||
+      (confirmation !== undefined && (typeof confirmation !== "string" || !/^[a-f0-9]{48}$/.test(confirmation)))) {
+    return json(res, 400, { error: "switch_selection" });
+  }
+  const destination = rooms.get(input.destination);
+  if (!destination || contextOf(destination).route !== route) {
+    return json(res, 403, { error: "switch_access" });
+  }
+  const before = Date.now();
+  const active = activeControl(accountId, before);
+  const pending = savedRoomSwitches.get(accountId);
+  const confirming = confirmation !== undefined;
+  if (confirming && (pending?.id !== confirmation || pending.sessionKey !== sessionKey ||
+      pending.destination !== destination || pending.expiresAt <= before)) {
+    return json(res, 409, { error: "switch_changed" });
+  }
+  const source = confirming ? pending.control.room : active?.room;
+  if (source && contextOf(source).route !== route) {
+    return json(res, 409, { error: "switch_changed" });
+  }
+  await Promise.all([refreshRoom(req, destination), source && source !== destination && refreshRoom(req, source)]);
+
+  const now = Date.now();
+  const current = activeControl(accountId, now);
+  if (expectedView !== supabase.viewTag(req)) return json(res, 401, { error: "session_changed" });
+  const targetSide = seatedSide(req, destination);
+  if (rooms.get(destination.id) !== destination || !targetSide ||
+      access.room(req, destination, targetSide) !== accountId) {
+    return json(res, 403, { error: "switch_access" });
+  }
+  if (!confirming && (!current || current.room === destination)) return json(res, 200, { open: destination.id });
+  const control = confirming ? pending.control : active;
+  if (!control?.view || source !== control.room || rooms.get(source.id) !== source) {
+    return json(res, 409, { error: "switch_changed" });
+  }
+  if (seatedSide(req, source) !== control.side || access.room(req, source, control.side) !== accountId) {
+    return json(res, 403, { error: "switch_access" });
+  }
+  if (confirming && (savedRoomSwitches.get(accountId) !== pending || pending.expiresAt <= now)) {
+    return json(res, 409, { error: "switch_changed" });
+  }
+  if (confirming && pending.committed && (!current || current.room === destination)) {
+    return json(res, 200, { switched: destination.id });
+  }
+  const epoch = epochFor(source, control.side);
+  if (current !== control || (confirming && (pending.committed || pending.epoch !== epoch)) ||
+      !source.seen[control.side]?.session?.valid(now) ||
+      playSessionStatus(playSessions.get(source)?.[control.side], now) !== "active") {
+    return json(res, 409, { error: "switch_changed" });
+  }
+  if (!confirming) {
+    const selection = { id: token(), sessionKey, destination, control, epoch, expiresAt: now + savedRoomSwitchWindow };
+    savedRoomSwitches.set(accountId, selection);
+    return json(res, 200, { confirmation: selection.id, destination: destination.id,
+      source: { id: source.id, mode: source.mode, side: control.side, updatedAt: source.activeAt } });
+  }
+  if (!commitRoomSwitch(req, control, destination, targetSide, now)) {
+    return json(res, 503, { error: "switch_save" });
+  }
+  pending.committed = true;
+  return json(res, 200, { switched: destination.id });
+}
+
 // Keep only a digest and a live session check. A new process, a new login
 // or a different room/kind yields a different link without writing a save.
 const links = new Map();
@@ -862,6 +959,7 @@ async function dispatch(req, res) {
     return json(res, 200, { signedIn, modes, pilotLogin,
       supabaseLogin: Boolean(supabase), accountSession: Boolean(supabase?.account(req)), publicDemo,
       ...(payments ? { publicPayments: true } : {}),
+      ...(installed ? { savedRoomSwitch: true } : {}),
       scenarioId,
       ...(accountEmail ? { accountEmail } : {}) });
   }
@@ -904,6 +1002,9 @@ async function dispatch(req, res) {
   if (pilot) return pilot.dispatch(req, res, route, pathname, {
     body, json, framePolicy: contentSecurityPolicy + "'self'"
   });
+  if (installed && req.method === "POST" && pathname === "/api/switch-room") {
+    return switchSavedRoom(req, res, route, expectedView);
+  }
   if (req.method === "GET" && pathname === "/api/partidas") {
     const accountId = payments && supabase.account(req);
     if (accountId) {
@@ -1146,27 +1247,9 @@ async function dispatch(req, res) {
       return json(res, 409, { error: "switch_changed" });
     }
 
-    // Persist a staged room before changing the live room, lease or presence.
-    const saved = { ...room, activeAt: committedAt, version: room.version + 1 };
-    if (room.state.phase === "play") {
-      Object.assign(saved, { paused: true, pauseReason: "disconnect", pauseVote: null, clock: 0 });
-    }
-    if (room.mode === "pvp") {
-      saved.switchDepartures = [...new Set([...(room.switchDepartures ?? []), side])];
-    }
-    try {
-      persist(saved);
-    } catch (error) {
-      console.error("Could not save room before switch: %s", error.code ?? error.name);
+    if (!commitRoomSwitch(req, current, destination, targetSide, committedAt)) {
       return json(res, 503, { error: "switch_save" });
     }
-    Object.assign(room, saved);
-    delete room.seen[side];
-    releaseControl(current);
-    current.switchedTo = destination.id;
-    // The destination is reserved during navigation. Its new document still
-    // needs normal entry authorization before it can read state or order.
-    setControl(req, accountId, destination, targetSide, null, committedAt);
     return json(res, 200, { switched: destination.id });
   }
   if (endpoint === "release-control" && req.method === "POST") {
@@ -1311,6 +1394,9 @@ setInterval(() => {
     lastSave = now;
     supabase?.sweep();
     for (const accountId of accountControls.keys()) activeControl(accountId, wallTime);
+    for (const [accountId, selection] of savedRoomSwitches) {
+      if (selection.expiresAt <= wallTime) savedRoomSwitches.delete(accountId);
+    }
     for (const [digest, link] of links) {
       if (!link.session.valid(wallTime) || !rooms.has(link.room.id) || link.kind !== linkKind(link.room)) links.delete(digest);
     }
