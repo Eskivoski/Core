@@ -295,7 +295,7 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   await responseTo(currentHost, "switch-room", () => sourceBoard.locator("#switch-confirm").click());
   await currentHost.waitForURL(origin + "/" + current.bookmark);
   await currentHost.waitForFunction(id => document.querySelector("[data-demo-frame]")?.contentWindow?.location.pathname.endsWith("/" + id), current.id);
-  await sharedRoom(currentHost, current.bookmark, "us");
+  await sharedRoom(currentHost, current.bookmark, "jp");
   const discarded = await currentHost.request.post(base + "api/partida/" + draftId + "/delete", {
     headers: requestHeaders, data: { scenarioId: scenario, confirm: true }
   });
