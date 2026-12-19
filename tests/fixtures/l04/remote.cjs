@@ -63,10 +63,12 @@ async function remote(t, flags = both) {
   await restart();
 
   // Keep the session and invitation in memory. Report only the endpoint and status on failure.
+  const controlView = require("node:crypto").randomUUID();
   async function request(endpoint, cookie, body, expected = 200, headers = {}) {
     const req = https.request(origin + basePath + endpoint, {
       method: body === undefined ? "GET" : "POST", ca: tls.cert, signal: AbortSignal.timeout(10000),
-      headers: { Origin: origin, "Content-Type": "application/json", "X-Midway": "1", Cookie: cookie ?? "", ...headers }
+      headers: { Origin: origin, "Content-Type": "application/json", "X-Midway": "1", Cookie: cookie ?? "",
+        "X-Midway-Control": controlView, "X-Midway-Control-Entry": "1", ...headers }
     });
     const pending = once(req, "response");
     req.end(JSON.stringify(body));
