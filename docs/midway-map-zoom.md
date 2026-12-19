@@ -32,6 +32,8 @@ Use only the active view's time and a finite future deadline from the same view.
 
 An airborne flight has no return countdown. A previous launch deadline, fuel, speed, route length, engagement flag or contact age cannot supply one. A new snapshot can revise a deadline. An expired or missing deadline removes the clock line.
 
+Midway orders currently define no known mission completion deadline. The selected unit's panel says so in play and replay. The counter face leaves the mission time blank. Facility and preparation timers retain their labels. The play-session countdown stays in the session warning.
+
 ## Reproduction
 
 Use Node 24, Playwright and a local Chrome executable. Set `LIBRARY_DIR` to a complete Midway Library checkout, `CHROME_BIN` to Chrome and `NODE_PATH` if needed. Set `B03_OUTPUT` to a separate absolute directory for each Library revision to save map screenshots and `zoom.json`. Set `B02_OUTPUT` for the dense scene. Run from Core.
