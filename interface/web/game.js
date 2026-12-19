@@ -3661,7 +3661,14 @@
     $("account-code").required = awaitingCode;
     $("account-submit").textContent = tr(awaitingCode ? "accountSignIn" : "accountSend");
     $("new-room").hidden = Boolean(roomId) || !allowed.modes.length;
-    $("mode-hint").hidden = $("new-room").hidden || $("game-mode").value !== "demo";
+    const mode = $("game-mode").value;
+    $("mode-hint").hidden = $("new-room").hidden || mode !== "demo";
+    const usOption = $("side").querySelector('[value="us"]');
+    const sideKey = mode === "pvp" ? "pvpSideUs" : "us";
+    if (usOption.dataset.text !== sideKey) {
+      usOption.dataset.text = sideKey;
+      usOption.textContent = tr(sideKey);
+    }
     $("home-link").hidden = !roomId || lobbyMessage === "onlineConnecting" || lobbyMessage === "invitationSignIn";
     $("my-games").hidden = Boolean(roomId) || !allowed.accountSession || !allowed.signedIn;
     if (!$("my-games").hidden) {
