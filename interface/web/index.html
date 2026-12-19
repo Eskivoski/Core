@@ -333,6 +333,7 @@ canvas.placing-note{cursor:crosshair}
 <body>
 <header id="game-header" hidden>
   <div><h1 id="game-heading" data-text="headingTitle" tabindex="-1">Midway</h1><p class="kicker" id="room-edition" data-text="edition">Midway · IC 004</p></div>
+  <button id="switch-games" type="button" data-text="accountGames" hidden>My Games</button>
   <div class="toolbar">
     <span id="clock" class="clock" role="timer" aria-label="Simulation time" data-i18n-label="gameTime">04:30</span>
     <button id="pause" type="button" disabled data-text="pause">Pause</button>
@@ -561,6 +562,16 @@ canvas.placing-note{cursor:crosshair}
 
 </aside>
 </main>
+<dialog id="switch-room" class="reference-dialog" aria-labelledby="switch-title">
+  <h2 id="switch-title" data-text="accountGames">My Games</h2>
+  <ul id="switch-list"></ul>
+  <p id="switch-review" hidden></p>
+  <p id="switch-status" role="status"></p>
+  <div class="controls">
+    <button id="switch-confirm" type="button" data-text="switchConfirm" hidden>Save and switch</button>
+    <button id="switch-cancel" type="button" data-text="switchCancel">Cancel</button>
+  </div>
+</dialog>
 <dialog id="view-control" class="reference-dialog" aria-labelledby="view-control-title">
   <h2 id="view-control-title"></h2>
   <div class="controls">

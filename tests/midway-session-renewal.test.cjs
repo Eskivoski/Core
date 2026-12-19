@@ -73,8 +73,8 @@ async function fixture(t, own = false) {
 
 // Reuse the HTTPS proxy, OTP provider and private files across an upgrade.
 // The installed entry point requires a sibling Library and external storage.
-async function installation(t, flags = both) {
-  const p = await fixture(t);
+async function installation(t, flags = both, own = false) {
+  const p = await fixture(t, own);
   const { root, overrides, start } = p.server;
   const runtime = path.join(root, "runtime");
   for (const file of require("../scripts/midway-runtime-files.json")) {
@@ -100,6 +100,235 @@ async function installation(t, flags = both) {
   };
   return { ...p, restart, link };
 }
+
+test("Switching saves the source once and preserves both rooms through restart", async t => {
+  const { restart, login, create, link, list, server, controlView } = await installation(t, both, true);
+  await restart();
+  let player = await login("one"), rival = await login("two"), host = await login("host");
+  const source = await create(player, "pvp", 4);
+  const target = await create(host, "pvp", 4);
+  await source.call("entrar", rival, { invite: await link(source, player, "invite") });
+  await target.call("entrar", player, { invite: await link(target, host, "invite") });
+
+  async function playAndPause(room, first, second) {
+    await room.act(first, { kind: "ready" });
+    await room.act(second, { kind: "ready" });
+    for (let attempt = 0; attempt < 30; attempt++) {
+      if ((await room.view(first)).game.time > 0) break;
+      await wait(50);
+    }
+    await room.act(first, { kind: "pause", paused: false });
+    const paused = await room.act(second, { kind: "pause", paused: false });
+    assert.ok(paused.game.time > 0);
+    return paused.game.time;
+  }
+  const sourceTime = await playAndPause(source, player, rival);
+  await source.call("release-control", player, {});
+  const targetTime = await playAndPause(target, host, player);
+  await target.call("release-control", player, {});
+  const sourceState = await source.view(player);
+  const original = source.bytes(), targetOriginal = target.bytes();
+  const post = { confirm: true, destination: target.id, epoch: sourceState.epoch };
+  const stillClosed = async () => assert.equal((await target.call("estado", player, undefined, 409,
+    { "X-Midway-Control-Entry": "0" })).error, "control_other_room");
+
+  assert.ok((await list(player)).includes(target.id));
+  await source.call("switch-room", player, { ...post, confirm: false }, 400);
+  server.host.enabled = false;
+  server.saveStore();
+  assert.equal((await source.call("switch-room", player, post, 409)).error, "switch_access");
+  assert.equal((await source.view(player)).epoch, sourceState.epoch);
+  server.host.enabled = true;
+  server.saveStore();
+  await stillClosed();
+
+  const blocker = source.file + ".tmp";
+  fs.mkdirSync(blocker);
+  try {
+    assert.equal((await source.call("switch-room", player, post, 503)).error, "switch_save");
+    assert.equal((await source.view(player)).epoch, sourceState.epoch);
+    assert.equal((await source.view(rival)).rivalLeft, false);
+    await stillClosed();
+    assert.deepEqual(source.bytes(), original);
+    assert.deepEqual(target.bytes(), targetOriginal);
+  } finally {
+    fs.rmdirSync(blocker);
+  }
+
+  const late = http.request(server.origin + basePath + source.api + "/orden", {
+    method: "POST", signal: AbortSignal.timeout(5000), headers: { Expect: "100-continue",
+      Cookie: player, "X-Midway": "1", "Content-Type": "application/json",
+      "X-Midway-Client-IP": "127.0.0.1", "X-Midway-Control": controlView }
+  });
+  t.after(() => late.destroy());
+  await once(late, "continue");
+  const results = await Promise.all([source.call("switch-room", player, post),
+    source.call("switch-room", player, post)]);
+  assert.deepEqual(results, [{ switched: target.id }, { switched: target.id }]);
+  const freshSource = { "X-Midway-Control": randomUUID(), "X-Midway-Control-Entry": "1" };
+  const freshTarget = { "X-Midway-Control": randomUUID(), "X-Midway-Control-Entry": "1" };
+  assert.equal((await source.call("estado", player, undefined, 409, freshSource)).error, "control_other_room");
+  assert.equal(deserialize(source.bytes()).version, deserialize(original).version + 1);
+  const response = once(late, "response");
+  // Use the same controlling document as the original order.
+  late.end(JSON.stringify(order(sourceState, { kind: "pause", paused: true })));
+  const [delayed] = await response;
+  delayed.resume();
+  assert.equal(delayed.statusCode, 409);
+  assert.equal((await source.view(player, 409)).error, "control_available");
+  const notice = await source.view(rival);
+  assert.equal(notice.rivalLeft, true);
+  assert.equal(notice.rivalConnected, false);
+  assert.equal(notice.waitingForResume, true);
+  const arrived = await target.call("estado", player, undefined, 200, freshTarget);
+  assert.equal(arrived.game.time, targetTime);
+  assert.equal((await target.call("orden", player, order(arrived, { kind: "pause", paused: true }),
+    200, freshTarget)).pauseVote, "jp");
+  assert.equal((await source.call("estado", player, undefined, 409, freshSource)).error, "control_other_room");
+
+  await restart();
+  [player, rival, host] = await Promise.all(["one", "two", "host"].map(login));
+  const recovered = await source.view(rival);
+  assert.equal(recovered.rivalLeft, true);
+  assert.equal(recovered.game.time, sourceTime);
+  assert.equal(recovered.waitingForResume, true);
+  assert.equal((await source.view(player)).game.time, sourceTime);
+  assert.equal((await source.act(player, { kind: "pause", paused: true })).paused, true);
+  assert.equal((await source.act(rival, { kind: "pause", paused: true })).paused, false);
+  await source.call("release-control", player, {});
+  assert.equal((await target.view(player)).game.time, targetTime);
+  await target.view(host);
+  assert.equal((await target.act(player, { kind: "pause", paused: true })).paused, true);
+  assert.equal((await target.act(host, { kind: "pause", paused: true })).paused, false);
+});
+
+test("An account can claim only one room across concurrent views and links", async t => {
+  const { restart, at, login, create, link } = await installation(t, both, true);
+  await restart();
+  const firstLogin = await login("host"), rival = await login("one");
+  at(61);
+  const secondLogin = await login("host");
+  const a = await create(firstLogin, "ai"), b = await create(firstLogin, "demo");
+  const invited = await create(rival);
+  const invitation = await link(invited, rival, "invite");
+  const headers = () => ({ "X-Midway-Control": randomUUID(), "X-Midway-Control-Entry": "1" });
+  const aView = headers(), bView = headers(), guestView = headers();
+  const contestants = [[a, firstLogin, aView], [b, secondLogin, bView]];
+  const results = await Promise.allSettled(contestants.map(([room, cookie, view]) =>
+    room.call("estado", cookie, undefined, 200, view)));
+  const winner = results.findIndex(result => result.status === "fulfilled");
+  assert.notEqual(winner, -1);
+  assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+  assert.match(results[1 - winner].reason.message, /returned 409/);
+  const [active, activeLogin, activeView] = contestants[winner];
+  const [blocked, blockedLogin, blockedView] = contestants[1 - winner];
+  const conflict = { error: "control_other_room" };
+  assert.deepEqual(await blocked.call("estado", blockedLogin, undefined, 409, blockedView), conflict);
+  assert.deepEqual(await blocked.call("entrar", blockedLogin, {}, 409, blockedView), conflict);
+  assert.deepEqual(await invited.call("entrar", blockedLogin, { invite: invitation }, 409, guestView), conflict);
+  assert.equal((await invited.view(rival)).joined, false);
+
+  const state = results[winner].value;
+  await active.call("orden", activeLogin, order(state, { kind: "ready" }), 200, activeView);
+  at(72.9);
+  assert.deepEqual(await blocked.call("estado", blockedLogin, undefined, 409, blockedView), conflict);
+  at(73);
+  await invited.call("entrar", blockedLogin, { invite: invitation }, 200, guestView);
+  const joined = await invited.call("estado", blockedLogin, undefined, 200, guestView);
+  assert.equal(joined.game.human, "jp");
+  assert.deepEqual(await active.call("orden", activeLogin, order(state, { kind: "ready" }), 409, activeView), conflict);
+
+  // The account can leave this room voluntarily and enter a different one.
+  await invited.call("release-control", blockedLogin, {}, 200, guestView);
+  const other = await blocked.call("estado", blockedLogin, undefined, 200, blockedView);
+  const returnLink = await link(invited, rival, "return");
+  assert.deepEqual(await invited.call("entrar", blockedLogin, { return: returnLink }, 409, {
+    ...headers(), "X-Midway-Control-Entry": "0"
+  }), conflict);
+  await active.call("release-control", activeLogin, {}, 200, activeView);
+  assert.equal((await blocked.call("estado", blockedLogin, undefined, 200, blockedView)).epoch, other.epoch);
+  await blocked.call("release-control", blockedLogin, {}, 200, blockedView);
+  const returned = await invited.call("entrar", blockedLogin, { return: returnLink }, 200, guestView);
+  assert.equal(returned.game.human, "jp");
+  await invited.call("switch-room", blockedLogin, { confirm: true, destination: blocked.id, epoch: returned.epoch },
+    200, guestView);
+  // A failed destination launch leaves the reservation in place for one grace period.
+  const recoveredView = headers();
+  at(84.9);
+  assert.deepEqual(await invited.call("estado", blockedLogin, undefined, 409, recoveredView), conflict);
+  at(85);
+  assert.equal((await invited.call("estado", blockedLogin, undefined, 200, recoveredView)).game.human, "jp");
+});
+
+test("A saved seat using legacy account bindings shares the installed account control limit", async t => {
+  const { restart, login, create, server } = await installation(t);
+  await restart();
+  const host = await login("host");
+  const legacy = await create(host, "demo"), modern = await create(host, "ai");
+  await server.stop();
+  const saved = deserialize(legacy.bytes());
+  server.store.legacyRooms = { [legacy.id]: saved.players };
+  server.saveStore();
+  delete saved.players;
+  fs.writeFileSync(legacy.file, serialize(saved));
+
+  await restart();
+  const session = await login("host");
+  const oldSeat = session + "; " + legacy.seat;
+  const source = await legacy.view(oldSeat);
+  assert.equal((await modern.view(session, 409)).error, "control_other_room");
+  await legacy.call("switch-room", oldSeat, { confirm: true, destination: modern.id, epoch: source.epoch });
+  assert.equal((await modern.view(session)).game.human, "us");
+  assert.equal((await legacy.call("estado", oldSeat, undefined, 409, {
+    "X-Midway-Control": randomUUID()
+  })).error, "control_other_room");
+});
+
+test("My Games can cancel a switch and recover from a failed destination launch",
+  { skip: !process.env.CHROME_BIN }, async t => {
+    const { chromium } = require("playwright");
+    const { origin, restart, login, create } = await installation(t);
+    await restart();
+    const host = await login("host");
+    const source = await create(host, "ai"), target = await create(host, "demo");
+    const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+    t.after(() => browser.close());
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 },
+      hasTouch: true, isMobile: true });
+    const [name, value] = host.split("=");
+    await context.addCookies([{ name, value, url: origin, secure: true, httpOnly: true }]);
+    const page = await context.newPage();
+    await page.route(url => url.pathname === "/", route => route.fulfill({
+      contentType: "text/html", body: '<iframe data-demo-frame></iframe><script>' +
+        'const openGame = () => document.querySelector("iframe").src = decodeURIComponent(location.hash.slice(6));' +
+        'addEventListener("hashchange", openGame); openGame();</script>'
+    }));
+    const bookmark = url => origin + "/#play=" + encodeURIComponent(new URL(url).pathname + new URL(url).search);
+    await page.goto(bookmark(source.url));
+    const board = page.frameLocator("iframe");
+    const choose = async () => {
+      await board.locator("#switch-games").click();
+      await board.locator("#switch-list button").click();
+      await board.locator("#switch-review").waitFor();
+    };
+    let confirmations = 0;
+    page.on("request", req => { if (new URL(req.url()).pathname.endsWith("/switch-room")) confirmations++; });
+    await choose();
+    await board.locator("#switch-cancel").click();
+    assert.equal(confirmations, 0);
+    assert.equal(page.url(), bookmark(source.url));
+    await choose();
+    await page.route(url => url.pathname === new URL(target.url).pathname, route => route.fulfill({
+      status: 503, contentType: "text/plain", body: "Temporary launch failure"
+    }), { times: 1 });
+    const failed = page.waitForResponse(response => response.url() === target.url && response.status() === 503);
+    await board.locator("#switch-confirm").tap();
+    await page.waitForURL(bookmark(target.url));
+    await failed;
+    await page.reload();
+    await board.locator("#switch-games").waitFor();
+    assert.equal(confirmations, 1);
+  });
 
 test("Installed Midway keeps one controller per seat through transfers and the disconnect deadline", async t => {
   const { restart, login, create, link, at, server } = await installation(t);
@@ -510,6 +739,7 @@ for (const version of [1, 2]) {
     const host = await login("host");
     assert.equal((await room.view(host)).game.time, paused.game.time);
     assert.ok(room.bytes().equals(bytes));
+    await room.call("release-control", host, {});
     assert.equal((await waiting.view(host)).invite, null);
     const third = await login("two");
     await waiting.call("entrar", third, { invite: legacy }, 403);
@@ -1144,6 +1374,7 @@ test("The play warning handles touch, renewal retries and timeout over HTTPS",
         await dialog.waitFor({ state: "hidden" });
         assert.equal(attempts, 3);
         assert.equal((await state()).playSession.status, "active");
+        await room.call("release-control", host, {}, 200, { "X-Midway-Control": control });
       } else {
         await advance(4210);
         await timer.filter({ hasNotText: initialTime }).waitFor();

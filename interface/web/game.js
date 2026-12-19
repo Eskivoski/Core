@@ -3467,11 +3467,12 @@
     connected = false;
     showPlayWarning(null);
     if (organizationDialog.open) organizationDialog.close();
+    if (switchDialog.open && !switching) switchDialog.close();
     controlRevision = payload.transfer;
     transferControl.hidden = Boolean(room) || !controlRevision;
-    $("view-control-title").textContent = tr(payload.error === "control_occupied"
-      ? room ? "controlMoved" : "controlOccupied"
-      : "controlDisconnected");
+    const message = payload.error === "control_other_room" ? "controlOtherRoom" :
+      payload.error === "control_occupied" ? (room ? "controlMoved" : "controlOccupied") : "controlDisconnected";
+    $("view-control-title").textContent = tr(message);
     if (!controlDialog.open) controlDialog.showModal();
   }
 
@@ -3614,7 +3615,7 @@
       throw error;
     });
     if (leaving) throw new Error("View closed");
-    if (roomRequest && controlView && ["control_available", "control_occupied"].includes(payload.error)) {
+    if (roomRequest && controlView && ["control_available", "control_occupied", "control_other_room"].includes(payload.error)) {
       showControlConflict(payload);
     }
     if (room && roomRequest && payload.error === "play_session_closed") {
@@ -3680,11 +3681,7 @@
         const entry = document.createElement("li");
         const link = document.createElement("a");
         gameLink(link, roomPath(game.id, game.scenario.id));
-        const mode = game.mode === "demo" ? "modeDemo" : game.mode === "ai" ? "modeAi" : "modePvp";
-        const phase = game.phase === "setup" ? "deployment" : game.phase === "end" ? "accountGameFinished" : "resumeGame";
-        const date = new Date(game.updatedAt).toLocaleString(document.documentElement.lang);
-        const title = game.scenario.id === scenarioId ? tr("headingTitle") : game.scenario.id;
-        link.textContent = [title, tr(mode), tr(game.side), tr(phase), date].join(" · ");
+        link.textContent = gameDescription(game);
         entry.append(link);
         return entry;
       }));
@@ -3694,6 +3691,86 @@
       }
     }
   }
+
+  const switchDialog = $("switch-room");
+  const switchConfirm = $("switch-confirm");
+  const switchCancel = $("switch-cancel");
+  const switchStatus = $("switch-status");
+  let switchSelection, switching = false;
+
+  function gameDescription(game) {
+    const mode = game.mode === "demo" ? "modeDemo" : game.mode === "ai" ? "modeAi" : "modePvp";
+    const phase = game.phase === "setup" ? "deployment" : game.phase === "end" ? "accountGameFinished" : "resumeGame";
+    const date = new Date(game.updatedAt).toLocaleString(document.documentElement.lang);
+    const title = game.scenario.id === scenarioId ? tr("headingTitle") : game.scenario.id;
+    return [title, tr(mode), tr(game.side), tr(phase), date].join(" · ");
+  }
+
+  function switchDescription(game) {
+    return gameDescription(game) + " · " + game.id.slice(0, 8);
+  }
+
+  $("switch-games").addEventListener("click", async () => {
+    const opening = switchSelection = {};
+    switchConfirm.hidden = true;
+    $("switch-review").hidden = true;
+    const list = $("switch-list");
+    list.hidden = false;
+    list.replaceChildren();
+    switchStatus.textContent = tr("onlineConnecting");
+    switchDialog.showModal();
+    await loadGames();
+    if (!switchDialog.open || leaving || switchSelection !== opening) return;
+    const source = myGames?.find(game => game.id === roomId);
+    if (!source) {
+      switchStatus.textContent = tr("accountGamesFailed");
+      return;
+    }
+    const destinations = myGames.filter(game => game.id !== roomId && game.scenario.id === scenarioId);
+    switchStatus.textContent = destinations.length ? "" : tr("switchEmpty");
+    for (const game of destinations) {
+      const row = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = switchDescription(game);
+      button.addEventListener("click", () => {
+        switchSelection = { game, epoch: room.epoch };
+        list.hidden = true;
+        const review = $("switch-review");
+        review.textContent = tr("switchReview", switchDescription(source), switchDescription(game));
+        review.hidden = false;
+        switchConfirm.hidden = false;
+        switchConfirm.focus();
+      });
+      row.append(button);
+      list.append(row);
+    }
+  });
+
+  switchCancel.addEventListener("click", () => switchDialog.close());
+  switchDialog.addEventListener("cancel", event => {
+    if (switching) event.preventDefault();
+  });
+  switchConfirm.addEventListener("click", async () => {
+    if (!switchSelection?.game || switching) return;
+    const { game, epoch } = switchSelection;
+    switching = switchCancel.disabled = switchConfirm.disabled = true;
+    switchStatus.textContent = "";
+    try {
+      const result = await request(api + "/switch-room", { confirm: true, destination: game.id, epoch });
+      if (result.ok && result.data.switched === game.id) {
+        navigateGame(roomPath(game.id, game.scenario.id));
+        leaving = true;
+        return;
+      }
+      switchStatus.textContent = tr(result.data.error === "switch_save" ? "switchSaveFailed" : "switchUnavailable");
+    } catch {
+      switchStatus.textContent = tr("switchRetry");
+    } finally {
+      switching = switchCancel.disabled = switchConfirm.disabled = false;
+      if (controlDialog.open) switchDialog.close();
+    }
+  });
 
   function renderRoom() {
     const side = game.human, rival = M.other(side);
@@ -3721,13 +3798,16 @@
       const link = room.invite ? location.origin + roomPath(roomId, scenarioId) + "#invite=" + room.invite : "";
       if ($("invite-url").value !== link) $("invite-url").value = link;
     }
+    $("switch-games").hidden = !controlView || room.playSession?.status !== "active";
+    $("switch-games").disabled = !connected;
     const quota = room.invitationQuota;
     const quotaLabel = $("invitation-quota");
     quotaLabel.hidden = !quota;
     const quotaText = quota ? tr("onlineInvitationQuota", quota.used, quota.limit) : "";
     if (quotaLabel.textContent !== quotaText) quotaLabel.textContent = quotaText;
     const info = !connected ? "onlineReconnecting" : roomError || (replayLoading ? "onlineReplayLoading" :
-      copied && room.invite ? "onlineCopied" : setup && !room.joined ? "onlineWait" :
+      copied && room.invite ? "onlineCopied" : !room.rivalConnected && room.rivalLeft ? "switchRivalLeft" :
+      setup && !room.joined ? "onlineWait" :
       ready ? "onlineReadyWait" : setup && room.ready[rival] ? "onlineRivalReady" :
       game.phase !== "play" ? null : room.pauseVote === side ? "onlinePausePending" :
       !room.rivalConnected ? "onlineRivalOffline" : room.waitingForResume ? "onlineRestored" :

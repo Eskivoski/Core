@@ -99,7 +99,7 @@ async function remote(t, flags = both) {
     return { id, api, file, call, view, act, seat: headers["set-cookie"][0].split(";")[0],
       bytes: () => fs.readFileSync(file), url: origin + basePath + "/partida/" + id + "?scenarioId=" + midway };
   }
-  return { server, restart, request, login, create, origin };
+  return { server, restart, request, login, create, origin, controlView };
 }
 
 module.exports = { remote, organization, both, order, basePath };
