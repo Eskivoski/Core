@@ -284,6 +284,10 @@ canvas.placing-note{cursor:crosshair}
   .base-row[draggable="true"] { cursor: grab; }
   .base-row.drop-before { box-shadow: 0 -2px #91eddf; }
   .base-row.drop-after { box-shadow: 0 2px #91eddf; }
+#play-session-warning{max-width:min(28rem,calc(100% - 2rem));padding:1.2rem}
+#play-session-warning .controls{display:flex;flex-wrap:wrap;gap:.6rem}
+#play-session-renew{border-color:var(--gold);color:var(--gold)}
+@media(max-width:550px){#play-session-warning .controls{flex-direction:column}}
 .online-lobby{width:min(38rem,calc(100% - 1rem));margin:1rem auto;padding:1rem}
 .online-lobby p,.online-lobby form{margin-top:.65rem}
 #lobby-status{font-size:1rem;line-height:1.5}
@@ -546,6 +550,17 @@ canvas.placing-note{cursor:crosshair}
 
 </aside>
 </main>
+<dialog id="play-session-warning" class="reference-dialog" aria-labelledby="play-session-title"
+    aria-describedby="play-session-description">
+  <h2 id="play-session-title" data-text="playSessionTitle">Your game session expired</h2>
+  <p id="play-session-description" data-text="playSessionDescription">Renew to continue. Your game and seat follow the rules for this mode.</p>
+  <p><span data-text="playSessionRemaining">Time left to renew</span> <output id="play-session-time" role="timer" aria-live="off"></output></p>
+  <p id="play-session-status" role="status"></p>
+  <div class="controls">
+    <button id="play-session-renew" type="button" autofocus data-text="playSessionRenew">Renew session</button>
+    <button id="play-session-leave" type="button" data-text="backToLobby">Back to lobby</button>
+  </div>
+</dialog>
 <dialog id="organization" class="reference-dialog" aria-labelledby="organization-title" aria-describedby="organization-source">
   <form id="organization-form">
     <h2 id="organization-title" data-text="organizeUnit">Organize unit</h2>

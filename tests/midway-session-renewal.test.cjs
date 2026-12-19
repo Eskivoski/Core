@@ -542,7 +542,8 @@ test("Two verified rotations keep the same private views during play and agreed 
   const { at, login, create, request, provider, view, secrets, restart, list } = await fixture(t);
   const host = await login("host"), guest = await login("one");
   const tag = await view(host);
-  const room = await create(host, "pvp", 4);
+  // Keep the play lease active across both account rotations.
+  const room = await create(host, "pvp", 2);
   const { invite } = await room.view(host);
   await room.call("entrar", guest, { invite });
   const poll = async (status = 200) => request(room.api + "/estado", host, undefined, status, { "X-Midway-View": tag });
@@ -774,3 +775,158 @@ for (const race of ["logout", "change", "revocation", "expiry", "identity"]) {
     }
   });
 }
+
+test("A two-hour demo warns at four hours for twelve minutes and keeps its initial pace", async t => {
+  const { at, create, login, restart, list, view } = await installation(t);
+  await restart();
+  const host = await login("host");
+  const room = await create(host, "demo", 1);
+  const started = await room.act(host, { kind: "ready" });
+  await room.act(host, { kind: "pause", paused: false });
+  await room.act(host, { kind: "speed", speed: 4 });
+  const { expiresAt, closesAt, now } = started.playSession;
+  assert.equal(expiresAt - now, 4 * 3600000);
+  assert.equal(closesAt - expiresAt, 12 * 60000);
+  for (const time of [3490, 6980, 10470, 13960]) {
+    at(time);
+    await view(host);
+  }
+  at(14399);
+  assert.equal((await room.view(host)).playSession.status, "active");
+  at(14400);
+  assert.equal((await room.view(host)).playSession.status, "warning");
+  const blocked = await room.act(host, { kind: "speed", speed: 2 }, 422);
+  assert.equal(blocked.speed, 4);
+  assert.equal(blocked.playSession.expiresAt, expiresAt);
+  const renewed = await room.call("renew-play", host, { epoch: started.epoch });
+  assert.equal(renewed.playSession.status, "active");
+  assert.equal(renewed.playSession.expiresAt - renewed.playSession.now, 4 * 3600000);
+  await room.call("renew-play", host, { epoch: started.epoch }, 409);
+  await room.call("leave-play", host, { epoch: started.epoch }, 409);
+  await room.call("leave-play", host, { epoch: renewed.epoch });
+  assert.equal((await room.view(host, 410)).error, "play_session_closed");
+  assert.ok((await list(host)).includes(room.id));
+  const reopened = await room.call("entrar", host, {});
+  assert.equal(reopened.game.human, "us");
+  assert.equal(reopened.playSession.status, "active");
+});
+
+test("An AI warning uses the configured percentage and survives account revalidation", async t => {
+  const { at, create, login, restart, view, list } = await installation(t,
+    { MIDWAY_PLAY_SESSION_WARNING_PERCENT: "20" });
+  await restart();
+  const host = await login("host");
+  const tag = await view(host);
+  const room = await create(host, "ai", 4);
+  const started = await room.act(host, { kind: "ready" });
+  const { expiresAt, closesAt, now } = started.playSession;
+  assert.equal(expiresAt - now, 70 * 60000);
+  assert.equal(closesAt - expiresAt, 7 * 60000);
+  at(4200);
+  const denied = await room.call("renew-play", host, { epoch: started.epoch }, 401, { "X-Midway-View": tag });
+  assert.equal(denied.error, "session_expired");
+  const verified = await login("host");
+  const warning = await room.view(verified);
+  assert.equal(warning.playSession.status, "warning");
+  assert.equal(warning.playSession.expiresAt, expiresAt);
+  const renewed = await room.call("renew-play", verified, { epoch: warning.epoch });
+  assert.equal(renewed.playSession.status, "active");
+  await room.act(verified, { kind: "pause", paused: true });
+  assert.equal((await room.view(verified)).paused, false);
+  at(8820);
+  assert.equal((await room.view(verified, 401)).error, "seat");
+  const signedIn = await login("host");
+  assert.equal((await room.call("renew-play", signedIn, { epoch: renewed.epoch }, 410)).error,
+    "play_session_closed");
+  assert.ok((await list(signedIn)).includes(room.id));
+});
+
+test("One or both PvP leases can expire and both players must approve resuming", async t => {
+  const { at, create, link, login, restart, list, view } = await installation(t);
+  await restart();
+  const host = await login("host"), guest = await login("one");
+  const room = await create(host, "pvp", 4);
+  at(5);
+  await room.call("entrar", guest, { invite: await link(room, host, "invite") });
+  await room.act(host, { kind: "ready" });
+  await room.act(guest, { kind: "ready" });
+  at(3490);
+  await view(host);
+  await view(guest);
+
+  at(4200);
+  const hostWarning = await room.view(host);
+  const guestActive = await room.view(guest);
+  assert.equal(hostWarning.playSession.status, "warning");
+  assert.equal(guestActive.playSession.status, "active");
+  assert.equal(guestActive.waitingForResume, true);
+  await room.act(guest, { kind: "pause", paused: true }, 422);
+  at(4205);
+  const guestWarning = await room.view(guest);
+  assert.equal(guestWarning.playSession.status, "warning");
+  await room.call("renew-play", host, { epoch: hostWarning.epoch });
+  assert.equal((await room.view(guest)).playSession.status, "warning");
+  await room.act(host, { kind: "pause", paused: true }, 422);
+  await room.call("renew-play", guest, { epoch: guestWarning.epoch });
+  assert.equal((await room.act(host, { kind: "pause", paused: true })).paused, true);
+  assert.equal((await room.act(guest, { kind: "pause", paused: true })).paused, false);
+  await room.call("leave-play", guest, { epoch: (await room.view(guest)).epoch });
+  assert.equal((await room.view(host)).waitingForResume, true);
+  assert.ok((await list(guest)).includes(room.id));
+  assert.equal((await room.call("entrar", guest, {})).game.human, "jp");
+});
+
+test("The play warning supports desktop renewal and mobile exit over HTTPS",
+  { skip: !process.env.CHROME_BIN }, async t => {
+    const { chromium } = require("playwright");
+    const { at, origin, restart, login, create, view } = await installation(t);
+    await restart();
+    const host = await login("host");
+    const rooms = await Promise.all([create(host, "demo", 4), create(host, "ai", 4)]);
+    // Keep the account verified while the game-session deadlines are advanced.
+    at(3490);
+    await view(host);
+    const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+    t.after(() => browser.close());
+    const [name, value] = host.split("=");
+    for (const [index, room] of rooms.entries()) {
+      const mobile = index === 0;
+      const page = await browser.newPage({ ignoreHTTPSErrors: true,
+        viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 } });
+      page.setDefaultTimeout(10000);
+      await page.context().addCookies([{ name, value, url: origin, secure: true, httpOnly: true }]);
+      // The shell stands in for Website only. Core serves the board and API.
+      let showBoard = mobile;
+      await page.route(url => url.pathname === "/", route => {
+        const body = showBoard ? '<iframe data-demo-frame style="width:100%;height:100vh" src="' + room.url +
+          '"></iframe>' : "<h1>My Games</h1>";
+        showBoard = false;
+        return route.fulfill({ contentType: "text/html", body });
+      });
+      const shell = mobile ? origin + "/#play=" + encodeURIComponent(room.url.slice(origin.length)) :
+        room.url.split("?")[0];
+      await page.goto(shell);
+      const board = mobile ? page.frameLocator("iframe") : page;
+      await board.locator("#game-area").waitFor();
+      at(mobile ? 3600 : 4200);
+      const dialog = board.getByRole("dialog", { name: "Your game session expired" });
+      await dialog.waitFor();
+      assert.match(await dialog.getByRole("timer").textContent(), /^\d+:\d{2}$/);
+      await page.keyboard.press("Escape");
+      assert.ok(await dialog.isVisible());
+      if (mobile) {
+        const renew = await dialog.getByRole("button", { name: "Renew session" }).boundingBox();
+        const exit = dialog.getByRole("button", { name: "Exit to My Games" });
+        assert.ok((await exit.boundingBox()).y > renew.y);
+        await exit.click();
+        await page.waitForURL(/#my-games$/);
+        await page.getByRole("heading", { name: "My Games" }).waitFor();
+        assert.equal((await room.view(host, 410)).error, "play_session_closed");
+      } else {
+        await dialog.getByRole("button", { name: "Renew session" }).click();
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal((await room.view(host)).playSession.status, "active");
+      }
+      await page.close();
+    }
+  });

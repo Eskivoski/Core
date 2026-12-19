@@ -279,6 +279,22 @@ game time. Once both original players are present, request and accept
 resume again. The session, presence and provider state stay outside the
 room and replay formats.
 
+### Midway play sessions
+
+The validated scenario objectives define a real-time duration for each player
+when they enter a room. Core converts the demo or full limit using the ruleset
+clock scale and room speed at entry. The player can issue orders for twice that
+duration. Pausing and changing speed do not move the deadlines. Set
+`MIDWAY_PLAY_SESSION_WARNING_PERCENT` to a positive percentage to change the
+warning window from its default of 10 percent of the entry duration.
+
+The warning blocks live orders and lets the seated player renew their own
+session explicitly. Email verification and entitlement still follow normal
+account rules. Exit or warning timeout closes the play session. Seats, invitation
+usage, and saved games follow existing rules. A fresh entry can open a new
+session. A server restart also ends all live sessions. An interrupted PvP game
+requires both players to be present and approve resuming.
+
 Run `node --test tests/midway-session-renewal.test.cjs` with the reviewed
 Midway Library and OpenSSL 3. This uses a local HTTPS proxy, a rotating
 Auth stub and simulated wall time with the real game clock.

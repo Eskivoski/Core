@@ -104,6 +104,14 @@ const groupingEnabled = organizationPolicy.grouping;
 const recordFrame = groupingEnabled ? grouping.withGroups(capture, contextOf) : capture;
 const lifetime = 7 * 24 * 3600_000;
 const disconnectGrace = 12_000;
+const warningPercent = Number(process.env.MIDWAY_PLAY_SESSION_WARNING_PERCENT ?? "10");
+if (!Number.isFinite(warningPercent) || warningPercent <= 0 ||
+    !Number.isSafeInteger(Math.ceil(warningPercent * 60_000))) {
+  throw new Error("MIDWAY_PLAY_SESSION_WARNING_PERCENT must be a positive, finite percentage");
+}
+// These leases belong to connected players, independently of account cookies
+// and saved seats. A process restart ends the previous connections.
+const playSessions = new WeakMap();
 const chatLimit = 80;
 const chatLength = 240;
 const chatInterval = 750;
@@ -113,7 +121,9 @@ const unavailable = new Map();
 const creation = new Map();
 const token = () => randomBytes(24).toString("hex");
 const bootKey = randomBytes(32);
-const epochFor = (room, side) => createHmac("sha256", bootKey).update(room.id + ":" + side).digest("hex").slice(0, 24);
+const epochFor = (room, side) => createHmac("sha256", bootKey)
+  .update(room.id + ":" + side + ":" + (playSessions.get(room)?.[side]?.generation ?? ""))
+  .digest("hex").slice(0, 24);
 const hash = value => createHash("sha256").update(value).digest("hex");
 const speeds = [.5, 1, 2, 4];
 const assets = new Map([
@@ -230,6 +240,33 @@ function deleteRoom(room) {
   for (const seat of Object.values(room.seats)) migrations.delete(seat);
 }
 
+function openPlaySession(room, side, now = Date.now(), prior) {
+  let entries = playSessions.get(room);
+  if (!entries) playSessions.set(room, entries = {});
+  const { engine } = contextOf(room);
+  const duration = prior?.duration ??
+    (room.mode === "demo" ? engine.DEMO_LIMIT : engine.LIMIT) * 60_000 / (engine.SCALE * room.speed);
+  const expiresAt = now + 2 * duration;
+  entries[side] = { generation: token(), duration, expiresAt, closesAt: expiresAt + duration * warningPercent / 100 };
+}
+
+function playSessionStatus(entry, now) {
+  if (!entry || entry.closed || now >= entry.closesAt) return "closed";
+  return now >= entry.expiresAt ? "warning" : "active";
+}
+
+function checkPlaySession(room, side, now) {
+  const entry = playSessions.get(room)?.[side];
+  const status = playSessionStatus(entry, now);
+  if (entry && status !== "active" && !entry.interrupted) {
+    entry.interrupted = true;
+    delete room.seen[side];
+    room.version++;
+    interrupt(room);
+  }
+  return status;
+}
+
 function presence(req) {
   return { at: Date.now(), session: payments && supabase.presence(req) };
 }
@@ -245,7 +282,8 @@ function markPresent(room, side, req) {
 
 function isPresent(room, side, now = Date.now()) {
   const seen = room.seen[side];
-  return side === room.state.computerSide || (now - (seen?.at ?? 0) < disconnectGrace &&
+  return side === room.state.computerSide || (
+    playSessionStatus(playSessions.get(room)?.[side], now) === "active" && now - (seen?.at ?? 0) < disconnectGrace &&
     (!seen?.session || seen.session.valid(now)));
 }
 
@@ -405,6 +443,7 @@ function create(context, side, speed, mode, accountId, req) {
   if (organizationPolicy.supports(room)) organization.initialize(context, room, recordFrame);
   persist(room);
   rooms.set(room.id, room);
+  openPlaySession(room, side);
   return { room, hostKey };
 }
 
@@ -413,7 +452,11 @@ function snapshot(room, side) {
   const isHost = side === room.hostSide;
   const hostAccount = invitations && isHost && room.mode === "pvp" ? access.hostAccount(room) : null;
   const starts = hostAccount ? payments.invitationStart(hostAccount, invitations.createdAt(hostAccount)) : null;
+  const now = Date.now();
+  const entry = playSessions.get(room)[side];
   return {
+    playSession: { status: playSessionStatus(entry, now), expiresAt: entry.expiresAt,
+      closesAt: entry.closesAt, now },
     game: visibleState(room, side), mode: room.mode, ...roomMetadata(room),
     epoch: epochFor(room, side), roomId: room.id, version: room.version + (room.seats[side].organization?.size ?? 0),
     revision: room.seats[side].revision, ready: room.ready,
@@ -883,7 +926,7 @@ async function dispatch(req, res) {
     return json(res, 201, { id: room.id, scenario: room.scenario }, { "Set-Cookie": cookie(room, hostKey) });
   }
 
-  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|link|delete|orden|repeticion|chat|migrar|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
+  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|renew-play|leave-play|link|delete|orden|repeticion|chat|migrar|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
   const room = match && rooms.get(match[1]);
   if (!room || contextOf(room).route !== route) return missingRoom(req, res, route, match?.[1]);
   const context = contextOf(room);
@@ -942,7 +985,13 @@ async function dispatch(req, res) {
     const accountId = access.room(req, room, side);
     if (!accountId) return json(res, 403, { error: "access" });
     if (side) {
-      markPresent(room, side, req);
+      const now = Date.now();
+      const status = checkPlaySession(room, side, now);
+      if (status === "closed") {
+        openPlaySession(room, side, now);
+        room.version++;
+      }
+      if (status !== "warning") markPresent(room, side, req);
       return json(res, 200, snapshot(room, side));
     }
     if (!installed && (!room.invitation || input?.invite !== room.invitation)) return json(res, 403, { error: "invite" });
@@ -968,6 +1017,7 @@ async function dispatch(req, res) {
       ...(invitations ? { guestSponsored } : {}) };
     persist(joined);
     Object.assign(room, joined);
+    openPlaySession(room, guest, now);
     return json(res, 200, snapshot(room, guest), { "Set-Cookie": cookie(room, key) });
   }
   const assetRequest = req.method === "GET" && endpoint.endsWith(".js");
@@ -986,6 +1036,34 @@ async function dispatch(req, res) {
   }
   if (input?.side !== undefined && input.side !== side) return json(res, 403, { error: "seat" });
   if (assetRequest) return clientAsset(res, context, "/" + endpoint, room.id);
+  const now = Date.now();
+  const entry = playSessions.get(room)?.[side];
+  const status = checkPlaySession(room, side, now);
+  if (endpoint === "leave-play" && req.method === "POST") {
+    if (entry && input?.epoch !== epochFor(room, side)) return json(res, 409, { error: "play_session_changed" });
+    if (entry) {
+      entry.closed = true;
+      checkPlaySession(room, side, now);
+    }
+    return json(res, 200, {});
+  }
+  if (endpoint === "renew-play" && req.method === "POST") {
+    if (status === "closed") return json(res, 410, { error: "play_session_closed" });
+    if (status === "warning" && input?.epoch === epochFor(room, side)) {
+      openPlaySession(room, side, now, entry);
+      room.version++;
+      markPresent(room, side, req);
+      return json(res, 200, snapshot(room, side));
+    }
+    return json(res, 409, snapshot(room, side));
+  }
+  // Existing authenticated clients can open the first lease on a saved seat.
+  // A closed lease requires a new room entry.
+  if (!entry) openPlaySession(room, side, now);
+  else if (status === "closed") return json(res, 410, { error: "play_session_closed" });
+  if (status === "warning") {
+    return json(res, endpoint === "estado" && req.method === "GET" ? 200 : 422, snapshot(room, side));
+  }
   markPresent(room, side, req);
   if (endpoint === "estado" && req.method === "GET") return json(res, 200, snapshot(room, side));
   if (endpoint === "repeticion" && req.method === "GET") {
@@ -1055,6 +1133,7 @@ setInterval(() => {
   last = now;
   const wallTime = Date.now();
   for (const room of rooms.values()) {
+    for (const side of Object.keys(room.seats)) checkPlaySession(room, side, wallTime);
     if (room.state.phase !== "play") continue;
     if (room.paused && !room.pauseVote && (room.mode !== "pvp" || waitingForResume(room))) continue;
     const { engine: M, sides } = contextOf(room);
