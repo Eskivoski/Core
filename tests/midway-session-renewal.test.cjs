@@ -202,6 +202,74 @@ test("Switching saves the source once and preserves both rooms through restart",
   assert.equal((await target.act(host, { kind: "pause", paused: true })).paused, false);
 });
 
+test("Website confirms a saved-room switch once for the verified session and live controller", async t => {
+  const { restart, at, login, create, link, view, request, server } = await installation(t, both, true);
+  await restart();
+  const player = await login("one"), rival = await login("two"), host = await login("host");
+  at(61);
+  const otherSession = await login("one");
+  const source = await create(player);
+  const target = await create(host);
+  await source.call("entrar", rival, { invite: await link(source, player, "invite") });
+  await target.call("entrar", player, { invite: await link(target, host, "invite") });
+  await target.call("release-control", player, {});
+  await source.view(player);
+  const playerView = await view(player);
+  const switchRoom = async (data, status = 200, cookie = player, viewTag = playerView) =>
+    (await request("/api/switch-room", cookie, data, status, {
+      "X-Midway-Control": "", "X-Midway-View": viewTag
+    })).data;
+
+  assert.deepEqual(await switchRoom({ destination: source.id }), { open: source.id });
+  const preview = await switchRoom({ destination: target.id });
+  assert.deepEqual(Object.keys(preview).sort(), ["confirmation", "destination", "source"]);
+  assert.deepEqual(Object.keys(preview.source).sort(), ["id", "mode", "side", "updatedAt"]);
+  assert.equal(preview.source.id, source.id);
+  assert.equal(preview.destination, target.id);
+  const confirm = { destination: target.id, confirmation: preview.confirmation };
+  assert.equal((await switchRoom(confirm, 409, otherSession, await view(otherSession))).error, "switch_changed");
+  assert.equal((await switchRoom({ ...confirm, destination: source.id }, 409)).error, "switch_changed");
+
+  for (const second of [71, 81, 91]) {
+    at(second);
+    await source.view(player);
+  }
+  assert.equal((await switchRoom(confirm, 409)).error, "switch_changed");
+  const stale = await switchRoom({ destination: target.id });
+  const freshView = { "X-Midway-Control": randomUUID(), "X-Midway-Control-Entry": "1" };
+  const challenge = await source.call("estado", player, undefined, 409, freshView);
+  const transferred = await source.call("entrar", player, { controlTransfer: challenge.transfer }, 200, freshView);
+  assert.equal((await switchRoom({ ...confirm, confirmation: stale.confirmation }, 409)).error, "switch_changed");
+
+  const ready = await switchRoom({ destination: target.id });
+  const approved = { destination: target.id, confirmation: ready.confirmation };
+  const saved = source.bytes(), destination = target.bytes();
+  server.host.enabled = false;
+  server.saveStore();
+  assert.equal((await switchRoom(approved, 403)).error, "switch_access");
+  server.host.enabled = true;
+  server.saveStore();
+  const blocker = source.file + ".tmp";
+  fs.mkdirSync(blocker);
+  try {
+    assert.equal((await switchRoom(approved, 503)).error, "switch_save");
+    assert.deepEqual(source.bytes(), saved);
+    assert.deepEqual(target.bytes(), destination);
+    assert.equal((await source.view(rival)).rivalLeft, false);
+  } finally { fs.rmdirSync(blocker); }
+
+  assert.deepEqual(await Promise.all([switchRoom(approved), switchRoom(approved)]),
+    [{ switched: target.id }, { switched: target.id }]);
+  assert.equal(deserialize(source.bytes()).version, deserialize(saved).version + 1);
+  assert.deepEqual(target.bytes(), destination);
+  assert.equal((await source.view(rival)).rivalLeft, true);
+  assert.equal((await source.call("orden", player, order(transferred, { kind: "ready" }), 409, freshView)).error,
+    "control_available");
+  assert.equal((await source.view(player, 409)).error, "control_other_room");
+  assert.equal((await target.view(player)).game.human, "jp");
+  assert.deepEqual(await switchRoom(approved), { switched: target.id });
+});
+
 test("An account can claim only one room across concurrent views and links", async t => {
   const { restart, at, login, create, link } = await installation(t, both, true);
   await restart();

@@ -95,6 +95,25 @@ the account again before reopening either room.
 
 ## My Games and private links
 
+Installed access advertises `savedRoomSwitch: true` when Website can check
+a saved game before loading its board. The verified session posts
+`{ destination }` to `api/switch-room` with its current `X-Midway-View`
+and the usual same-origin JSON headers. If the destination can open directly,
+Core returns `{ open: destination }`. Otherwise it returns the authorized
+source summary, the destination ID and an opaque confirmation ID. The
+confirmation expires after 30 seconds and is scoped to the requesting
+session, the current source controller and both rooms. Ignoring the review
+or cancelling it has no effect on either room.
+
+On explicit confirmation, Website posts `{ destination, confirmation }`.
+Core checks the session, access and source lease again, then uses the same
+save, pause and departure transaction as the in-board switch. Repeat
+confirmation after a committed switch can acknowledge that result without
+saving again. Website opens the destination only after `{ switched: destination }`.
+A changed or expired selection needs a new review. A failed save can be
+retried within the confirmation window. Neither request uses the source
+document's control identifier.
+
 Deploy with the Website version that supports host links in My Games.
 The installed board links a waiting host to `/#my-games`. The development
 entry point retains its separate invitation flow for older pilots.
