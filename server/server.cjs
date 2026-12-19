@@ -283,6 +283,10 @@ function authorizeControl(req, res, room, side, now, { enter = false, transfer }
   let controls = viewControls.get(room);
   const current = controls?.[side];
   const active = current && now - current.at < disconnectGrace;
+  if (current?.switchedTo && current.view === view) {
+    json(res, 409, { error: "control_available" });
+    return false;
+  }
   // A transfer can replace only the generation the player confirmed.
   if (transfer !== undefined ? transfer === current?.revision : enter && !active) {
     if (!controls) viewControls.set(room, controls = {});
@@ -303,6 +307,9 @@ function markPresent(room, side, req) {
     interrupt(room);
   }
   room.seen[side] = seen;
+  if (room.switchDepartures?.includes(side)) {
+    room.switchDepartures = room.switchDepartures.filter(player => player !== side);
+  }
   const control = viewControls.get(room)?.[side];
   if (control) control.at = seen.at;
 }
@@ -488,6 +495,7 @@ function snapshot(room, side) {
     epoch: epochFor(room, side), roomId: room.id, version: room.version + (room.seats[side].organization?.size ?? 0),
     revision: room.seats[side].revision, ready: room.ready,
     joined: room.mode !== "pvp" || Boolean(room.seats[M.other(side)]), rivalConnected: isPresent(room, M.other(side)),
+    rivalLeft: room.mode === "pvp" && Boolean(room.switchDepartures?.includes(M.other(side))),
     paused: room.paused, pauseReason: room.pauseReason, pauseVote: room.pauseVote,
     waitingForResume: waitingForResume(room),
     chat: waitingForResume(room) ? [] : room.chat ?? [],
@@ -953,7 +961,7 @@ async function dispatch(req, res) {
     return json(res, 201, { id: room.id, scenario: room.scenario }, { "Set-Cookie": cookie(room, hostKey) });
   }
 
-  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|release-control|renew-play|leave-play|link|delete|orden|repeticion|chat|migrar|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
+  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|switch-room|release-control|renew-play|leave-play|link|delete|orden|repeticion|chat|migrar|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
   const room = match && rooms.get(match[1]);
   if (!room || contextOf(room).route !== route) return missingRoom(req, res, route, match?.[1]);
   const context = contextOf(room);
@@ -1069,6 +1077,65 @@ async function dispatch(req, res) {
   if (input?.side !== undefined && input.side !== side) return json(res, 403, { error: "seat" });
   if (assetRequest) return clientAsset(res, context, "/" + endpoint, room.id);
   const now = Date.now();
+  if (endpoint === "switch-room" && req.method === "POST") {
+    if (!installed) return json(res, 404, { error: "missing" });
+    if (input?.confirm !== true || typeof input.destination !== "string" ||
+        !/^[a-f0-9]{24}$/.test(input.destination) || input.destination === room.id) {
+      return json(res, 400, { error: "switch_selection" });
+    }
+
+    const destination = rooms.get(input.destination);
+    if (!destination || contextOf(destination).route !== route || !seatedSide(req, destination)) {
+      return json(res, 409, { error: "switch_access" });
+    }
+    await refreshRoom(req, destination);
+    const targetSide = seatedSide(req, destination);
+    if (rooms.get(room.id) !== room || !access.room(req, room, side) ||
+        (expectedView !== undefined && expectedView !== supabase.viewTag(req))) {
+      return json(res, 403, { error: "access" });
+    }
+    if (rooms.get(destination.id) !== destination || !targetSide || !access.room(req, destination, targetSide)) {
+      return json(res, 409, { error: "switch_access" });
+    }
+
+    // After the permission refresh, commit without yielding to another order,
+    // a second confirmation or a simulation tick.
+    const committedAt = Date.now();
+    const current = viewControls.get(room)?.[side];
+    const epoch = epochFor(room, side);
+    const view = req.headers["x-midway-control"];
+    if (current?.view === view && input.epoch === epoch && current?.switchedTo === destination.id) {
+      return json(res, 200, { switched: destination.id });
+    }
+    if (!current || current.view !== view || committedAt - current.at >= disconnectGrace ||
+        input.epoch !== epoch || playSessionStatus(playSessions.get(room)?.[side], committedAt) !== "active") {
+      return json(res, 409, { error: "switch_changed" });
+    }
+    const target = viewControls.get(destination)?.[targetSide];
+    if (target && committedAt - target.at < disconnectGrace) {
+      return json(res, 409, { error: "switch_occupied" });
+    }
+
+    // Persist a staged room before changing the live room, lease or presence.
+    const saved = { ...room, activeAt: committedAt, version: room.version + 1 };
+    if (room.state.phase === "play") {
+      Object.assign(saved, { paused: true, pauseReason: "disconnect", pauseVote: null, clock: 0 });
+    }
+    if (room.mode === "pvp") {
+      saved.switchDepartures = [...new Set([...(room.switchDepartures ?? []), side])];
+    }
+    try {
+      persist(saved);
+    } catch (error) {
+      console.error("Could not save room before switch: %s", error.code ?? error.name);
+      return json(res, 503, { error: "switch_save" });
+    }
+    Object.assign(room, saved);
+    delete room.seen[side];
+    current.at = -Infinity;
+    current.switchedTo = destination.id;
+    return json(res, 200, { switched: destination.id });
+  }
   if (endpoint === "release-control" && req.method === "POST") {
     if (!installed) return json(res, 404, { error: "missing" });
     const current = viewControls.get(room)?.[side];

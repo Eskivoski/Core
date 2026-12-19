@@ -257,6 +257,39 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
     headers: { "X-Midway": "1", "X-Midway-View": guestView }, data: { scenarioId: scenario, confirm: true }
   });
   assert.equal(rejected.status(), 403);
+  step("Cancel and confirm a saved game switch through Website");
+  const sourceBoard = frame(currentHost);
+  const accountView = (await currentHost.request.get(base + "api/access")).headers()["x-midway-view"];
+  const requestHeaders = { "X-Midway": "1", "X-Midway-View": accountView };
+  const draft = await currentHost.request.post(base + "api/partidas", {
+    headers: requestHeaders, data: { scenarioId: scenario, mode: "ai", side: "us", speed: 1 }
+  });
+  assert.equal(draft.status(), 201);
+  const { id: draftId } = await draft.json();
+  const draftBookmark = "#play=" + encodeURIComponent(prefix + "/partida/" + draftId + "?scenarioId=" + scenario);
+  async function reviewSwitch() {
+    await sourceBoard.locator("#switch-games").click();
+    await sourceBoard.locator("#switch-list button").click();
+    await sourceBoard.locator("#switch-review").waitFor();
+  }
+  await reviewSwitch();
+  await sourceBoard.locator("#switch-cancel").click();
+  assert.equal(new URL(currentHost.url()).hash, current.bookmark);
+  await reviewSwitch();
+  await responseTo(currentHost, "switch-room", () => sourceBoard.locator("#switch-confirm").click());
+  await currentHost.waitForURL(origin + "/" + draftBookmark);
+  await currentHost.waitForFunction(id => document.querySelector("[data-demo-frame]")?.contentWindow?.location.pathname.endsWith("/" + id), draftId);
+  await sharedRoom(currentHost, draftBookmark, "us");
+  await frame(currentGuest).locator("#room-status").filter({ hasText: "Your opponent has left." }).waitFor();
+  await reviewSwitch();
+  await responseTo(currentHost, "switch-room", () => sourceBoard.locator("#switch-confirm").click());
+  await currentHost.waitForURL(origin + "/" + current.bookmark);
+  await currentHost.waitForFunction(id => document.querySelector("[data-demo-frame]")?.contentWindow?.location.pathname.endsWith("/" + id), current.id);
+  await sharedRoom(currentHost, current.bookmark, "us");
+  const discarded = await currentHost.request.post(base + "api/partida/" + draftId + "/delete", {
+    headers: requestHeaders, data: { scenarioId: scenario, confirm: true }
+  });
+  assert.equal(discarded.status(), 200);
   await currentGuest.context().close();
   await websiteGames(currentHost);
   await currentHost.getByRole("button", { name: "Delete game", exact: true }).click();

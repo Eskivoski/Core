@@ -73,8 +73,8 @@ async function fixture(t, own = false) {
 
 // Reuse the HTTPS proxy, OTP provider and private files across an upgrade.
 // The installed entry point requires a sibling Library and external storage.
-async function installation(t, flags = both) {
-  const p = await fixture(t);
+async function installation(t, flags = both, own = false) {
+  const p = await fixture(t, own);
   const { root, overrides, start } = p.server;
   const runtime = path.join(root, "runtime");
   for (const file of require("../scripts/midway-runtime-files.json")) {
@@ -100,6 +100,144 @@ async function installation(t, flags = both) {
   };
   return { ...p, restart, link };
 }
+
+test("Switching saves the source once and preserves both rooms through restart", async t => {
+  const { restart, login, create, link, list, server, controlView } = await installation(t, both, true);
+  await restart();
+  let player = await login("one"), rival = await login("two"), host = await login("host");
+  const source = await create(player, "pvp", 4);
+  const target = await create(host, "pvp", 4);
+  await source.call("entrar", rival, { invite: await link(source, player, "invite") });
+  await target.call("entrar", player, { invite: await link(target, host, "invite") });
+
+  async function playAndPause(room, first, second) {
+    await room.act(first, { kind: "ready" });
+    await room.act(second, { kind: "ready" });
+    for (let attempt = 0; attempt < 30; attempt++) {
+      if ((await room.view(first)).game.time > 0) break;
+      await wait(50);
+    }
+    await room.act(first, { kind: "pause", paused: false });
+    const paused = await room.act(second, { kind: "pause", paused: false });
+    assert.ok(paused.game.time > 0);
+    return paused.game.time;
+  }
+  const sourceTime = await playAndPause(source, player, rival);
+  const targetTime = await playAndPause(target, host, player);
+  await target.call("release-control", player, {});
+  const sourceState = await source.view(player);
+  const original = source.bytes(), targetOriginal = target.bytes();
+  const post = { confirm: true, destination: target.id, epoch: sourceState.epoch };
+  const stillClosed = async () => assert.equal((await target.call("estado", player, undefined, 409,
+    { "X-Midway-Control-Entry": "0" })).error, "control_available");
+
+  assert.ok((await list(player)).includes(target.id));
+  await source.call("switch-room", player, { ...post, confirm: false }, 400);
+  server.host.enabled = false;
+  server.saveStore();
+  assert.equal((await source.call("switch-room", player, post, 409)).error, "switch_access");
+  assert.equal((await source.view(player)).epoch, sourceState.epoch);
+  server.host.enabled = true;
+  server.saveStore();
+  await stillClosed();
+
+  const blocker = source.file + ".tmp";
+  fs.mkdirSync(blocker);
+  try {
+    assert.equal((await source.call("switch-room", player, post, 503)).error, "switch_save");
+    assert.equal((await source.view(player)).epoch, sourceState.epoch);
+    assert.equal((await source.view(rival)).rivalLeft, false);
+    await stillClosed();
+    assert.deepEqual(source.bytes(), original);
+    assert.deepEqual(target.bytes(), targetOriginal);
+  } finally {
+    fs.rmdirSync(blocker);
+  }
+
+  const late = http.request(server.origin + basePath + source.api + "/orden", {
+    method: "POST", signal: AbortSignal.timeout(5000), headers: { Expect: "100-continue",
+      Cookie: player, "X-Midway": "1", "Content-Type": "application/json",
+      "X-Midway-Client-IP": "127.0.0.1", "X-Midway-Control": controlView }
+  });
+  t.after(() => late.destroy());
+  await once(late, "continue");
+  const results = await Promise.all([source.call("switch-room", player, post),
+    source.call("switch-room", player, post)]);
+  assert.deepEqual(results, [{ switched: target.id }, { switched: target.id }]);
+  assert.equal(deserialize(source.bytes()).version, deserialize(original).version + 1);
+  const response = once(late, "response");
+  // Use the same controlling document as the original order.
+  late.end(JSON.stringify(order(sourceState, { kind: "pause", paused: true })));
+  const [delayed] = await response;
+  delayed.resume();
+  assert.equal(delayed.statusCode, 409);
+  assert.equal((await source.view(player, 409)).error, "control_available");
+  const notice = await source.view(rival);
+  assert.equal(notice.rivalLeft, true);
+  assert.equal(notice.rivalConnected, false);
+  assert.equal(notice.waitingForResume, true);
+  assert.equal((await target.view(player)).game.time, targetTime);
+
+  await restart();
+  [player, rival, host] = await Promise.all(["one", "two", "host"].map(login));
+  const recovered = await source.view(rival);
+  assert.equal(recovered.rivalLeft, true);
+  assert.equal(recovered.game.time, sourceTime);
+  assert.equal(recovered.waitingForResume, true);
+  assert.equal((await source.view(player)).game.time, sourceTime);
+  assert.equal((await source.act(player, { kind: "pause", paused: true })).paused, true);
+  assert.equal((await source.act(rival, { kind: "pause", paused: true })).paused, false);
+  assert.equal((await target.view(player)).game.time, targetTime);
+  await target.view(host);
+  assert.equal((await target.act(player, { kind: "pause", paused: true })).paused, true);
+  assert.equal((await target.act(host, { kind: "pause", paused: true })).paused, false);
+});
+
+test("My Games can cancel a switch and recover from a failed destination launch",
+  { skip: !process.env.CHROME_BIN }, async t => {
+    const { chromium } = require("playwright");
+    const { origin, restart, login, create } = await installation(t);
+    await restart();
+    const host = await login("host");
+    const source = await create(host, "ai"), target = await create(host, "demo");
+    const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+    t.after(() => browser.close());
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 },
+      hasTouch: true, isMobile: true });
+    const [name, value] = host.split("=");
+    await context.addCookies([{ name, value, url: origin, secure: true, httpOnly: true }]);
+    const page = await context.newPage();
+    await page.route(url => url.pathname === "/", route => route.fulfill({
+      contentType: "text/html", body: '<iframe data-demo-frame></iframe><script>' +
+        'const openGame = () => document.querySelector("iframe").src = decodeURIComponent(location.hash.slice(6));' +
+        'addEventListener("hashchange", openGame); openGame();</script>'
+    }));
+    const bookmark = url => origin + "/#play=" + encodeURIComponent(new URL(url).pathname + new URL(url).search);
+    await page.goto(bookmark(source.url));
+    const board = page.frameLocator("iframe");
+    const choose = async () => {
+      await board.locator("#switch-games").click();
+      await board.locator("#switch-list button").click();
+      await board.locator("#switch-review").waitFor();
+    };
+    let confirmations = 0;
+    page.on("request", req => { if (new URL(req.url()).pathname.endsWith("/switch-room")) confirmations++; });
+    await choose();
+    await board.locator("#switch-cancel").click();
+    assert.equal(confirmations, 0);
+    assert.equal(page.url(), bookmark(source.url));
+    await choose();
+    await page.route(url => url.pathname === new URL(target.url).pathname, route => route.fulfill({
+      status: 503, contentType: "text/plain", body: "Temporary launch failure"
+    }), { times: 1 });
+    const failed = page.waitForResponse(response => response.url() === target.url && response.status() === 503);
+    await board.locator("#switch-confirm").tap();
+    await page.waitForURL(bookmark(target.url));
+    await failed;
+    await page.reload();
+    await board.locator("#switch-games").waitFor();
+    assert.equal(confirmations, 1);
+  });
 
 test("Installed Midway keeps one controller per seat through transfers and the disconnect deadline", async t => {
   const { restart, login, create, link, at, server } = await installation(t);
