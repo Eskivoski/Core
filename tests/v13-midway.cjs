@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const v8 = require("node:v8");
+const { withoutReadTime } = require("./fixtures/midway-view.cjs");
 const { roomMetadata } = require("../server/room-format.cjs");
 const { open, pair, hash, standard11, standard12, wave11, wave12, g01 } = require("./v13-rooms.cjs");
 
@@ -106,7 +107,7 @@ async function continuity(t, writer, middle, recorded) {
   const divided = await room.restart(middle);
   assert.deepEqual(live(divided.us), sameMinute[1]);
   const prior = room.bytes();
-  assert.deepEqual(await room.request("us", "orden", split.order), await room.view("us"));
+  assert.deepEqual(withoutReadTime(await room.request("us", "orden", split.order)), withoutReadTime(await room.view("us")));
   assert.ok(room.bytes().equals(prior), "Retry repeated the split on the other writer");
   const moved = await room.act("us", organize("reorganize", parent, { to: child, count: 1 }));
   sameMinute.push(live(moved.result));

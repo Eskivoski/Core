@@ -8,6 +8,7 @@ const { test } = require("node:test");
 const { setTimeout: wait } = require("node:timers/promises");
 const v8 = require("node:v8");
 const { remote, organization, both, order, basePath } = require("./fixtures/l04/remote.cjs");
+const { withoutReadTime } = require("./fixtures/midway-view.cjs");
 const { library } = require("./scenario-fixture.cjs");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
 const { serverOperations } = require("../scripts/measure-midway-rooms.cjs");
@@ -141,7 +142,7 @@ test("L04 proxy traffic still needs a current P1 grant, an authenticated account
   const own = order(denied, split(jp));
   const divided = await room.call("orden", guest, own);
   assert.deepEqual(parts(divided, jp).map(g => g.count), [8, 4]);
-  assert.equal(digest(await room.view(host)), digest(deniedHost));
+  assert.equal(digest(withoutReadTime(await room.view(host))), digest(withoutReadTime(deniedHost)));
   const after = room.bytes();
   const guestId = "supabase:" + server.users["one@example.test"];
   server.store.accounts[guestId] = { enabled: false };
@@ -206,7 +207,7 @@ test("L04 plays both perspectives through a live formation, restart, reassignmen
     const divided = await room.call("orden", host, division);
     const child = parts(divided, us)[1].id;
     assert.deepEqual(parts(divided, us).map(g => g.count), [9, 4]);
-    assert.equal(digest(await room.view(guest)), digest(initial));
+    assert.equal(digest(withoutReadTime(await room.view(guest))), digest(withoutReadTime(initial)));
     const moved = await room.act(host, command("reorganize", us, { to: child, count: 2 }));
     assert.deepEqual(parts(moved, us).map(g => g.count), [7, 6]);
     const reunited = await room.act(host, command("merge", child, { to: us }));

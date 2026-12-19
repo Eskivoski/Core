@@ -9,6 +9,7 @@ const v8 = require("node:v8");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
 const pilot = require("../server/rooms/midway-organization.cjs");
 const { serverOperations } = require("../scripts/measure-midway-rooms.cjs");
+const { withoutReadTime } = require("./fixtures/midway-view.cjs");
 const { fixture, library, midway, synthetic, bases } = require("./scenario-fixture.cjs");
 
 const root = process.env.M04_LIBRARY_DIR || library;
@@ -132,15 +133,15 @@ test("T06H human seats have independent command streams, counters, revisions and
   const before = await list();
   const request = order(initial, split(first, 6));
   const [a, b] = await Promise.all([room.post(request), room.post(request)]);
-  assert.deepEqual(a, b);
+  assert.deepEqual(withoutReadTime(a), withoutReadTime(b));
   assert.deepEqual(family(a).map(g => g.count), [7, 6]);
   assert.equal(a.revision, initial.revision + 1);
-  assert.deepEqual(await room.state(p.guest), japanese);
+  assert.deepEqual(withoutReadTime(await room.state(p.guest)), withoutReadTime(japanese));
   assert.deepEqual(await list(), before);
   const jp = await room.post({ ...order(japanese, split(opponent, 2)), id: request.id }, 200, p.guest);
   assert.deepEqual(family(jp, opponent).map(g => g.count), [10, 2]);
   assert.doesNotMatch(JSON.stringify(jp), /yorktown|wildcat|VF-3/);
-  assert.deepEqual(await room.state(), a);
+  assert.deepEqual(withoutReadTime(await room.state()), withoutReadTime(a));
   assert.doesNotMatch(JSON.stringify(a), /akagi|A6M2|jp-navy-air/);
   assert.equal((await room.post({ ...request, cmd: split(first, 2) }, 409)).revision, a.revision);
   await room.post({ ...request, cmd: { kind: "ready" } }, 409);
@@ -212,7 +213,7 @@ test("T06H rejects malformed, foreign, independent, retired and over-capacity se
   assert.deepEqual(family(view), [survivor]);
   view = await room.act(view, split(first, 3), 422);
   for (let i = 0; i < 33; i++) view = await room.act(view, { kind: "speed", speed: 4 });
-  assert.deepEqual(await room.post(req), view);
+  assert.deepEqual(withoutReadTime(await room.post(req)), withoutReadTime(view));
   assert.equal(room.read().history.length, 5);
 });
 
@@ -335,12 +336,12 @@ test("T06H never publishes a failed write and retries the same request only once
   fs.mkdirSync(obstruction);
   await room.post(request, 500);
   assert.deepEqual(room.bytes(), before);
-  assert.deepEqual(await room.state(), view);
+  assert.deepEqual(withoutReadTime(await room.state()), withoutReadTime(view));
   fs.rmdirSync(obstruction);
   const accepted = await room.post(request);
   assert.deepEqual(family(accepted).map(g => g.count), [11, 2]);
   const reordered = { count: 2, from: first, action: "split", kind: "organization" };
-  assert.deepEqual(await room.post({ ...request, cmd: reordered }), accepted);
+  assert.deepEqual(withoutReadTime(await room.post({ ...request, cmd: reordered })), withoutReadTime(accepted));
   assert.equal(room.read().history.length, 2);
 });
 
