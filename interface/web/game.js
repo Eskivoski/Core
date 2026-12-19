@@ -1085,7 +1085,7 @@
     const parts = counter?.part && counter.entryId && counter.instanceId === flight.id && !flight.name.diverted ?
       active.filter(g => g.side === flight.side && g.counter?.part && g.counter.entryId === counter.entryId &&
         g.counter.instanceId === g.id && !g.name.diverted) : [];
-    // Ordinary diversion counters can also have fractions, but no split parent.
+    // Older projections may number diversions without a player split parent.
     const visible = parts.some(g => g.counter.parentId);
     if (!visible && panel.hidden) return;
     const focused = panel.contains(document.activeElement);

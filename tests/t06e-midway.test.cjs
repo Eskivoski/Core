@@ -211,7 +211,7 @@ test("T06E zoom and interleaved orders reveal neither rival members nor extra fr
   assert.deepEqual(read(restored, "ada"), ada);
 });
 
-test("T06E a Midway diversion and a human split have separate sources of identity and numbering", options, t => {
+test("T06E a Midway diversion keeps its identity while only a human split gets part numbers", options, t => {
   const { room } = exercise(t);
   const { engine } = createSimulation(scenario);
   const game = engine.create({ human: "us", rng: () => 0.5 });
@@ -224,8 +224,8 @@ test("T06E a Midway diversion and a human split have separate sources of identit
   engine.tick(game);
   const diverted = Object.values(game.flights).find(group => group.name.diverted);
   const native = projectCounters(scenario, [], [diverted, flight]);
-  assert.deepEqual(native.get(first).part, { index: 1, total: 2 });
-  assert.deepEqual(native.get(diverted.id).part, { index: 2, total: 2 });
+  assert.equal(native.get(first).part, undefined);
+  assert.equal(native.get(diverted.id).part, undefined);
   assert.equal(native.get(diverted.id).entryId, first);
   assert.equal(native.get(diverted.id).assignmentId, "midway");
   assert.equal(projectCounters(scenario, [], [{ ...diverted, name: flight.name }]).size, 0);
@@ -237,9 +237,10 @@ test("T06E a Midway diversion and a human split have separate sources of identit
   assert.throws(() => room.order("ada", { kind: "split", from, elements }), /Unknown or retired/);
   room.order("ada", { kind: "split", from: unit.ref, elements });
   const [parent, child] = family(room.current("ada"));
-  assert.deepEqual(parent.counter, native.get(first));
+  assert.deepEqual(parent.counter, { ...native.get(first), part: { index: 1, total: 2 } });
   assert.equal(child.parentId, first);
   assert.notEqual(child.ref.instanceId, diverted.id);
-  assert.deepEqual(child.counter, { ...native.get(diverted.id), instanceId: child.ref.instanceId, assignmentId: "yorktown" });
+  assert.deepEqual(child.counter, { ...native.get(diverted.id), instanceId: child.ref.instanceId,
+    assignmentId: "yorktown", part: { index: 2, total: 2 } });
   assert.equal(projectCounters(scenario, [], [{ ...flight, id: child.ref.instanceId }]).size, 0);
 });

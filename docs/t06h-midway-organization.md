@@ -54,8 +54,8 @@ The friendly counter carries the scenario, type, instance, original
 `entryId`, origin, effective assignment, profile and designation. A
 user-created child also carries `parentId` and gets its own group number
 in the engine's reports. Derive the fraction from the
-surviving instances at the instant being viewed. Ordinary native diversions
-retain their existing display. Detached groups never become user parts.
+surviving instances at the instant being viewed. Native diversions retain
+their historical reference and effective assignment without a part fraction.
 
 Transfers require a friendly operational destination with space at
 submission and a valid engine transfer. There is no slot reservation.

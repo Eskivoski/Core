@@ -7,6 +7,7 @@ const { test } = require("node:test");
 const v8 = require("node:v8");
 if (process.env.M04_LIBRARY_DIR) process.env.LIBRARY_DIR = process.env.M04_LIBRARY_DIR;
 const { fixture, library, midway } = require("./scenario-fixture.cjs");
+const { resumeRecoveredPlay } = require("./fixtures/midway-view.cjs");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
 const pilot = require("../server/rooms/midway-organization.cjs");
 const { serverOperations } = require("../scripts/measure-midway-rooms.cjs");
@@ -126,6 +127,7 @@ test("R02 shows only the selected deployment in each live and replay view", asyn
     }
     ops.persist(room, p.saves, fs, v8, path);
     await p.start();
+    await resumeRecoveredPlay(p, api, host, guest);
     await visit(id);
     return state();
   }
