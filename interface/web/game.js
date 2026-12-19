@@ -3491,6 +3491,7 @@
     if (changingPlaySession) return;
     changingPlaySession = renewPlay.disabled = leavePlay.disabled = true;
     pendingRenewal(expiresAt);
+    $("play-session-status").textContent = "";
     try {
       const result = await request(api + "/renew-play", { epoch: room.epoch });
       pendingRenewal(null);
@@ -3501,7 +3502,10 @@
         pendingRenewal(null);
         $("play-session-status").textContent = tr("onlineRetry");
       }
-    } finally { changingPlaySession = renewPlay.disabled = leavePlay.disabled = false; }
+    } finally {
+      changingPlaySession = renewPlay.disabled = leavePlay.disabled = false;
+      if (playWarning.open && !leaving) renewPlay.focus();
+    }
   }
 
   renewPlay.addEventListener("click", () => renewPlaySession(room.playSession.expiresAt));
