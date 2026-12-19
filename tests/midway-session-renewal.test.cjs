@@ -164,6 +164,8 @@ test("Installed Midway keeps one controller per seat through transfers and the d
   assert.equal((await post(host, 0, "orden", order(old, { kind: "pause", paused: true }), 409)).error,
     "control_occupied");
   await post(host, 2, "entrar", transfer, 409);
+  await post(host, 0, "release-control", {});
+  assert.equal((await state(secondLogin, winner)).epoch, current.epoch);
   assert.equal((await room.view(guest)).game.human, "jp");
   assert.ok((await post(secondLogin, winner, "orden",
     order(current, { kind: "pause", paused: true }))).pauseVote);
@@ -987,6 +989,61 @@ test("One or both PvP leases can expire and both players must approve resuming",
   assert.ok((await list(guest)).includes(room.id));
   assert.equal((await room.call("entrar", guest, {})).game.human, "jp");
 });
+
+test("A transferred warning resumes only a renewal already requested before account revalidation",
+  { skip: !process.env.CHROME_BIN }, async t => {
+    const { chromium } = require("playwright");
+    const { at, origin, restart, login, create, view } = await installation(t);
+    await restart();
+    const host = await login("host");
+    const room = await create(host, "ai", 4);
+    at(3490);
+    await view(host);
+    at(4190);
+
+    const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+    t.after(() => browser.close());
+    const context = await browser.newContext({ ignoreHTTPSErrors: true });
+    const [name, value] = host.split("=");
+    await context.addCookies([{ name, value, url: origin, secure: true, httpOnly: true }]);
+    await context.route(url => url.pathname === "/", route => route.fulfill({
+      contentType: "text/html", body: '<iframe data-demo-frame src="' + room.url + '"></iframe>'
+    }));
+
+    const first = await context.newPage();
+    await first.goto(origin + "/#play=test");
+    await first.frameLocator("iframe").locator("#game-area").waitFor();
+    at(4200);
+    await first.frameLocator("iframe").locator("#play-session-warning").waitFor();
+
+    const second = await context.newPage();
+    const board = second.frameLocator("iframe");
+    const warning = board.locator("#play-session-warning");
+    const transfer = board.locator("#view-control-transfer");
+    const renewing = url => url.pathname.endsWith("/renew-play");
+    let attempts = 0;
+    await second.route(renewing, async route => {
+      if (++attempts === 1) await context.clearCookies();
+      await route.continue();
+    });
+
+    await second.goto(origin + "/#play=test");
+    await transfer.click();
+    await warning.waitFor();
+    assert.equal(attempts, 0);
+
+    await board.locator("#play-session-renew").click();
+    await board.locator("#account-email").fill("host@example.test");
+    await board.locator("#account-submit").click();
+    await board.locator("#account-code").fill("123456");
+    await board.locator("#account-submit").click();
+
+    const renewed = second.waitForResponse(response => renewing(new URL(response.url())) && response.ok());
+    await transfer.click();
+    await renewed;
+    await warning.waitFor({ state: "hidden" });
+    assert.equal(attempts, 2);
+  });
 
 test("The play warning handles touch, renewal retries and timeout over HTTPS",
   { skip: !process.env.CHROME_BIN }, async t => {

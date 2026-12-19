@@ -110,7 +110,16 @@ async function responseTo(page, endpoint, action, expected = 200) {
 }
 
 async function get(page, url, status = 200) {
-  const response = await page.request.get(url, { maxRedirects: 0 });
+  const pathname = new URL(url).pathname;
+  const headers = {};
+  if (status === 200 && pathname.endsWith("/estado")) {
+    // A reentry, return link or restart can replace the frame and its controller.
+    const poll = await page.waitForResponse(response => response.ok() && new URL(response.url()).pathname === pathname);
+    const control = await poll.request().headerValue("x-midway-control");
+    assert.ok(control);
+    headers["X-Midway-Control"] = control;
+  }
+  const response = await page.request.get(url, { maxRedirects: 0, headers });
   assert.equal(response.status(), status);
   const data = await response.json();
   await response.dispose();
@@ -209,7 +218,7 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
     await us.locator("#share-games").waitFor();
     assert.equal(await us.locator("#invite-url, #copy-invite").count(), 0);
     assert.equal(new URL(page.url()).hash, bookmark);
-    await us.locator("#share-games").click();
+    await responseTo(page, "release-control", () => us.locator("#share-games").click());
     return { id, room, bookmark };
   }
   async function copyLink(kind, target, page = host) {
@@ -262,6 +271,8 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   const invite = await copyLink("invite", bookmark);
   assert.ok(await copyLink("invite", bookmark) === invite);
   await (await listed(host, "us", "Waiting for opponent")).click();
+  await sharedRoom(host, bookmark, "us");
+  assert.equal((await get(host, api + "estado", 400)).error, "control_view");
   assert.equal((await get(host, api + "estado")).invitationQuota.used, 0);
 
   step("Historical invitation and signed-out guest");
@@ -432,6 +443,13 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   await guest.goto(renewed);
   await jp.locator("#lobby-status").filter({ hasText: "account you used" }).waitFor();
   await signIn(guest, inbox, "guest", jp);
+  // Clearing cookies prevents the outgoing board from releasing its control.
+  // A verified return still needs confirmation while that lease is live.
+  const transferControl = jp.locator("#view-control-transfer");
+  await transferControl.or(jp.locator("#game-area")).filter({ visible: true }).waitFor();
+  if (await transferControl.isVisible()) {
+    await responseTo(guest, "entrar", () => transferControl.click());
+  }
   await sharedRoom(guest, bookmark, "jp");
   assert.equal((await view(guest, "jp")).game.time, disconnected.game.time);
 

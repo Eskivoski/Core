@@ -3481,10 +3481,9 @@
     try {
       const result = await request(api + "/entrar", { controlTransfer: controlRevision });
       if (!result.ok) return;
+      pendingLink = null;
       controlDialog.close();
-      connected = true;
-      receive(result.data);
-      setTimeout(poll, 500);
+      await enterBoard(result.data);
     } catch {
       $("view-control-status").textContent = tr("onlineRetry");
     } finally { transferControl.disabled = false; }
@@ -3497,6 +3496,16 @@
       else sessionStorage.setItem(renewalKey, String(value));
     } catch { /* The warning still works if browser storage is disabled. */ }
     return 0;
+  }
+
+  async function enterBoard(snapshot) {
+    connected = true;
+    receive(snapshot);
+    const renewal = pendingRenewal();
+    if (renewal && room.playSession?.status === "warning" && room.playSession.expiresAt === renewal) {
+      await renewPlaySession(renewal);
+    } else if (renewal) pendingRenewal(null);
+    if (!leaving && !controlDialog.open) setTimeout(poll, 500);
   }
 
   function showPlayWarning(session) {
@@ -3565,9 +3574,24 @@
     exitPlaySession(event.currentTarget.getAttribute("href"));
   });
 
-  async function request(url, data, enterControl = false) {
+  if (controlView) {
+    shareGames.addEventListener("click", async event => {
+      if (!room || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      const released = await request(api + "/release-control", {}).catch(() => null);
+      if (released?.ok) leaving = true;
+      window.top.location.href = shareGames.href;
+    });
+
+    window.addEventListener("pagehide", () => {
+      if (room && !leaving) request(api + "/release-control", {}, { keepalive: true }).catch(() => {});
+    });
+  }
+
+  async function request(url, data, { enterControl = false, keepalive = false } = {}) {
     if (leaving) throw new Error("View closed");
-    const options = { signal: AbortSignal.timeout(5000), cache: "no-store", redirect: "error" };
+    const options = { cache: "no-store", redirect: "error", keepalive };
+    if (!keepalive) options.signal = AbortSignal.timeout(5000);
     const roomRequest = roomId && url.startsWith(api + "/");
     if (roomRequest && data) data = { ...data, roomId, scenarioId, side: room?.game.human };
     if (data) Object.assign(options, {
@@ -3868,10 +3892,11 @@
         if (viewTag && !leaving) setTimeout(checkLobbySession, lobbyCheckMs);
       }
       if (!roomId || !allowed.signedIn) return renderLobby();
-      let result = pendingLink ? await request(api + "/entrar", pendingLink, Boolean(MidwayRoomId))
-        : await request(api + "/estado", undefined, true);
+      const entry = { enterControl: true };
+      let result = pendingLink ? await request(api + "/entrar", pendingLink, { enterControl: Boolean(MidwayRoomId) })
+        : await request(api + "/estado", undefined, entry);
       if (pendingLink && controlView && result.ok && MidwayRoomId) {
-        result = await request(api + "/estado", undefined, true);
+        result = await request(api + "/estado", undefined, entry);
       }
       if (result.data?.error === "play_session_closed") {
         if (pendingRenewal()) return leavePrivateView("play_session_closed");
@@ -3895,13 +3920,7 @@
         if (!MidwayRoomId) return location.replace(roomPath(roomId, scenarioId));
         pendingLink = null;
         if (invite && !shareGames) window.history.replaceState(null, "", roomPath(roomId, scenarioId));
-        connected = true;
-        receive(result.data);
-        const renewal = pendingRenewal();
-        if (renewal && room.playSession?.status === "warning" && room.playSession.expiresAt === renewal) {
-          await renewPlaySession(renewal);
-        } else if (renewal) pendingRenewal(null);
-        if (!leaving) setTimeout(poll, 500);
+        await enterBoard(result.data);
         return;
       }
       lobbyMessage = result.status === 401 ? "onlineNoSeat" :

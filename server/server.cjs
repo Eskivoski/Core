@@ -953,7 +953,7 @@ async function dispatch(req, res) {
     return json(res, 201, { id: room.id, scenario: room.scenario }, { "Set-Cookie": cookie(room, hostKey) });
   }
 
-  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|renew-play|leave-play|link|delete|orden|repeticion|chat|migrar|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
+  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|release-control|renew-play|leave-play|link|delete|orden|repeticion|chat|migrar|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
   const room = match && rooms.get(match[1]);
   if (!room || contextOf(room).route !== route) return missingRoom(req, res, route, match?.[1]);
   const context = contextOf(room);
@@ -1069,6 +1069,13 @@ async function dispatch(req, res) {
   if (input?.side !== undefined && input.side !== side) return json(res, 403, { error: "seat" });
   if (assetRequest) return clientAsset(res, context, "/" + endpoint, room.id);
   const now = Date.now();
+  if (endpoint === "release-control" && req.method === "POST") {
+    if (!installed) return json(res, 404, { error: "missing" });
+    const current = viewControls.get(room)?.[side];
+    // An unload can arrive after a transfer. Release only this document's control.
+    if (current && current.view === req.headers["x-midway-control"]) current.at = -Infinity;
+    return json(res, 200, {});
+  }
   const entry = playSessions.get(room)?.[side];
   const status = checkPlaySession(room, side, now);
   // Check the view after asynchronous account authorization and before presence,
