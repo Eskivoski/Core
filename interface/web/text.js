@@ -151,6 +151,7 @@ const MidwayText = (() => {
     "setupHelp": ["Arrastra directamente los buques dentro del sector sombreado. Los dos Catalina en vuelo pueden recolocarse en el círculo de patrulla.", "Drag ships directly within the shaded sector. The two airborne Catalinas can be repositioned on the patrol circle.", "Ziehe Schiffe direkt innerhalb des schattierten Sektors. Die beiden Catalina-Gruppen in der Luft lassen sich auf dem Patrouillenkreis verschieben.", "直接拖动舰艇，在阴影扇区内重新部署。已升空的两支卡特琳娜机群可在巡逻圆周上重新定位。", "Arraste os navios diretamente dentro do setor sombreado. Os dois grupos de Catalina em voo podem ser reposicionados no círculo de patrulha."],
     "side": ["Bando", "Side", "Seite", "阵营", "Lado"],
     "us": ["Estados Unidos", "United States", "USA", "美国", "Estados Unidos"],
+    "pvpSideUs": ["Estados Unidos", "USA", "USA", "美国", "Estados Unidos"],
     "jp": ["Japón", "Japan", "Japan", "日本", "Japão"],
     "start": ["Iniciar partida", "Start game", "Partie starten", "开始对局", "Iniciar partida"],
     "orders": ["Órdenes", "Orders", "Befehle", "命令", "Ordens"],

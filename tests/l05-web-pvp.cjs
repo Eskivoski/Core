@@ -203,14 +203,17 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   const guest = await profile(browser, origin, issues);
   const us = frame(host);
   const jp = frame(guest);
-  async function createRoom(page, role) {
+  async function createRoom(page, role, side = "us") {
     await home(page, origin);
     await page.locator('[data-scenario-id="midway-1942"]').press("Enter");
     await signIn(page, inbox, role);
     assert.ok((await get(page, base + "api/access")).modes.includes("pvp"));
     const us = frame(page);
-    await us.locator("#game-mode").selectOption("pvp");
-    await us.locator("#side").selectOption("us");
+    await us.locator("#game-mode").selectOption({ label: "Two players" });
+    const sides = us.locator("#side");
+    assert.deepEqual(await sides.locator("option").evaluateAll(options =>
+      options.map(option => [option.value, option.textContent])), [["us", "USA"], ["jp", "Japan"]]);
+    await sides.selectOption(side);
     await us.locator("#speed").selectOption("4");
     const { id } = await responseTo(page, "partidas", () => us.locator("#new-room button").click(), 201);
     const room = base + "partida/" + id + "?scenarioId=" + scenario;
@@ -243,15 +246,15 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   }
 
   step("Current invitation, two seats in Website and host-only deletion on " + entry);
-  const current = await createRoom(currentHost, "current-host");
+  const current = await createRoom(currentHost, "current-host", "jp");
   const currentInvite = await copyLink("invite", current.bookmark, currentHost);
   await currentHost.locator("[data-games-list] a").click();
   const currentGuest = await profile(browser, origin, issues);
   await home(currentGuest, origin);
   await currentGuest.goto(currentInvite);
   await signIn(currentGuest, inbox, "current-guest", frame(currentGuest));
-  await sharedRoom(currentGuest, current.bookmark, "jp");
-  await sharedRoom(currentHost, current.bookmark, "us");
+  await sharedRoom(currentGuest, current.bookmark, "us");
+  await sharedRoom(currentHost, current.bookmark, "jp");
   const guestView = (await currentGuest.request.get(base + "api/access")).headers()["x-midway-view"];
   const rejected = await currentGuest.request.post(base + "api/partida/" + current.id + "/delete", {
     headers: { "X-Midway": "1", "X-Midway-View": guestView }, data: { scenarioId: scenario, confirm: true }
