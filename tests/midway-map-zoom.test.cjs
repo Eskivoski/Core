@@ -106,6 +106,8 @@ function instrument(source) {
   window.cameraAt = cursor => ({
     ...camera, anchor: mapPosition(cursor ? cursorPosition(cursor) : { x: canvas.width / 2, y: canvas.height / 2 })
   });
+  window.showTestPlayWarning = () => showPlayWarning({ status: "warning", now: 0, closesAt: 754000 });
+  window.selectedOrder = () => game.flights[first()]?.order?.kind ?? null;
   window.snapshot = () => ({
     zoom: camera.zoom, selected: [...selection], time: (replayFrame() || game).time, paused,
     width: canvas.width, height: canvas.height, cards, furniture,
@@ -225,8 +227,12 @@ test("Midway zoom keeps projected counters and simulation deadlines legible in p
         await route.fulfill({ response, body: instrument(await response.text()) });
       });
       const page = await context.newPage();
-      for (const { phase, url } of ids) {
+      for (const { phase, url, id: roomId } of ids) {
         const replay = phase === "replay";
+        const missionDeadline = page.locator("#selection-mission-deadline");
+        const checkMissionDeadline = async () => {
+          await missionDeadline.filter({ hasText: /^Sin plazo de misión conocido$/ }).waitFor();
+        };
         const capture = async (label, view) => {
           checkLayout(view);
           metrics.push({ phase, viewportWidth: width, label, ...view });
@@ -242,6 +248,7 @@ test("Midway zoom keeps projected counters and simulation deadlines legible in p
         }
         if (!touch) await checkZoomControls(page);
         await select(page, "yorktown");
+        await checkMissionDeadline();
         for (const target of [2.99, 3.01, near - .01, near + .01]) {
           const view = await zoom(page, target);
           await capture(target.toFixed(2), view);
@@ -269,12 +276,14 @@ test("Midway zoom keeps projected counters and simulation deadlines legible in p
         assert.match(await button(page, "yorktown").locator(".unit-counter").getAttribute("aria-label"), /Cubierta 10 min 15 s/);
         for (const [id, clock] of [[service, "Rearme 03:30"], [launch, "Salida 02:15"]]) {
           const view = await select(page, id);
+          await checkMissionDeadline();
           await capture(id, view);
           assert(lines(card(view, id)).includes(clock));
           const base = view.marks.find(m => m.id === (id === service ? "yorktown" : "midway"));
           assert.deepEqual(view.marks.find(m => m.id === id).world, base.world);
         }
         const air = await select(page, parent);
+        await checkMissionDeadline();
         await capture("air", air);
         assert(card(air, parent).height >= 100);
         assert.deepEqual(lines(card(air, parent)), ["VF-3", "Yorktown"]);
@@ -285,6 +294,7 @@ test("Midway zoom keeps projected counters and simulation deadlines legible in p
         if (replay) {
           const track = page.locator("#replay-position");
           await track.press("ArrowRight");
+          await checkMissionDeadline();
           assert.deepEqual(lines(card(await read(page), child)), ["VF-3", "Enterprise"]);
           const next = await select(page, "yorktown");
           assert(lines(card(next, "yorktown")).includes("Cubierta 09:15"));
@@ -307,6 +317,7 @@ test("Midway zoom keeps projected counters and simulation deadlines legible in p
           assert(lines(card(await read(page), "yorktown")).includes("Cubierta 10:15"));
           await page.locator("#replay-view").selectOption("jp");
           const other = await select(page, "akagi");
+          await checkMissionDeadline();
           await capture("jp", other);
           assert(!other.marks.some(m => m.id === "yorktown"));
           assert(lines(card(other, "akagi")).includes("Cubierta 23:00"));
@@ -321,6 +332,19 @@ test("Midway zoom keeps projected counters and simulation deadlines legible in p
             assert(lines(card(view, "yorktown")).includes(text + " 10:15"));
           }
           if (width === 1440) {
+            const api = "/pilot/api/partida/" + roomId;
+            const state = async () => (await server.request(api + "/estado", cookie)).data;
+            const order = async cmd => {
+              const { epoch, revision } = await state();
+              return (await server.request(api + "/orden", cookie, { epoch, revision, cmd, id: randomUUID() })).data;
+            };
+            const before = await read(page);
+            await page.locator("#live-speed").selectOption("2");
+            await page.waitForFunction(() => document.getElementById("live-speed").value === "2" &&
+              !document.getElementById("live-speed").disabled);
+            assert.equal((await state()).speed, 2);
+            assert.deepEqual(card(await read(page), "yorktown"), card(before, "yorktown"));
+            await checkMissionDeadline();
             await page.locator("#pause").click();
             await page.waitForFunction(() => window.snapshot().time > 12);
             await page.locator("#pause").click();
@@ -331,7 +355,23 @@ test("Midway zoom keeps projected counters and simulation deadlines legible in p
             assert(lines(card(frozen, "yorktown")).includes("Cubierta " + fmt(Math.floor(seconds / 60)) + ":" + fmt(seconds % 60)));
             await page.waitForTimeout(1100);
             assert.deepEqual(card(await read(page), "yorktown"), card(frozen, "yorktown"));
+            await checkMissionDeadline();
             await capture("paused", frozen);
+            await select(page, delayed);
+            for (const mission of [{ kind: "patrol" }, { kind: "route", route: [{ x: 130, y: 95 }] }]) {
+              await order({ kind: "order", ids: [delayed], order: mission });
+              assert.equal((await state()).game.flights[delayed].order.kind, mission.kind);
+              await page.waitForFunction(kind => window.selectedOrder() === kind, mission.kind);
+              await checkMissionDeadline();
+            }
+            await order({ kind: "cancel", ids: [delayed] });
+            assert.equal((await state()).game.flights[delayed].order, null);
+            await page.waitForFunction(() => window.selectedOrder() === null);
+            await select(page, "yorktown");
+            await page.evaluate(() => window.showTestPlayWarning());
+            assert.match(await page.locator("#play-session-time").textContent(), /^12:34$/);
+            await checkMissionDeadline();
+            assert.deepEqual(card(await read(page), "yorktown"), card(frozen, "yorktown"));
           }
         }
       }

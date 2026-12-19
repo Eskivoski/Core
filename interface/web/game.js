@@ -143,7 +143,7 @@
     };
   }
 
-  // Only the active projection can supply the clock, the unit and its facility.
+  // These timers describe facility and sortie preparation in the active view.
   // In particular, "until" can survive takeoff and is not a return deadline.
   function counterCountdown(unit, spoken = false) {
     const replay = replayFrame();
@@ -1061,6 +1061,9 @@
     const colorClass = unit?.island ? "land-marker" : "silhouette-" + unit?.side;
     const icon = unit?.counter ? counterMarkup(unit, type) : type ? iconMarkup(type, colorClass) : "";
     updateHTML($("selection-title"), icon + esc(title));
+    // Midway orders have no declared completion deadline. Keep the counter
+    // face free of a mission time and report its absence in the unit panel.
+    $("selection-mission-deadline").hidden = !unit?.counter || !(replayFrame() || game.phase === "play");
   }
 
   function partBases(flight) {

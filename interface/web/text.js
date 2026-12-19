@@ -559,6 +559,7 @@ const MidwayText = (() => {
     "counterService": ["Rearme {0}", "Service {0}", "Wartung {0}", "整备 {0}", "Preparo {0}"],
     "counterLaunch": ["Salida {0}", "Launch {0}", "Start {0}", "起飞 {0}", "Partida {0}"],
     "counterAvailable": ["Lista en {0}", "Ready in {0}", "Bereit in {0}", "就绪 {0}", "Pronta em {0}"],
+    "missionDeadlineUnknown": ["Sin plazo de misión conocido", "No known mission deadline", "Keine bekannte Missionsfrist", "没有已知的任务期限", "Sem prazo de missão conhecido"],
     "north": ["N", "N", "N", "北", "N"],
     "sandIsland": ["Isla Sand", "Sand Island", "Sand Island", "桑德岛", "Ilha Sand"],
     "easternIsland": ["Isla Oriental", "Eastern Island", "Eastern Island", "东岛", "Ilha Oriental"],
