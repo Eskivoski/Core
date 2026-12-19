@@ -3449,12 +3449,46 @@
   let accessMessage = "";
   let awaitingCode = false, myGames = null;
   let viewTag = null, leaving = false;
+  // A fresh identifier for each document, including duplicated tabs.
+  const controlView = shareGames && roomId ? crypto.randomUUID() : null;
+  const controlDialog = $("view-control");
+  const transferControl = $("view-control-transfer");
+  let controlRevision;
   const playWarning = $("play-session-warning");
   const renewPlay = $("play-session-renew");
   const leavePlay = $("play-session-leave");
   const renewalKey = "midway-play-renewal:" + roomId;
   let warningEnds = 0, warningTimer = null, changingPlaySession = false;
   if (shareGames) leavePlay.dataset.text = "playSessionMyGames";
+
+  controlDialog.addEventListener("cancel", event => event.preventDefault());
+
+  function showControlConflict(payload) {
+    connected = false;
+    showPlayWarning(null);
+    if (organizationDialog.open) organizationDialog.close();
+    controlRevision = payload.transfer;
+    transferControl.hidden = Boolean(room) || !controlRevision;
+    $("view-control-title").textContent = tr(payload.error === "control_occupied"
+      ? room ? "controlMoved" : "controlOccupied"
+      : "controlDisconnected");
+    if (!controlDialog.open) controlDialog.showModal();
+  }
+
+  transferControl.addEventListener("click", async () => {
+    transferControl.disabled = true;
+    $("view-control-status").textContent = "";
+    try {
+      const result = await request(api + "/entrar", { controlTransfer: controlRevision });
+      if (!result.ok) return;
+      controlDialog.close();
+      connected = true;
+      receive(result.data);
+      setTimeout(poll, 500);
+    } catch {
+      $("view-control-status").textContent = tr("onlineRetry");
+    } finally { transferControl.disabled = false; }
+  });
 
   function pendingRenewal(value) {
     try {
@@ -3531,7 +3565,7 @@
     exitPlaySession(event.currentTarget.getAttribute("href"));
   });
 
-  async function request(url, data) {
+  async function request(url, data, enterControl = false) {
     if (leaving) throw new Error("View closed");
     const options = { signal: AbortSignal.timeout(5000), cache: "no-store", redirect: "error" };
     const roomRequest = roomId && url.startsWith(api + "/");
@@ -3541,6 +3575,10 @@
       headers: { "Content-Type": "application/json", "X-Midway": "1" },
       body: JSON.stringify(data)
     });
+    if (roomRequest && controlView) {
+      (options.headers ??= {})["X-Midway-Control"] = controlView;
+      if (enterControl) options.headers["X-Midway-Control-Entry"] = "1";
+    }
     // Never send the current account's tag to a previous migration path.
     if (viewTag && url.startsWith(MidwayBasePath + "/api/")) {
       (options.headers ??= {})["X-Midway-View"] = viewTag;
@@ -3552,6 +3590,9 @@
       throw error;
     });
     if (leaving) throw new Error("View closed");
+    if (roomRequest && controlView && ["control_available", "control_occupied"].includes(payload.error)) {
+      showControlConflict(payload);
+    }
     if (room && roomRequest && payload.error === "play_session_closed") {
       leavePrivateView(payload.error);
       throw new Error("Play session closed");
@@ -3770,7 +3811,7 @@
       connected = response.ok;
       if (connected) receive(response.data);
     } catch { connected = false; }
-    if (!leaving) setTimeout(poll, connected ? 500 : 1600);
+    if (!leaving && !controlDialog.open) setTimeout(poll, connected ? 500 : 1600);
   }
 
   async function loadGames() {
@@ -3827,7 +3868,11 @@
         if (viewTag && !leaving) setTimeout(checkLobbySession, lobbyCheckMs);
       }
       if (!roomId || !allowed.signedIn) return renderLobby();
-      let result = pendingLink ? await request(api + "/entrar", pendingLink) : await request(api + "/estado");
+      let result = pendingLink ? await request(api + "/entrar", pendingLink, Boolean(MidwayRoomId))
+        : await request(api + "/estado", undefined, true);
+      if (pendingLink && controlView && result.ok && MidwayRoomId) {
+        result = await request(api + "/estado", undefined, true);
+      }
       if (result.data?.error === "play_session_closed") {
         if (pendingRenewal()) return leavePrivateView("play_session_closed");
         result = await request(api + "/entrar", {});
