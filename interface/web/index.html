@@ -284,10 +284,21 @@ canvas.placing-note{cursor:crosshair}
   .base-row[draggable="true"] { cursor: grab; }
   .base-row.drop-before { box-shadow: 0 -2px #91eddf; }
   .base-row.drop-after { box-shadow: 0 2px #91eddf; }
-#play-session-warning{max-width:min(28rem,calc(100% - 2rem));padding:1.2rem}
-#play-session-warning .controls{display:flex;flex-wrap:wrap;gap:.6rem}
-#play-session-renew{border-color:var(--gold);color:var(--gold)}
-@media(max-width:550px){#play-session-warning .controls{flex-direction:column}}
+#play-session-warning{box-sizing:border-box;width:min(30rem,calc(100% - 2rem));
+  padding:clamp(1rem,4vw,1.6rem);border-color:var(--gold);border-radius:.75rem;
+  background:#172e37;color:var(--text);line-height:1.45}
+#play-session-title{margin:0;font:700 clamp(1.5rem,4vw,2rem)/1.2 Georgia,serif}
+#play-session-countdown{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;
+  gap:.25rem .75rem;padding:.55rem .75rem;border:1px solid var(--border);
+  background:#23373b;color:var(--gold);font-weight:bold}
+#play-session-warning p{margin:.75rem 0}
+#play-session-time{font-size:1.25rem;font-variant-numeric:tabular-nums}
+#play-session-status:empty{display:none}
+#play-session-warning .controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+#play-session-warning button{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+#play-session-renew:not(:disabled){background:var(--gold);border-color:var(--gold);color:#152329;font-weight:bold}
+#play-session-warning button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+@media(max-width:550px){#play-session-warning .controls{grid-template-columns:1fr}}
 .online-lobby{width:min(38rem,calc(100% - 1rem));margin:1rem auto;padding:1rem}
 .online-lobby p,.online-lobby form{margin-top:.65rem}
 #lobby-status{font-size:1rem;line-height:1.5}
@@ -551,10 +562,11 @@ canvas.placing-note{cursor:crosshair}
 </aside>
 </main>
 <dialog id="play-session-warning" class="reference-dialog" aria-labelledby="play-session-title"
-    aria-describedby="play-session-description">
+    aria-describedby="play-session-description play-session-seat">
   <h2 id="play-session-title" data-text="playSessionTitle">Your game session expired</h2>
-  <p id="play-session-description" data-text="playSessionDescription">Renew to continue. Your game and seat follow the rules for this mode.</p>
-  <p><span data-text="playSessionRemaining">Time left to renew</span> <output id="play-session-time" role="timer" aria-live="off"></output></p>
+  <p id="play-session-description" data-text="playSessionDescription">Renew your session to give orders again.</p>
+  <p id="play-session-countdown"><span data-text="playSessionRemaining">Your session closes in</span> <output id="play-session-time" role="timer" aria-live="off"></output></p>
+  <p id="play-session-seat" data-text="playSessionSeat">Your game and seat are kept according to the rules for this mode.</p>
   <p id="play-session-status" role="status"></p>
   <div class="controls">
     <button id="play-session-renew" type="button" autofocus data-text="playSessionRenew">Renew session</button>

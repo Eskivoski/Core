@@ -876,13 +876,13 @@ test("One or both PvP leases can expire and both players must approve resuming",
   assert.equal((await room.call("entrar", guest, {})).game.human, "jp");
 });
 
-test("The play warning supports desktop renewal and mobile exit over HTTPS",
+test("The play warning handles touch, renewal retries and timeout over HTTPS",
   { skip: !process.env.CHROME_BIN }, async t => {
     const { chromium } = require("playwright");
     const { at, origin, restart, login, create, view } = await installation(t);
     await restart();
     const host = await login("host");
-    const rooms = await Promise.all([create(host, "demo", 4), create(host, "ai", 4)]);
+    const rooms = await Promise.all([create(host, "demo", 4), create(host, "ai", 4), create(host, "ai", 4)]);
     // Keep the account verified while the game-session deadlines are advanced.
     at(3490);
     await view(host);
@@ -891,7 +891,7 @@ test("The play warning supports desktop renewal and mobile exit over HTTPS",
     const [name, value] = host.split("=");
     for (const [index, room] of rooms.entries()) {
       const mobile = index === 0;
-      const page = await browser.newPage({ ignoreHTTPSErrors: true,
+      const page = await browser.newPage({ ignoreHTTPSErrors: true, hasTouch: mobile,
         viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 } });
       page.setDefaultTimeout(10000);
       await page.context().addCookies([{ name, value, url: origin, secure: true, httpOnly: true }]);
@@ -911,21 +911,62 @@ test("The play warning supports desktop renewal and mobile exit over HTTPS",
       at(mobile ? 3600 : 4200);
       const dialog = board.getByRole("dialog", { name: "Your game session expired" });
       await dialog.waitFor();
-      assert.match(await dialog.getByRole("timer").textContent(), /^\d+:\d{2}$/);
+      const timer = dialog.getByRole("timer");
+      const initialTime = await timer.textContent();
+      const renew = dialog.getByRole("button", { name: "Renew session" });
+      assert.match(initialTime, /^\d+:\d{2}$/);
+      assert.ok(await renew.evaluate(button => button === document.activeElement));
       await page.keyboard.press("Escape");
       assert.ok(await dialog.isVisible());
       if (mobile) {
-        const renew = await dialog.getByRole("button", { name: "Renew session" }).boundingBox();
         const exit = dialog.getByRole("button", { name: "Exit to My Games" });
-        assert.ok((await exit.boundingBox()).y > renew.y);
-        await exit.click();
+        const exitBox = await exit.boundingBox();
+        assert.ok(exitBox.y > (await renew.boundingBox()).y);
+        assert.ok(exitBox.height >= 44);
+        await exit.tap();
         await page.waitForURL(/#my-games$/);
         await page.getByRole("heading", { name: "My Games" }).waitFor();
         assert.equal((await room.view(host, 410)).error, "play_session_closed");
-      } else {
-        await dialog.getByRole("button", { name: "Renew session" }).click();
+      } else if (index === 1) {
+        const exit = dialog.getByRole("button", { name: "Exit to My Games" });
+        assert.equal((await exit.boundingBox()).y, (await renew.boundingBox()).y);
+        const status = dialog.getByRole("status");
+        const renewal = url => url.pathname.endsWith("/renew-play");
+        let attempts = 0;
+        let release;
+        const held = new Promise(resolve => { release = resolve; });
+        await page.route(renewal, async route => {
+          attempts++;
+          if (attempts === 1) {
+            await held;
+            return route.abort("timedout");
+          }
+          if (attempts === 2) return route.fulfill({ status: 409, json: { error: "conflict" } });
+          await route.continue();
+        });
+        const button = await renew.boundingBox();
+        await page.mouse.dblclick(button.x + button.width / 2, button.y + button.height / 2);
+        await renew.locator("xpath=self::*[@disabled]").waitFor();
+        assert.ok(await exit.isDisabled());
+        release();
+        await status.filter({ hasText: /\S/ }).waitFor();
+        assert.equal(attempts, 1);
+        assert.ok(await renew.evaluate(element => element === document.activeElement));
+        const retryMessage = await status.textContent();
+        await renew.click();
+        await status.filter({ hasText: retryMessage }).waitFor();
+        assert.equal(attempts, 2);
+        assert.equal((await room.view(host)).playSession.status, "warning");
+        await renew.click();
         await dialog.waitFor({ state: "hidden" });
+        assert.equal(attempts, 3);
         assert.equal((await room.view(host)).playSession.status, "active");
+      } else {
+        at(4210);
+        await timer.filter({ hasNotText: initialTime }).waitFor();
+        at(4420);
+        await page.waitForURL(/#my-games$/);
+        assert.equal((await room.view(host, 410)).error, "play_session_closed");
       }
       await page.close();
     }
