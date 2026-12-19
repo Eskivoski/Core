@@ -3449,12 +3449,45 @@
   let accessMessage = "";
   let awaitingCode = false, myGames = null;
   let viewTag = null, leaving = false;
+  // A fresh identifier for each document, including duplicated tabs.
+  const controlView = shareGames && roomId ? crypto.randomUUID() : null;
+  const controlDialog = $("view-control");
+  const transferControl = $("view-control-transfer");
+  let controlRevision;
   const playWarning = $("play-session-warning");
   const renewPlay = $("play-session-renew");
   const leavePlay = $("play-session-leave");
   const renewalKey = "midway-play-renewal:" + roomId;
   let warningEnds = 0, warningTimer = null, changingPlaySession = false;
   if (shareGames) leavePlay.dataset.text = "playSessionMyGames";
+
+  controlDialog.addEventListener("cancel", event => event.preventDefault());
+
+  function showControlConflict(payload) {
+    connected = false;
+    showPlayWarning(null);
+    if (organizationDialog.open) organizationDialog.close();
+    controlRevision = payload.transfer;
+    transferControl.hidden = Boolean(room) || !controlRevision;
+    $("view-control-title").textContent = tr(payload.error === "control_occupied"
+      ? room ? "controlMoved" : "controlOccupied"
+      : "controlDisconnected");
+    if (!controlDialog.open) controlDialog.showModal();
+  }
+
+  transferControl.addEventListener("click", async () => {
+    transferControl.disabled = true;
+    $("view-control-status").textContent = "";
+    try {
+      const result = await request(api + "/entrar", { controlTransfer: controlRevision });
+      if (!result.ok) return;
+      pendingLink = null;
+      controlDialog.close();
+      await enterBoard(result.data);
+    } catch {
+      $("view-control-status").textContent = tr("onlineRetry");
+    } finally { transferControl.disabled = false; }
+  });
 
   function pendingRenewal(value) {
     try {
@@ -3463,6 +3496,16 @@
       else sessionStorage.setItem(renewalKey, String(value));
     } catch { /* The warning still works if browser storage is disabled. */ }
     return 0;
+  }
+
+  async function enterBoard(snapshot) {
+    connected = true;
+    receive(snapshot);
+    const renewal = pendingRenewal();
+    if (renewal && room.playSession?.status === "warning" && room.playSession.expiresAt === renewal) {
+      await renewPlaySession(renewal);
+    } else if (renewal) pendingRenewal(null);
+    if (!leaving && !controlDialog.open) setTimeout(poll, 500);
   }
 
   function showPlayWarning(session) {
@@ -3531,9 +3574,24 @@
     exitPlaySession(event.currentTarget.getAttribute("href"));
   });
 
-  async function request(url, data) {
+  if (controlView) {
+    shareGames.addEventListener("click", async event => {
+      if (!room || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      const released = await request(api + "/release-control", {}).catch(() => null);
+      if (released?.ok) leaving = true;
+      window.top.location.href = shareGames.href;
+    });
+
+    window.addEventListener("pagehide", () => {
+      if (room && !leaving) request(api + "/release-control", {}, { keepalive: true }).catch(() => {});
+    });
+  }
+
+  async function request(url, data, { enterControl = false, keepalive = false } = {}) {
     if (leaving) throw new Error("View closed");
-    const options = { signal: AbortSignal.timeout(5000), cache: "no-store", redirect: "error" };
+    const options = { cache: "no-store", redirect: "error", keepalive };
+    if (!keepalive) options.signal = AbortSignal.timeout(5000);
     const roomRequest = roomId && url.startsWith(api + "/");
     if (roomRequest && data) data = { ...data, roomId, scenarioId, side: room?.game.human };
     if (data) Object.assign(options, {
@@ -3541,6 +3599,10 @@
       headers: { "Content-Type": "application/json", "X-Midway": "1" },
       body: JSON.stringify(data)
     });
+    if (roomRequest && controlView) {
+      (options.headers ??= {})["X-Midway-Control"] = controlView;
+      if (enterControl) options.headers["X-Midway-Control-Entry"] = "1";
+    }
     // Never send the current account's tag to a previous migration path.
     if (viewTag && url.startsWith(MidwayBasePath + "/api/")) {
       (options.headers ??= {})["X-Midway-View"] = viewTag;
@@ -3552,6 +3614,9 @@
       throw error;
     });
     if (leaving) throw new Error("View closed");
+    if (roomRequest && controlView && ["control_available", "control_occupied"].includes(payload.error)) {
+      showControlConflict(payload);
+    }
     if (room && roomRequest && payload.error === "play_session_closed") {
       leavePrivateView(payload.error);
       throw new Error("Play session closed");
@@ -3770,7 +3835,7 @@
       connected = response.ok;
       if (connected) receive(response.data);
     } catch { connected = false; }
-    if (!leaving) setTimeout(poll, connected ? 500 : 1600);
+    if (!leaving && !controlDialog.open) setTimeout(poll, connected ? 500 : 1600);
   }
 
   async function loadGames() {
@@ -3827,7 +3892,12 @@
         if (viewTag && !leaving) setTimeout(checkLobbySession, lobbyCheckMs);
       }
       if (!roomId || !allowed.signedIn) return renderLobby();
-      let result = pendingLink ? await request(api + "/entrar", pendingLink) : await request(api + "/estado");
+      const entry = { enterControl: true };
+      let result = pendingLink ? await request(api + "/entrar", pendingLink, { enterControl: Boolean(MidwayRoomId) })
+        : await request(api + "/estado", undefined, entry);
+      if (pendingLink && controlView && result.ok && MidwayRoomId) {
+        result = await request(api + "/estado", undefined, entry);
+      }
       if (result.data?.error === "play_session_closed") {
         if (pendingRenewal()) return leavePrivateView("play_session_closed");
         result = await request(api + "/entrar", {});
@@ -3850,13 +3920,7 @@
         if (!MidwayRoomId) return location.replace(roomPath(roomId, scenarioId));
         pendingLink = null;
         if (invite && !shareGames) window.history.replaceState(null, "", roomPath(roomId, scenarioId));
-        connected = true;
-        receive(result.data);
-        const renewal = pendingRenewal();
-        if (renewal && room.playSession?.status === "warning" && room.playSession.expiresAt === renewal) {
-          await renewPlaySession(renewal);
-        } else if (renewal) pendingRenewal(null);
-        if (!leaving) setTimeout(poll, 500);
+        await enterBoard(result.data);
         return;
       }
       lobbyMessage = result.status === 401 ? "onlineNoSeat" :

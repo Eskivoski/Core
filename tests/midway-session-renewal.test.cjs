@@ -101,6 +101,119 @@ async function installation(t, flags = both) {
   return { ...p, restart, link };
 }
 
+test("Installed Midway keeps one controller per seat through transfers and the disconnect deadline", async t => {
+  const { restart, login, create, link, at, server } = await installation(t);
+  await restart();
+  const host = await login("host"), guest = await login("one");
+  at(61);
+  const secondLogin = await login("host");
+  const room = await create(host);
+  await room.call("entrar", guest, { invite: await link(room, host, "invite") });
+
+  const tabs = Array.from({ length: 4 }, () => randomUUID());
+  const headers = (index, enter = false) => ({
+    "X-Midway-Control": tabs[index], "X-Midway-Control-Entry": enter ? "1" : "0"
+  });
+  const state = (cookie, index, status = 200, enter = false) =>
+    room.call("estado", cookie, undefined, status, headers(index, enter));
+  const post = (cookie, index, endpoint, body, status = 200) =>
+    room.call(endpoint, cookie, body, status, headers(index));
+
+  const original = await state(host, 0, 200, true);
+  await post(host, 0, "orden", order(original, { kind: "ready" }));
+  await room.act(guest, { kind: "ready" });
+  await post(host, 0, "orden", order(await state(host, 0), { kind: "pause", paused: false }));
+  const paused = await room.act(guest, { kind: "pause", paused: false });
+  assert.equal(paused.pauseReason, "agreed");
+  const old = await state(host, 0);
+
+  at(72.9);
+  const challenge = await state(secondLogin, 1, 409, true);
+  assert.equal(challenge.error, "control_occupied");
+  assert.equal((await state(host, 2, 409, true)).transfer, challenge.transfer);
+  assert.equal((await post(secondLogin, 1, "orden", order(old, { kind: "pause", paused: true }), 409)).error,
+    "control_occupied");
+  assert.equal((await room.call("orden", host, order(old, { kind: "pause", paused: true }), 400,
+    { "X-Midway-Control": "" })).error, "control_view");
+
+  // Deliver an old order body only after another view has acquired the seat.
+  const delayed = http.request(server.origin + basePath + room.api + "/orden", {
+    method: "POST", signal: AbortSignal.timeout(5000), headers: { Expect: "100-continue",
+      Cookie: host, "X-Midway": "1", "Content-Type": "application/json",
+      "X-Midway-Client-IP": "127.0.0.1", ...headers(0) }
+  });
+  t.after(() => delayed.destroy());
+  await once(delayed, "continue");
+  const transfer = { controlTransfer: challenge.transfer };
+  const races = await Promise.allSettled([1, 2].map(index => post(secondLogin, index, "entrar", transfer)));
+  assert.equal(races.filter(result => result.status === "fulfilled").length, 1);
+  const winner = races.findIndex(result => result.status === "fulfilled") + 1;
+  const loser = 3 - winner;
+  assert.match(races[loser - 1].reason.message, /returned 409/);
+  const current = await state(secondLogin, winner);
+  assert.equal(current.game.human, old.game.human);
+  assert.equal(current.game.time, paused.game.time);
+  assert.equal(current.revision, old.revision);
+  assert.notEqual(current.epoch, old.epoch);
+  const response = once(delayed, "response");
+  delayed.end(JSON.stringify(order(old, { kind: "pause", paused: true })));
+  const [late] = await response;
+  late.resume();
+  assert.equal(late.statusCode, 409);
+  assert.equal((await state(host, 0, 409)).error, "control_occupied");
+  assert.equal((await post(host, 0, "orden", order(old, { kind: "pause", paused: true }), 409)).error,
+    "control_occupied");
+  await post(host, 2, "entrar", transfer, 409);
+  await post(host, 0, "release-control", {});
+  assert.equal((await state(secondLogin, winner)).epoch, current.epoch);
+  assert.equal((await room.view(guest)).game.human, "jp");
+  assert.ok((await post(secondLogin, winner, "orden",
+    order(current, { kind: "pause", paused: true }))).pauseVote);
+
+  at(84.8);
+  assert.equal((await state(host, 3, 409, true)).error, "control_occupied");
+  await room.view(guest);
+  at(84.9);
+  assert.equal((await state(secondLogin, winner, 409)).error, "control_available");
+  const recovered = await state(host, 3, 200, true);
+  assert.equal(recovered.game.human, old.game.human);
+  assert.equal(recovered.game.time, paused.game.time);
+  assert.equal(recovered.waitingForResume, true);
+  assert.equal(recovered.pauseVote, null);
+  await post(secondLogin, winner, "orden", order(current, { kind: "pause", paused: true }), 409);
+  await post(host, 3, "orden", order(recovered, { kind: "pause", paused: true }));
+  assert.equal((await room.act(guest, { kind: "pause", paused: true })).paused, false);
+});
+
+test("Two browser tabs sharing one verified session require an explicit transfer",
+  { skip: !process.env.CHROME_BIN }, async t => {
+    const { chromium } = require("playwright");
+    const { origin, restart, login, create } = await installation(t);
+    await restart();
+    const host = await login("host");
+    const room = await create(host, "ai");
+    const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+    t.after(() => browser.close());
+    const context = await browser.newContext({ ignoreHTTPSErrors: true });
+    const [name, value] = host.split("=");
+    await context.addCookies([{ name, value, url: origin, secure: true, httpOnly: true }]);
+    const original = await context.newPage();
+    const second = await context.newPage();
+    const standalone = room.url.split("?")[0];
+    await original.goto(standalone);
+    await original.locator("#game-area").waitFor();
+    await second.goto(standalone);
+    const transfer = second.locator("#view-control-transfer");
+    await transfer.waitFor();
+    assert.equal(await original.locator("#view-control").evaluate(dialog => dialog.open), false);
+    await transfer.click();
+    await second.locator("#game-area").waitFor();
+    await second.locator("#view-control").waitFor({ state: "hidden" });
+    await original.locator("#view-control").waitFor();
+    assert.equal(await original.locator("#view-control-transfer").isVisible(), false);
+    assert.equal(await original.locator("#view-control-games").getAttribute("href"), "/#my-games");
+  });
+
 const deletion = { scenarioId: midway, confirm: true };
 
 test("Deletion requires the installed service, explicit consent and the verified host view", async t => {
@@ -514,7 +627,8 @@ for (const interruption of ["presence timeout", "timeout with a pending vote", "
       assert.ok(deserialize(room.bytes()).version > version);
     }
 
-    const waiting = await room.call("orden", guest, order(frozen, course), 422);
+    const returning = await room.view(guest);
+    const waiting = await room.call("orden", guest, order(returning, course), 422);
     assert.equal(waiting.rivalConnected, false);
     assert.equal(waiting.paused, true);
     assert.equal(waiting.waitingForResume, true);
@@ -798,7 +912,7 @@ test("A two-hour demo warns at four hours for twelve minutes and keeps its initi
   const blocked = await room.act(host, { kind: "speed", speed: 2 }, 422);
   assert.equal(blocked.speed, 4);
   assert.equal(blocked.playSession.expiresAt, expiresAt);
-  const renewed = await room.call("renew-play", host, { epoch: started.epoch });
+  const renewed = await room.call("renew-play", host, { epoch: blocked.epoch });
   assert.equal(renewed.playSession.status, "active");
   assert.equal(renewed.playSession.expiresAt - renewed.playSession.now, 4 * 3600000);
   await room.call("renew-play", host, { epoch: started.epoch }, 409);
@@ -876,6 +990,61 @@ test("One or both PvP leases can expire and both players must approve resuming",
   assert.equal((await room.call("entrar", guest, {})).game.human, "jp");
 });
 
+test("A transferred warning resumes only a renewal already requested before account revalidation",
+  { skip: !process.env.CHROME_BIN }, async t => {
+    const { chromium } = require("playwright");
+    const { at, origin, restart, login, create, view } = await installation(t);
+    await restart();
+    const host = await login("host");
+    const room = await create(host, "ai", 4);
+    at(3490);
+    await view(host);
+    at(4190);
+
+    const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+    t.after(() => browser.close());
+    const context = await browser.newContext({ ignoreHTTPSErrors: true });
+    const [name, value] = host.split("=");
+    await context.addCookies([{ name, value, url: origin, secure: true, httpOnly: true }]);
+    await context.route(url => url.pathname === "/", route => route.fulfill({
+      contentType: "text/html", body: '<iframe data-demo-frame src="' + room.url + '"></iframe>'
+    }));
+
+    const first = await context.newPage();
+    await first.goto(origin + "/#play=test");
+    await first.frameLocator("iframe").locator("#game-area").waitFor();
+    at(4200);
+    await first.frameLocator("iframe").locator("#play-session-warning").waitFor();
+
+    const second = await context.newPage();
+    const board = second.frameLocator("iframe");
+    const warning = board.locator("#play-session-warning");
+    const transfer = board.locator("#view-control-transfer");
+    const renewing = url => url.pathname.endsWith("/renew-play");
+    let attempts = 0;
+    await second.route(renewing, async route => {
+      if (++attempts === 1) await context.clearCookies();
+      await route.continue();
+    });
+
+    await second.goto(origin + "/#play=test");
+    await transfer.click();
+    await warning.waitFor();
+    assert.equal(attempts, 0);
+
+    await board.locator("#play-session-renew").click();
+    await board.locator("#account-email").fill("host@example.test");
+    await board.locator("#account-submit").click();
+    await board.locator("#account-code").fill("123456");
+    await board.locator("#account-submit").click();
+
+    const renewed = second.waitForResponse(response => renewing(new URL(response.url())) && response.ok());
+    await transfer.click();
+    await renewed;
+    await warning.waitFor({ state: "hidden" });
+    assert.equal(attempts, 2);
+  });
+
 test("The play warning handles touch, renewal retries and timeout over HTTPS",
   { skip: !process.env.CHROME_BIN }, async t => {
     const { chromium } = require("playwright");
@@ -884,7 +1053,8 @@ test("The play warning handles touch, renewal retries and timeout over HTTPS",
     const host = await login("host");
     const rooms = await Promise.all([create(host, "demo", 4), create(host, "ai", 4), create(host, "ai", 4)]);
     // Keep the account verified while the game-session deadlines are advanced.
-    at(3490);
+    let seconds = 3490;
+    at(seconds);
     await view(host);
     const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
     t.after(() => browser.close());
@@ -905,10 +1075,23 @@ test("The play warning handles touch, renewal retries and timeout over HTTPS",
       });
       const shell = mobile ? origin + "/#play=" + encodeURIComponent(room.url.slice(origin.length)) :
         room.url.split("?")[0];
+      const entry = page.waitForResponse(response => response.ok() &&
+        new URL(response.url()).pathname === basePath + room.api + "/estado");
       await page.goto(shell);
       const board = mobile ? page.frameLocator("iframe") : page;
       await board.locator("#game-area").waitFor();
-      at(mobile ? 3600 : 4200);
+      const control = await (await entry).request().headerValue("x-midway-control");
+      const state = () => room.call("estado", host, undefined, 200,
+        { "X-Midway-Control": control, "X-Midway-Control-Entry": "0" });
+      // Keep the browser's controller connected as the play-session clock advances.
+      async function advance(target) {
+        while (target - seconds > 10) {
+          at(seconds += 10);
+          await state();
+        }
+        at(seconds = target);
+      }
+      await advance(mobile ? 3600 : 4200);
       const dialog = board.getByRole("dialog", { name: "Your game session expired" });
       await dialog.waitFor();
       const timer = dialog.getByRole("timer");
@@ -956,15 +1139,16 @@ test("The play warning handles touch, renewal retries and timeout over HTTPS",
         await renew.click();
         await status.filter({ hasText: retryMessage }).waitFor();
         assert.equal(attempts, 2);
-        assert.equal((await room.view(host)).playSession.status, "warning");
+        assert.equal((await state()).playSession.status, "warning");
         await renew.click();
         await dialog.waitFor({ state: "hidden" });
         assert.equal(attempts, 3);
-        assert.equal((await room.view(host)).playSession.status, "active");
+        assert.equal((await state()).playSession.status, "active");
       } else {
-        at(4210);
+        await advance(4210);
         await timer.filter({ hasNotText: initialTime }).waitFor();
-        at(4420);
+        const { now, closesAt } = (await state()).playSession;
+        await advance(seconds + (closesAt - now) / 1000);
         await page.waitForURL(/#my-games$/);
         assert.equal((await room.view(host, 410)).error, "play_session_closed");
       }

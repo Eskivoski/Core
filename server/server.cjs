@@ -112,6 +112,7 @@ if (!Number.isFinite(warningPercent) || warningPercent <= 0 ||
 // These leases belong to connected players, independently of account cookies
 // and saved seats. A process restart ends the previous connections.
 const playSessions = new WeakMap();
+const viewControls = new WeakMap();
 const chatLimit = 80;
 const chatLength = 240;
 const chatInterval = 750;
@@ -122,7 +123,8 @@ const creation = new Map();
 const token = () => randomBytes(24).toString("hex");
 const bootKey = randomBytes(32);
 const epochFor = (room, side) => createHmac("sha256", bootKey)
-  .update(room.id + ":" + side + ":" + (playSessions.get(room)?.[side]?.generation ?? ""))
+  .update(room.id + ":" + side + ":" + (playSessions.get(room)?.[side]?.generation ?? "") +
+    ":" + (viewControls.get(room)?.[side]?.revision ?? ""))
   .digest("hex").slice(0, 24);
 const hash = value => createHash("sha256").update(value).digest("hex");
 const speeds = [.5, 1, 2, 4];
@@ -271,6 +273,29 @@ function presence(req) {
   return { at: Date.now(), session: payments && supabase.presence(req) };
 }
 
+function authorizeControl(req, res, room, side, now, { enter = false, transfer } = {}) {
+  if (!installed) return true;
+  const view = req.headers["x-midway-control"];
+  if (typeof view !== "string" || !/^[a-f0-9-]{36}$/.test(view)) {
+    json(res, 400, { error: "control_view" });
+    return false;
+  }
+  let controls = viewControls.get(room);
+  const current = controls?.[side];
+  const active = current && now - current.at < disconnectGrace;
+  // A transfer can replace only the generation the player confirmed.
+  if (transfer !== undefined ? transfer === current?.revision : enter && !active) {
+    if (!controls) viewControls.set(room, controls = {});
+    controls[side] = { view, at: now, revision: token() };
+    return true;
+  }
+  if (transfer === undefined && active && current.view === view) return true;
+  json(res, 409, active
+    ? { error: "control_occupied", transfer: current.revision }
+    : { error: "control_available" });
+  return false;
+}
+
 function markPresent(room, side, req) {
   const seen = presence(req);
   // Check both previous leases before this request can renew either of them.
@@ -278,6 +303,8 @@ function markPresent(room, side, req) {
     interrupt(room);
   }
   room.seen[side] = seen;
+  const control = viewControls.get(room)?.[side];
+  if (control) control.at = seen.at;
 }
 
 function isPresent(room, side, now = Date.now()) {
@@ -438,7 +465,7 @@ function create(context, side, speed, mode, accountId, req) {
     players: { [side]: accountId }, ...format.metadata,
     seats: { [side]: seat(hostKey) }, ready: { us: false, jp: false },
     pauseVote: null, paused: false, pauseReason: null, speed, version: 0, clock: 0, activeAt: Date.now(),
-    seen: { [side]: presence(req) }, history: [], state: M.create({ human: side, computerSide, demo: mode === "demo" })
+    seen: installed ? {} : { [side]: presence(req) }, history: [], state: M.create({ human: side, computerSide, demo: mode === "demo" })
   };
   if (organizationPolicy.supports(room)) organization.initialize(context, room, recordFrame);
   persist(room);
@@ -926,7 +953,7 @@ async function dispatch(req, res) {
     return json(res, 201, { id: room.id, scenario: room.scenario }, { "Set-Cookie": cookie(room, hostKey) });
   }
 
-  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|renew-play|leave-play|link|delete|orden|repeticion|chat|migrar|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
+  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|release-control|renew-play|leave-play|link|delete|orden|repeticion|chat|migrar|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
   const room = match && rooms.get(match[1]);
   if (!room || contextOf(room).route !== route) return missingRoom(req, res, route, match?.[1]);
   const context = contextOf(room);
@@ -986,6 +1013,11 @@ async function dispatch(req, res) {
     if (!accountId) return json(res, 403, { error: "access" });
     if (side) {
       const now = Date.now();
+      if (installed && usingLink && req.headers["x-midway-control-entry"] !== "1") {
+        return json(res, 200, { joined: true });
+      }
+      if (!authorizeControl(req, res, room, side, now, { enter: true,
+        transfer: usingLink ? undefined : input?.controlTransfer })) return;
       const status = checkPlaySession(room, side, now);
       if (status === "closed") {
         openPlaySession(room, side, now);
@@ -1012,7 +1044,7 @@ async function dispatch(req, res) {
     const key = token();
     const now = Date.now();
     const joined = { ...room, seats: { ...room.seats, [guest]: seat(key) },
-      players: { ...room.players, [guest]: accountId }, seen: { ...room.seen, [guest]: presence(req) },
+      players: { ...room.players, [guest]: accountId }, seen: installed ? room.seen : { ...room.seen, [guest]: presence(req) },
       invitation: null, version: room.version + 1, activeAt: now,
       ...(invitations ? { guestSponsored } : {}) };
     persist(joined);
@@ -1037,18 +1069,36 @@ async function dispatch(req, res) {
   if (input?.side !== undefined && input.side !== side) return json(res, 403, { error: "seat" });
   if (assetRequest) return clientAsset(res, context, "/" + endpoint, room.id);
   const now = Date.now();
+  if (endpoint === "release-control" && req.method === "POST") {
+    if (!installed) return json(res, 404, { error: "missing" });
+    const current = viewControls.get(room)?.[side];
+    // An unload can arrive after a transfer. Release only this document's control.
+    if (current && current.view === req.headers["x-midway-control"]) current.at = -Infinity;
+    return json(res, 200, {});
+  }
   const entry = playSessions.get(room)?.[side];
   const status = checkPlaySession(room, side, now);
-  if (endpoint === "leave-play" && req.method === "POST") {
+  // Check the view after asynchronous account authorization and before presence,
+  // idempotency, or either order handler can accept the request.
+  const readingReplay = endpoint === "repeticion" && req.method === "GET";
+  const renewing = endpoint === "renew-play" && req.method === "POST";
+  const departing = endpoint === "leave-play" && req.method === "POST";
+  if (status === "closed" && !departing && (entry || renewing)) {
+    return json(res, 410, { error: "play_session_closed" });
+  }
+  if (!readingReplay && !authorizeControl(req, res, room, side, now, {
+    enter: endpoint === "estado" && req.method === "GET" && req.headers["x-midway-control-entry"] === "1"
+  })) return;
+  if (departing) {
     if (entry && input?.epoch !== epochFor(room, side)) return json(res, 409, { error: "play_session_changed" });
     if (entry) {
       entry.closed = true;
+      if (installed) viewControls.get(room)[side].at = -Infinity;
       checkPlaySession(room, side, now);
     }
     return json(res, 200, {});
   }
-  if (endpoint === "renew-play" && req.method === "POST") {
-    if (status === "closed") return json(res, 410, { error: "play_session_closed" });
+  if (renewing) {
     if (status === "warning" && input?.epoch === epochFor(room, side)) {
       openPlaySession(room, side, now, entry);
       room.version++;
@@ -1060,11 +1110,12 @@ async function dispatch(req, res) {
   // Existing authenticated clients can open the first lease on a saved seat.
   // A closed lease requires a new room entry.
   if (!entry) openPlaySession(room, side, now);
-  else if (status === "closed") return json(res, 410, { error: "play_session_closed" });
   if (status === "warning") {
-    return json(res, endpoint === "estado" && req.method === "GET" ? 200 : 422, snapshot(room, side));
+    const readingState = endpoint === "estado" && req.method === "GET";
+    if (installed && readingState) viewControls.get(room)[side].at = now;
+    return json(res, readingState ? 200 : 422, snapshot(room, side));
   }
-  markPresent(room, side, req);
+  if (!installed || !readingReplay) markPresent(room, side, req);
   if (endpoint === "estado" && req.method === "GET") return json(res, 200, snapshot(room, side));
   if (endpoint === "repeticion" && req.method === "GET") {
     if (room.state.phase !== "end") return json(res, 403, { error: "unfinished" });
@@ -1100,6 +1151,7 @@ async function dispatch(req, res) {
         waitingForResume(room));
       return json(res, status, snapshot(room, side));
     }
+    if (installed && input.epoch !== epochFor(room, side)) return json(res, 409, snapshot(room, side));
     const previous = entry.recent.find(item => item.id === input.id);
     if (previous) return json(res, previous.ok ? 200 : 422, { ...snapshot(room, side), accepted: previous.accepted });
     if (input.epoch !== epochFor(room, side) || entry.revision !== input.revision) return json(res, 409, snapshot(room, side));
