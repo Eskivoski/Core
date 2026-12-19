@@ -40,9 +40,26 @@ async function openRoom(t, { organized = true, enabled = true, speed = 0.5 } = {
   const get = async (endpoint, cookie, status) => (await server.request(api + endpoint, cookie, undefined, status)).data;
   const view = (cookie = jp, status) => get("/estado", cookie, status);
   const replay = (cookie = jp, status) => get("/repeticion", cookie, status);
-  async function act(cookie, cmd) {
+  async function act(cookie, cmd, status) {
     const { epoch, revision } = await view(cookie);
-    return (await server.request(api + "/orden", cookie, { epoch, revision, cmd, id: randomUUID() })).data;
+    return (await server.request(api + "/orden", cookie, { epoch, revision, cmd, id: randomUUID() }, status)).data;
+  }
+  async function resume() {
+    const opening = await view();
+    assert.equal(opening.waitingForResume, true);
+    await view(us);
+    const pending = await act(jp, { kind: "pause", paused: true });
+    assert.equal(pending.waitingForResume, true);
+    const resumed = await act(us, { kind: "pause", paused: true });
+    assert.equal(resumed.waitingForResume, false);
+    assert.equal(resumed.paused, false);
+
+    // Pause by agreement so that only advance() moves the fixture clock.
+    await act(jp, { kind: "pause", paused: false });
+    const paused = await act(us, { kind: "pause", paused: false });
+    assert.equal(paused.pauseReason, "agreed");
+    assert.equal(paused.waitingForResume, false);
+    assert.equal(paused.game.time, opening.game.time);
   }
   await server.request(api + "/entrar", us, { invite: (await view()).invite });
   await act(us, { kind: "ready" });
@@ -68,7 +85,7 @@ async function openRoom(t, { organized = true, enabled = true, speed = 0.5 } = {
     await restart();
     return view();
   }
-  return { server, jp, us, id, file, read, api, view, replay, act, opening, advance, restart };
+  return { server, jp, us, id, file, read, api, view, replay, act, resume, opening, advance, restart };
 }
 
 module.exports = { openRoom, attack, pair, engine };

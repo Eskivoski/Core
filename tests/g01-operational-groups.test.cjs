@@ -123,7 +123,7 @@ test("G01 viewport zoom and origin shifts leave the native grouping decision int
 });
 
 test("G01 HTTP keeps both seats private and replays separate decisions at one time after restart", async t => {
-  const { server, jp, us, opening, view, act, replay, advance, restart, read } = await openRoom(t);
+  const { server, jp, us, opening, view, act, resume, replay, advance, restart, read } = await openRoom(t);
   const outsider = await server.login("other");
   assert.deepEqual(opening.game.operationalGroups, []);
   const live = await advance(7);
@@ -134,6 +134,10 @@ test("G01 HTTP keeps both seats private and replays separate decisions at one ti
   await replay(us, 403);
   await replay(jp, 403);
   await view(outsider, 401);
+  const blocked = await act(jp, attack([pair[0]]), 422);
+  assert.equal(blocked.waitingForResume, true);
+  assert.deepEqual(blocked.game, live.game);
+  await resume();
 
   // A new individual order leaves both positions, designations and homes
   // unchanged. T06H operations take extra snapshots without advancing time.
@@ -168,10 +172,11 @@ test("G01 HTTP keeps both seats private and replays separate decisions at one ti
 });
 
 test("G01 HTTP resolves simultaneous groups from both seats and only releases both on completion", async t => {
-  const { jp, us, view, act, advance, replay } = await openRoom(t);
+  const { jp, us, view, act, resume, advance, replay } = await openRoom(t);
   await advance(29);
   const contact = Object.values((await view(us)).game.intel.us).find(c => c.kind === "naval");
   assert.ok(contact);
+  await resume();
   const order = await act(us, { kind: "order", ids: usGroup.memberIds, order: { kind: "attack", target: contact.id } });
   assert.deepEqual(order.accepted, usGroup.memberIds);
   await advance(36);
@@ -207,6 +212,7 @@ test("G01 requires both switches and leaves earlier samples and standard rooms u
   const { operationalGroups, ...game } = (await room.view()).game;
   assert.deepEqual(operationalGroups, [jpGroup]);
   assert.deepEqual(game, off.game);
+  await room.resume();
   await room.act(room.jp, split("akagi-zero-1"));
   await room.advance();
   const samples = (await room.replay()).frames.filter(f => f.time === 7);
