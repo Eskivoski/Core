@@ -260,6 +260,30 @@ test("An account can claim only one room across concurrent views and links", asy
   assert.equal((await invited.call("estado", blockedLogin, undefined, 200, recoveredView)).game.human, "jp");
 });
 
+test("A saved seat using legacy account bindings shares the installed account control limit", async t => {
+  const { restart, login, create, server } = await installation(t);
+  await restart();
+  const host = await login("host");
+  const legacy = await create(host, "demo"), modern = await create(host, "ai");
+  await server.stop();
+  const saved = deserialize(legacy.bytes());
+  server.store.legacyRooms = { [legacy.id]: saved.players };
+  server.saveStore();
+  delete saved.players;
+  fs.writeFileSync(legacy.file, serialize(saved));
+
+  await restart();
+  const session = await login("host");
+  const oldSeat = session + "; " + legacy.seat;
+  const source = await legacy.view(oldSeat);
+  assert.equal((await modern.view(session, 409)).error, "control_other_room");
+  await legacy.call("switch-room", oldSeat, { confirm: true, destination: modern.id, epoch: source.epoch });
+  assert.equal((await modern.view(session)).game.human, "us");
+  assert.equal((await legacy.call("estado", oldSeat, undefined, 409, {
+    "X-Midway-Control": randomUUID()
+  })).error, "control_other_room");
+});
+
 test("My Games can cancel a switch and recover from a failed destination launch",
   { skip: !process.env.CHROME_BIN }, async t => {
     const { chromium } = require("playwright");
