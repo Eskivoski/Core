@@ -3449,6 +3449,83 @@
   let accessMessage = "";
   let awaitingCode = false, myGames = null;
   let viewTag = null, leaving = false;
+  const playWarning = $("play-session-warning");
+  const renewPlay = $("play-session-renew");
+  const leavePlay = $("play-session-leave");
+  const renewalKey = "midway-play-renewal:" + roomId;
+  let warningEnds = 0, warningTimer = null, changingPlaySession = false;
+  if (shareGames) leavePlay.dataset.text = "playSessionMyGames";
+
+  function pendingRenewal(value) {
+    try {
+      if (value === undefined) return Number(sessionStorage.getItem(renewalKey));
+      if (value === null) sessionStorage.removeItem(renewalKey);
+      else sessionStorage.setItem(renewalKey, String(value));
+    } catch { /* The warning still works if browser storage is disabled. */ }
+    return 0;
+  }
+
+  function showPlayWarning(session) {
+    if (session?.status !== "warning") {
+      clearInterval(warningTimer);
+      warningTimer = null;
+      if (playWarning.open) playWarning.close();
+      return;
+    }
+    warningEnds = performance.now() + session.closesAt - session.now;
+    function countdown() {
+      const remaining = Math.max(0, Math.ceil((warningEnds - performance.now()) / 1000));
+      $("play-session-time").textContent = Math.floor(remaining / 60) + ":" + String(remaining % 60).padStart(2, "0");
+    }
+    if (!playWarning.open) {
+      $("play-session-status").textContent = "";
+      playWarning.showModal();
+      warningTimer = setInterval(countdown, 250);
+    }
+    countdown();
+  }
+
+  playWarning.addEventListener("cancel", event => event.preventDefault());
+
+  async function renewPlaySession(expiresAt) {
+    if (changingPlaySession) return;
+    changingPlaySession = renewPlay.disabled = leavePlay.disabled = true;
+    pendingRenewal(expiresAt);
+    try {
+      const result = await request(api + "/renew-play", { epoch: room.epoch });
+      pendingRenewal(null);
+      receive(result.data);
+      if (result.data.playSession?.status !== "active") throw new Error("Play session changed");
+    } catch {
+      if (!leaving) {
+        pendingRenewal(null);
+        $("play-session-status").textContent = tr("onlineRetry");
+      }
+    } finally { changingPlaySession = renewPlay.disabled = leavePlay.disabled = false; }
+  }
+
+  renewPlay.addEventListener("click", () => renewPlaySession(room.playSession.expiresAt));
+  async function exitPlaySession(destination) {
+    if (changingPlaySession) return;
+    changingPlaySession = renewPlay.disabled = leavePlay.disabled = true;
+    try {
+      const result = await request(api + "/leave-play", { epoch: room.epoch });
+      if (!result.ok) throw new Error("Play session did not close");
+      if (destination) {
+        leaving = true;
+        navigateGame(destination);
+      } else leavePrivateView("play_session_closed");
+    } catch {
+      $("play-session-status").textContent = tr("onlineRetry");
+    } finally { changingPlaySession = renewPlay.disabled = leavePlay.disabled = false; }
+  }
+  leavePlay.addEventListener("click", () => exitPlaySession());
+  document.querySelector(".new-game-link").addEventListener("click", event => {
+    if (!room?.playSession || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    exitPlaySession(event.currentTarget.getAttribute("href"));
+  });
 
   async function request(url, data) {
     if (leaving) throw new Error("View closed");
@@ -3471,6 +3548,10 @@
       throw error;
     });
     if (leaving) throw new Error("View closed");
+    if (room && roomRequest && payload.error === "play_session_closed") {
+      leavePrivateView(payload.error);
+      throw new Error("Play session closed");
+    }
     if ((shareGames && roomRequest && result.status === 404 && payload.error === "missing") ||
         payload.error === "session_changed" || payload.error === "session_expired" ||
         (denied && payload.error !== "unfinished") || (room && roomRequest && payload.error === "incompatible_room")) {
@@ -3589,6 +3670,7 @@
     const changed = !room || snapshot.epoch !== room.epoch || snapshot.version !== room.version;
     if (phaseChanged || (room && snapshot.epoch !== room.epoch)) clearMapStatus();
     room = snapshot;
+    showPlayWarning(room.playSession);
     paused = room.paused;
     if (firstView) {
       const active = document.activeElement;
@@ -3627,7 +3709,7 @@
   }
 
   async function remote(cmd) {
-    if (busy || !connected || !room || (room.waitingForResume && cmd.kind !== "pause")) return null;
+    if (busy || !connected || !room || room.playSession?.status === "warning" || (room.waitingForResume && cmd.kind !== "pause")) return null;
     busy = true;
     roomError = null;
     renderRoom();
@@ -3657,10 +3739,15 @@
     connected = false;
     document.body.hidden = true;
     const logout = reason === "logout";
-    if (shareGames && roomId && reason === "missing") {
+    if (reason === "session_expired" && roomId && pendingRenewal()) return location.reload();
+    pendingRenewal(null);
+    if (shareGames && roomId && (reason === "missing" || reason === "play_session_closed")) {
       if (!websitePlay()) return location.replace("/#my-games");
       parent.history.replaceState(null, "", "/#my-games");
       return parent.location.reload();
+    }
+    if (reason === "play_session_closed") {
+      return location.replace(MidwayBasePath + (room?.mode === "demo" ? "/demo" : "/") + scenarioQuery(scenarioId));
     }
     if (websitePlay() || websiteDemo()) {
       if (logout) parent.history.replaceState(null, "", "#scenarios-title");
@@ -3737,6 +3824,10 @@
       }
       if (!roomId || !allowed.signedIn) return renderLobby();
       let result = pendingLink ? await request(api + "/entrar", pendingLink) : await request(api + "/estado");
+      if (result.data?.error === "play_session_closed") {
+        if (pendingRenewal()) return leavePrivateView("play_session_closed");
+        result = await request(api + "/entrar", {});
+      }
       if (result.status === 401 && !pendingLink) {
         for (const previous of MidwayPreviousBasePaths) {
           const migration = await request(previous + "/api/partida/" + roomId + "/migrar",
@@ -3757,7 +3848,11 @@
         if (invite && !shareGames) window.history.replaceState(null, "", roomPath(roomId, scenarioId));
         connected = true;
         receive(result.data);
-        setTimeout(poll, 500);
+        const renewal = pendingRenewal();
+        if (renewal && room.playSession?.status === "warning" && room.playSession.expiresAt === renewal) {
+          await renewPlaySession(renewal);
+        } else if (renewal) pendingRenewal(null);
+        if (!leaving) setTimeout(poll, 500);
         return;
       }
       lobbyMessage = result.status === 401 ? "onlineNoSeat" :
