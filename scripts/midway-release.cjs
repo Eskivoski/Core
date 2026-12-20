@@ -140,6 +140,12 @@ function checkComponents(root, files, origins) {
     "Website/index.html", "Website/site.js", "Website/styles.css"]) {
     if (!paths.includes(key)) fail("Missing runtime entry: " + key);
   }
+  const simulation = "Core/server/adapters/midway-1942/simulation.cjs";
+  const formationRoute = "Core/engine/modules/aeronaval/formation-route.js";
+  if (paths.includes(simulation) && !paths.includes(formationRoute) &&
+      read(root, files, origins?.get(simulation) ?? simulation).includes("formation-route.js")) {
+    fail("Missing runtime entry: " + formationRoute);
+  }
   if (!paths.includes(installedSettings) && read(root, files, "Website/site.js").includes("pilot-settings.js")) {
     fail("Missing runtime settings for Website/site.js");
   }

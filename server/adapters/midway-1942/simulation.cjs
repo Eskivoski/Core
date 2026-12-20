@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const createMidwayEngine = require("../../../engine/modules/aeronaval/midway-engine.js");
 const flightOperations = require("../../../engine/modules/aeronaval/flight-operations.js");
+const formationRoute = require("../../../engine/modules/aeronaval/formation-route.js");
 const { createTaskForces } = require("../../../engine/modules/aeronaval/naval-task-forces.js");
 const computerFactory = require("./computer.cjs");
 const { sides, validateDefinition } = require("./content.cjs");
@@ -117,7 +118,7 @@ function createSimulation(scenario) {
       pos.x >= 0 && pos.x <= map.width && pos.y >= 0 && pos.y <= map.height,
     "Invalid naval return point for " + side);
   }
-  const engine = createMidwayEngine({ units, deployment, computerFactory, flightOperations, createTaskForces,
+  const engine = createMidwayEngine({ units, deployment, computerFactory, flightOperations, createTaskForces, formationRoute,
     configuration: { map: clientConfig.map, navalReturnPoints, objectives, types: serverTypes,
       surface: balance.surface, airCombat: balance.airCombat, patrol } });
   // Only the client gets the validated presentation layers. Keep the engine

@@ -518,7 +518,7 @@ function replayCounters(scenario, frame) {
   const counters = projectCounters(scenario, frame.ships, frame.flights);
   const classifications = projectClassifications(scenario, frame.ships, frame.flights);
   const withCounter = unit => ({ ...unit, counter: counters.get(unit.id), classification: classifications.get(unit.id) });
-  const { taskForces, ...sample } = frame.activeWaves ? grouping.replay(frame, groupingEnabled) : frame;
+  const { taskForces, ...sample } = frame.activeWaves || frame.activeAirRoutes ? grouping.replay(frame, groupingEnabled) : frame;
   if (groupingEnabled && taskForces) sample.taskForces = taskForces;
   return { ...sample, ships: frame.ships.map(withCounter), flights: frame.flights.map(withCounter) };
 }
@@ -624,7 +624,10 @@ function action(room, side, cmd) {
       M.setOpeningPatrol(s, s.flights[cmd.id], cmd.field, cmd.pos);
     if (cmd.kind === "cancel") return ids(cmd.ids).filter(flight).filter(id => M.cancelOrder(s.flights[id]));
     if (cmd.kind === "course") return route(cmd.route) && M.setCourses(s, side, ids(cmd.ids), cmd.route);
-    if (cmd.kind === "returnWave") return Number.isSafeInteger(cmd.wave) && M.returnWave(s, side, cmd.wave);
+    if (cmd.kind === "returnWave") {
+      return Number.isSafeInteger(cmd.wave) && (cmd.route === undefined || route(cmd.route)) &&
+        M.returnWave(s, side, cmd.wave, cmd.route);
+    }
     if (cmd.kind === "shadow") return ship(cmd.id) && M.shadow(s, side, cmd.id, contact(cmd.target));
     if (cmd.kind !== "order" || !cmd.order) return false;
 
