@@ -80,6 +80,29 @@ test("A10 offline recovery preserves invitations in standalone mode and clears t
   }
 });
 
+test("A10 replay projection honors the grouping policy and hides raw wave membership", () => {
+  const catalog = createCatalog({ library });
+  const ops = serverOperations();
+  const room = makeRoom(catalog, ops.capture(catalog.context), 1642, 0, 2, Date.now(), {});
+  const frame = room.history[0];
+  const flights = frame.flights.filter(flight => flight.side === "us").slice(0, 2);
+  assert.equal(flights.length, 2);
+  for (const flight of flights) flight.pos = { x: 20, y: 30 };
+  const memberIds = flights.map(flight => flight.id).sort();
+  frame.activeWaves = new Map(memberIds.map(id => [id, 1]));
+  frame.taskForces = [{ id: 1, memberIds: [frame.ships[0].id] }];
+
+  const [standalone] = replayPayload(ops, catalog, room).frames;
+  assert.equal(Object.hasOwn(standalone, "activeWaves"), false);
+  assert.equal(Object.hasOwn(standalone, "operationalGroups"), false);
+  assert.equal(Object.hasOwn(standalone, "taskForces"), false);
+
+  const [grouped] = replayPayload(serverOperations({ groupingEnabled: true }), catalog, room).frames;
+  assert.equal(Object.hasOwn(grouped, "activeWaves"), false);
+  assert.deepEqual(grouped.operationalGroups, [{ side: "us", memberIds }]);
+  assert.deepEqual(grouped.taskForces, frame.taskForces);
+});
+
 test("the unmodified server recovers A10 files and serves exactly the finished replay", async t => {
   const root = directory(t);
   const saves = path.join(root, "saves");
