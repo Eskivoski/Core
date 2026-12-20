@@ -4,6 +4,29 @@
 // and marks the child name as diverted. This also covers pre-counter saves.
 const diversionSuffix = /d([1-9]\d*)$/;
 
+function flightEntry(references, flight, diverted) {
+  let id = flight.lineage?.entryId ?? flight.id;
+  // Repeated diversions may produce children of an earlier detached group.
+  while (diverted && !references.has(id) && diversionSuffix.test(id)) id = id.replace(diversionSuffix, "");
+  const reference = references.get(id);
+  if (reference?.origin && reference.key === flight.type &&
+      (!flight.origin || flight.origin === reference.origin)) return id;
+}
+
+function projectClassifications({ roles }, bases, flights) {
+  const projected = new Map();
+  if (!roles?.size) return projected;
+  for (const base of bases) {
+    const reference = roles.get(base.id);
+    if (reference && !reference.origin) projected.set(base.id, reference.classification);
+  }
+  for (const flight of flights) {
+    const entryId = flightEntry(roles, flight, flight.name?.diverted);
+    if (entryId) projected.set(flight.id, roles.get(entryId).classification);
+  }
+  return projected;
+}
+
 function projectCounters(scenario, bases, flights) {
   const { manifest, counters } = scenario;
   const projected = new Map();
@@ -30,18 +53,10 @@ function projectCounters(scenario, bases, flights) {
     if (reference && !reference.origin) project(base, base.id, reference);
   }
   for (const flight of flights) {
-    let entryId = flight.lineage?.entryId ?? flight.id;
-    let reference = counters.get(entryId);
     const serial = flight.name?.diverted ? Number(diversionSuffix.exec(flight.id)?.[1]) : 0;
-    if (!reference && serial) {
-      // Repeated diversions may produce children of an earlier detached group.
-      while (!reference && diversionSuffix.test(entryId)) {
-        entryId = entryId.replace(diversionSuffix, "");
-        reference = counters.get(entryId);
-      }
-    }
-    if (!reference?.origin || reference.key !== flight.type ||
-        (flight.origin && flight.origin !== reference.origin)) continue;
+    const entryId = flightEntry(counters, flight, serial);
+    if (!entryId) continue;
+    const reference = counters.get(entryId);
     const counter = project(flight, entryId, reference);
     counter.originId = reference.origin;
     counter.assignmentId = flight.home ?? flight.base;
@@ -62,4 +77,4 @@ function projectCounters(scenario, bases, flights) {
   return projected;
 }
 
-module.exports = { projectCounters };
+module.exports = { projectCounters, projectClassifications };

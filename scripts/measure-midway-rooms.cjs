@@ -11,7 +11,7 @@ const v8 = require("node:v8");
 const { compileFunction } = require("node:vm");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
 const { roomMetadata } = require("../server/room-format.cjs");
-const { projectCounters } = require("../server/adapters/midway-1942/counters.cjs");
+const { projectCounters, projectClassifications } = require("../server/adapters/midway-1942/counters.cjs");
 
 const profiles = {
   smoke: { minutes: [2, 8], rooms: [1, 2], samples: 3 },
@@ -45,7 +45,7 @@ function serverOperations() {
       block('for (const name of fs.readdirSync(dataDir).filter(name => /^[a-f0-9]{24}\\.bin$/.test(name))) {'),
     ["dataDir", "fs", "v8", "path", "catalog", "rooms", "unavailable", "lifetime", "console"]),
     replay: compile(block("function replayCounters(scenario, frame) {") + "\n" + response[0],
-      ["room", "context", "projectCounters", "roomMetadata", "json", "res"])
+      ["room", "context", "projectCounters", "projectClassifications", "roomMetadata", "json", "res"])
   };
 }
 
@@ -79,7 +79,7 @@ function makeRoom(catalog, capture, seed, index, minutes, activeAt, times) {
 }
 
 function replayPayload(ops, catalog, room) {
-  return ops.replay(room, catalog.context(room), projectCounters, roomMetadata, (_, status, payload) => {
+  return ops.replay(room, catalog.context(room), projectCounters, projectClassifications, roomMetadata, (_, status, payload) => {
     assert.equal(status, 200);
     return payload;
   });

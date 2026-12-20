@@ -164,26 +164,37 @@ test("V05 accepts only the two exact inventory paths and build requires the exte
   build(dir, digest, out, /Path collision/);
 });
 
-test("V05 admits the reviewed Library paths and L03 copies only the map representation", () => {
+test("L03 packages reviewed map representation and roles while excluding source-only Library data", () => {
   const dir = copy(source, "map representation");
   const data = { schemaVersion: 1, scenarioId: "midway-1942",
     families: { naval: [{ from: 1, through: 9, mode: "counter" }] } };
+  const catalogRoles = "Library/units/roles.json";
+  const scenarioRoles = "Library/scenarios/midway-1942/deployment/roles.json";
+  const overrides = { schemaVersion: 1, scenarioId: "midway-1942",
+    instanceOverrides: { "akagi-katescout-1": { primaryRole: "reconnaissance" } } };
   const sourceOnly = [
     ...[24, 28, 29, 30, 31].map(version =>
       "Library/scenarios/Battle of Britain v.2/La-Batalla-de-Inglaterra-v." + version + ".html"),
-    "Library/units/roles.json",
-    "Library/units/naval-visual-priorities.json",
-    "Library/scenarios/midway-1942/deployment/roles.json"
+    "Library/units/naval-visual-priorities.json"
   ];
   const digest = edit(dir, {
     ...Object.fromEntries(sourceOnly.map(key => [key, key.endsWith(".html") ? "<!doctype html>" : {}])),
-    [representation]: data
+    [representation]: data,
+    [catalogRoles]: { schemaVersion: 1, families: { air: ["torpedo-bomber", "reconnaissance"] },
+      models: { "ww2-pacific.kate": { family: "air", roles: ["torpedo-bomber", "reconnaissance"],
+        primaryRole: "torpedo-bomber" } },
+      modelAliases: { "ww2-pacific.kate-scout": "ww2-pacific.kate" } },
+    [scenarioRoles]: overrides
   });
   verify(dir, digest, null, "pilot-release");
   const out = local("runtime map representation");
   const result = build(dir, digest, out);
   assert.deepEqual(verify(out, result.manifestSha256), result);
-  assert.deepEqual(bytes(out, representation), bytes(dir, representation));
+  for (const key of [representation, catalogRoles, scenarioRoles]) assert.deepEqual(bytes(out, key), bytes(dir, key));
+  const { scenario } = createCatalog({ library: path.join(out, "Library") }).main.current;
+  assert.deepEqual(scenario.mapRepresentation.naval, Array(9).fill("counter"));
+  assert.equal(scenario.roles.get("akagi-kate-1").classification.primaryRole, "torpedo-bomber");
+  assert.equal(scenario.roles.get("akagi-katescout-1").classification.primaryRole, "reconnaissance");
   assert.equal(read(out).scenario.definition.sha256, midway);
   for (const key of sourceOnly) assert.equal(fs.existsSync(path.join(out, key)), false);
 
@@ -192,6 +203,9 @@ test("V05 admits the reviewed Library paths and L03 copies only the map represen
   edit(dir, { [unreviewed]: null });
   const invalid = edit(dir, { [representation]: { ...data, scenarioId: "other" } });
   build(dir, invalid, local("invalid map representation"), /Map representation scenario ID/);
+  const invalidRoles = edit(dir, { [representation]: data, [scenarioRoles]: { ...overrides,
+    instanceOverrides: { "akagi-katescout-1": { primaryRole: "carrier" } } } });
+  build(dir, invalidRoles, local("invalid role override"), /Invalid roles or primary role/);
 });
 
 test("inventories reject instructions, missing files, collisions, previews and valid development material", () => {
