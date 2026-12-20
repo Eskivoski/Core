@@ -258,7 +258,7 @@ async function visit(browser, session, seat, width, height, metrics) {
 test("T06F renders recovered Midway subdivisions on the live chart and replay",
   { skip: !process.env.CHROME_BIN }, async t => {
     const { chromium } = require("playwright");
-    const session = await setup(t);
+    const session = await setup(t, { legacyPresentation: true });
     const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
     t.after(() => browser.close());
     const metrics = [];

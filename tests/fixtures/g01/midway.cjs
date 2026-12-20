@@ -20,8 +20,8 @@ const record = grouping.withGroups(capture, catalog.context);
 const pair = ["akagi-val-1", "akagi-val-2"];
 const attack = ids => ({ kind: "order", ids, order: { kind: "attack", target: "midway" } });
 
-async function openRoom(t, { organized = true, enabled = true, speed = 0.5 } = {}) {
-  const server = await fixture(t);
+async function openRoom(t, { organized = true, enabled = true, speed = 0.5, legacyPresentation } = {}) {
+  const server = await fixture(t, { legacyPresentation });
   server.overrides.MIDWAY_PILOT_ORGANIZATION = organized ? "1" : "0";
   async function restart(group = enabled) {
     enabled = group;

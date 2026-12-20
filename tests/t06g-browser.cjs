@@ -5,7 +5,7 @@ const { once } = require("node:events");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
-const { temporary } = require("./scenario-fixture.cjs");
+const { copyMidwayContent, temporary } = require("./scenario-fixture.cjs");
 const { createLab, host } = require("./fixtures/t06g/server.cjs");
 const { instrument } = require("./fixtures/t06f/canvas.cjs");
 
@@ -193,7 +193,9 @@ async function exercise(t, browser, width, entry, numbers, evidence) {
   // Hold the private timer callbacks until the browser has inspected each
   // pending state, even on slow machines. No confirmation route exists.
   const confirmations = [];
-  const { server, links } = createLab(temporary(t), callback => { confirmations.push(callback); });
+  const directory = temporary(t);
+  const content = copyMidwayContent(path.join(directory, "legacy-presentation"), process.env.M04_LIBRARY_DIR || undefined);
+  const { server, links } = createLab(directory, callback => { confirmations.push(callback); }, content);
   server.listen(0, host);
   await once(server, "listening");
   t.after(() => server.close());

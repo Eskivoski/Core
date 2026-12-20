@@ -228,7 +228,7 @@ async function openReplay({ page, matchEndpoint }, index) {
 
 test("G03 inspects authentic Midway stacks in a private room and recovered replay",
   { skip: !process.env.CHROME_BIN }, async t => {
-    const room = await openRoom(t);
+    const room = await openRoom(t, { legacyPresentation: true });
     const browser = await require("playwright").chromium.launch({ executablePath: process.env.CHROME_BIN });
     t.after(() => browser.close());
     t.diagnostic("Chrome " + browser.version());

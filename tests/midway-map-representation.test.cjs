@@ -8,8 +8,9 @@ const { test } = require("node:test");
 const { setTimeout: delay } = require("node:timers/promises");
 const v8 = require("node:v8");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
-const { library, localServer, midway, temporary } = require("./scenario-fixture.cjs");
+const { copyMidwayContent, fixture, library, localServer, midway, temporary } = require("./scenario-fixture.cjs");
 const { observeChart } = require("./fixtures/g03/chart.cjs");
+const { instrument } = require("./fixtures/t06f/canvas.cjs");
 
 const filename = "map-representation.json";
 const scenarioPath = "scenarios/" + midway + "/";
@@ -25,17 +26,8 @@ const published = representation({
   naval: [range(1, 9, "counter")], land: [range(1, 9, "icon")], air: [range(1, 9, "icon")]
 });
 
-function contentCopy(root, name) {
-  const copy = path.join(root, name);
-  fs.cpSync(path.join(library, "units"), path.join(copy, "units"), { recursive: true });
-  for (const file of ["scenario.json", "map.json", "objectives.json", "deployment"]) {
-    fs.cpSync(path.join(library, scenarioPath, file), path.join(copy, scenarioPath, file), { recursive: true });
-  }
-  return copy;
-}
-
 test("Map representation loads independently of the exact simulation definition", t => {
-  const root = contentCopy(temporary(t), "library");
+  const root = copyMidwayContent(path.join(temporary(t), "library"));
   const file = path.join(root, scenarioPath, filename);
   const load = () => createCatalog({ library: root }).main.current;
   const legacy = load();
@@ -77,7 +69,7 @@ test("Map representation loads independently of the exact simulation definition"
 test("A v1 room reopens with only the configured catalog and keeps its replay",
   async t => {
     const server = await localServer(t, { prepare({ root }) {
-      const current = contentCopy(root, "midway");
+      const current = copyMidwayContent(path.join(root, "midway"));
       const catalogFile = path.join(root, "catalog.json");
       write(catalogFile, [{ id: midway, launchBase: "./", libraryDir: current }]);
       return { catalogFile };
@@ -119,55 +111,66 @@ test("A v1 room reopens with only the configured catalog and keeps its replay",
     assert.deepEqual(await replay(), finished);
   });
 
+const mapUnits = {
+  us: { shipId: "yorktown", flightId: "yorktown-wildcat-1" },
+  jp: { shipId: "akagi", flightId: "akagi-zero-1" }
+};
+
+async function chartRooms(server, cookie, cases) {
+  const rooms = [];
+  for (const { side, replay } of cases) {
+    const { data: { id } } = await server.request("/pilot/api/partidas", cookie,
+      { scenarioId: midway, mode: "ai", side, speed: 4 }, 201);
+    const api = "/pilot/api/partida/" + id;
+    const { data: { epoch, revision } } = await server.request(api + "/estado", cookie);
+    await server.request(api + "/orden", cookie, { epoch, revision, cmd: { kind: "ready" }, id: randomUUID() });
+    rooms.push({ id, side, replay });
+  }
+  await server.stop();
+
+  for (const { id, side, replay } of rooms) {
+    const file = path.join(server.saves, id + ".bin");
+    const saved = v8.deserialize(fs.readFileSync(file));
+    const state = saved.state;
+    const { shipId, flightId } = mapUnits[side];
+    const ship = state.bases[shipId];
+    const flight = state.flights[flightId];
+    const pos = { x: 137.5, y: 110 };
+    Object.assign(ship, { pos: { x: 137.5, y: 90 }, route: [] });
+    Object.assign(flight, { state: "air", count: 7, sorties: 1, elements: [
+      { id: flight.id + "-1", group: flight.id, status: "air", pos, heading: 0,
+        count: 7, fuel: 80, kind: "patrol", route: [], returning: false, engagement: null }
+    ] });
+    state.time = 12;
+    if (replay) {
+      const frame = {
+        ...saved.history[0], time: 12, ships: Object.values(state.bases),
+        flights: Object.values(state.flights).map(({ elements, ...unit }) =>
+          ({ ...unit, airborne: elements, pos: elements[0]?.pos ?? null, heading: 0 }))
+      };
+      saved.history.push(frame);
+      state.phase = "end";
+      state.results = { winner: "draw", us: 20, jp: 20 };
+    }
+    saved.paused = true;
+    saved.pauseReason = "manual";
+    fs.writeFileSync(file, v8.serialize(saved));
+  }
+  await server.start();
+  return rooms;
+}
+
 test("Chrome paints scenario modes in play and replay at the same zoom levels",
   { skip: !process.env.CHROME_BIN }, async t => {
     const server = await localServer(t, { prepare({ root }) {
-      const current = contentCopy(root, "midway");
+      const current = copyMidwayContent(path.join(root, "midway"));
       write(path.join(current, scenarioPath, filename), synthetic);
       const catalogFile = path.join(root, "catalog.json");
       write(catalogFile, [{ id: midway, launchBase: "./", libraryDir: current }]);
       return { catalogFile };
     } });
     const cookie = await server.login("host");
-    const rooms = [];
-    for (const replay of [false, true]) {
-      const { data: { id } } = await server.request("/pilot/api/partidas", cookie,
-        { scenarioId: midway, mode: "ai", side: "us", speed: 4 }, 201);
-      const api = "/pilot/api/partida/" + id;
-      const { data: { epoch, revision } } = await server.request(api + "/estado", cookie);
-      await server.request(api + "/orden", cookie, { epoch, revision, cmd: { kind: "ready" }, id: randomUUID() });
-      rooms.push({ id, replay });
-    }
-    await server.stop();
-
-    for (const { id, replay } of rooms) {
-      const file = path.join(server.saves, id + ".bin");
-      const saved = v8.deserialize(fs.readFileSync(file));
-      const state = saved.state;
-      const ship = state.bases.yorktown;
-      const flight = state.flights["yorktown-wildcat-1"];
-      const pos = { x: 137.5, y: 110 };
-      Object.assign(ship, { pos: { x: 137.5, y: 90 }, route: [] });
-      Object.assign(flight, { state: "air", count: 7, sorties: 1, elements: [
-        { id: flight.id + "-1", group: flight.id, status: "air", pos, heading: 0,
-          count: 7, fuel: 80, kind: "patrol", route: [], returning: false, engagement: null }
-      ] });
-      state.time = 12;
-      if (replay) {
-        const frame = {
-          ...saved.history[0], time: 12, ships: Object.values(state.bases),
-          flights: Object.values(state.flights).map(({ elements, ...unit }) =>
-            ({ ...unit, airborne: elements, pos: elements[0]?.pos ?? null, heading: 0 }))
-        };
-        saved.history.push(frame);
-        state.phase = "end";
-        state.results = { winner: "draw", us: 20, jp: 20 };
-      }
-      saved.paused = true;
-      saved.pauseReason = "manual";
-      fs.writeFileSync(file, v8.serialize(saved));
-    }
-    await server.start();
+    const rooms = await chartRooms(server, cookie, [{ side: "us", replay: false }, { side: "us", replay: true }]);
 
     const { chromium } = require("playwright");
     const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
@@ -223,5 +226,61 @@ test("Chrome paints scenario modes in play and replay at the same zoom levels",
     const [nextName, nextValue] = (await server.login("host")).split("=");
     await context.addCookies([{ name: nextName, value: nextValue, url: server.origin }]);
     await inspect(true);
+    assert.deepEqual(errors, []);
+  });
+
+test("The Library modes paint selectable naval counters and air icons for both sides",
+  { skip: !process.env.CHROME_BIN || !fs.existsSync(path.join(library, scenarioPath, filename)) }, async t => {
+    const server = await fixture(t);
+    const cookie = await server.login("host");
+    const cases = ["us", "jp"].flatMap(side => [false, true].map(replay => ({ side, replay })));
+    const rooms = await chartRooms(server, cookie, cases);
+    const { chromium } = require("playwright");
+    const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+    t.after(() => browser.close());
+    const errors = [];
+    const orders = [];
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
+    context.on("weberror", error => errors.push(error.error().message));
+    context.on("request", request => {
+      if (new URL(request.url()).pathname.endsWith("/orden")) orders.push(request.method());
+    });
+    await context.route(url => url.origin !== server.origin, route => route.abort());
+    await context.route("**/game.js", async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: instrument(await response.text()) });
+    });
+    const [name, value] = cookie.split("=");
+    await context.addCookies([{ name, value, url: server.origin }]);
+    const page = await context.newPage();
+
+    for (const { id, side, replay } of rooms) {
+      await t.test(side + (replay ? " replay" : " play"), async () => {
+        await page.goto(server.origin + "/pilot/partida/" + id + "?scenarioId=" + midway);
+        await page.locator("#game-area").waitFor();
+        if (replay) {
+          await page.locator("#replay-toggle").click();
+          await page.locator("#replay-controls").waitFor();
+          await page.locator("#replay-view").selectOption(side);
+          await page.locator("#replay-position").press("End");
+        }
+        const { shipId, flightId } = mapUnits[side];
+        const read = () => page.evaluate(() => window.t06f());
+        const map = page.locator("#map");
+        for (let level = 1; level <= 9; level++) {
+          const view = await read();
+          assert.ok(view.cards.some(card => card.id === shipId), "Expected naval counter at level " + level);
+          assert.ok(!view.cards.some(card => card.id === flightId), "Air counters are disabled");
+          for (const unitId of [shipId, flightId]) {
+            const bounds = (await read()).marks.find(mark => mark.id === unitId)?.bounds;
+            assert.ok(bounds, "Expected visible map marker for " + unitId);
+            await map.click({ position: { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 } });
+            assert.deepEqual((await read()).selected, [unitId]);
+          }
+          if (level < 9) await page.locator("#zoom-in").press("Enter");
+        }
+      });
+    }
+    assert.deepEqual(orders, []);
     assert.deepEqual(errors, []);
   });
