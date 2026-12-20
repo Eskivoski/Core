@@ -149,6 +149,26 @@ test("P03 lobby, deployment, roster and general help in five languages", { timeo
             await page.keyboard.press("Enter");
           } else await page.getByRole("button", { name: back, exact: true }).tap();
           await focused(el("#map"));
+          if (locale === "en") {
+            const disclosure = page.getByRole("button", { name: "Selection details" });
+            const other = el('#fleet [data-key="yorktown-wildcat-2"]');
+            await el("#multi").check();
+            await activate(page, other, touch);
+            const cards = el("#selected-aircraft .printed-counter");
+            assert.equal(await cards.count(), 2);
+            assert.match(await cards.first().ariaSnapshot(), /img "VF-3 · .*Yorktown/);
+            assert.equal(await cards.first().evaluate(card => getComputedStyle(card).boxShadow), "none");
+            await activate(page, disclosure, touch);
+            assert.equal(await disclosure.getAttribute("aria-expanded"), "false");
+            assert.equal(await cards.first().isVisible(), false);
+            assert.equal(await el(flight).getAttribute("aria-pressed"), "true");
+            assert.equal(await other.getAttribute("aria-pressed"), "true");
+            if (!touch) await focused(disclosure);
+            await activate(page, disclosure, touch);
+            assert.match(await disclosure.ariaSnapshot(), /\[expanded\]/);
+            await cards.last().waitFor();
+            await el("#multi").uncheck();
+          }
           await activate(page, page.getByRole("button", { name: contrast, exact: true }), touch);
           assert.equal(await el("#map-contrast").getAttribute("aria-pressed"), "true");
           await activate(page, page.getByRole("button", { name: help, exact: true }), touch);

@@ -44,7 +44,7 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 #unit-parts li[aria-current]{color:var(--text);border-color:var(--teal)}
 #unit-parts strong,#unit-parts span{display:block}
 .contacts button.stale,.contacts button.stale .state{color:#c1d0d0}
-.selection-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:.4rem}
+.selection-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:.4rem}
 .selection-heading #close-selection{padding:.08rem .36rem;line-height:1}
 .urgent-report #urgent-locate{flex:1;min-width:0;padding:0;text-align:left;overflow-wrap:anywhere}
 .urgent-report #urgent-locate:not(:disabled):hover #urgent-text{text-decoration:underline}
@@ -98,7 +98,28 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 .fleet .unit-counter{grid-row:1 / 3}
 .fleet .unit-counter ~ :is(.base-name,.flight-name){align-self:end;overflow-wrap:anywhere}
 .fleet button:has(.unit-counter) .state{align-self:start;max-width:none;text-align:left;white-space:normal;overflow-wrap:anywhere}
-@media(max-width:849px){#selection-title:has(.unit-counter){display:grid;justify-items:start}}
+#unit-actions{container-type:inline-size}
+.selection-buttons{grid-area:1/2;display:flex;gap:.2rem}
+#toggle-selection span{display:inline-block}
+#toggle-selection[aria-expanded=false] span{transform:rotate(-90deg)}
+#unit-actions:has(#selection-body[hidden]) .selection-title-counter{display:none}
+#selection-body{display:grid;gap:.32rem}
+.selection-title-counter{grid-column:1/-1;display:grid;justify-items:start;gap:.2rem}
+#selected-aircraft{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr));gap:.35rem;list-style:none;margin:0;padding:0}
+#selected-aircraft li{display:grid;align-content:start;gap:.2rem;min-width:0}
+#unit-actions .printed-counter{
+  width:min(100%,clamp(7rem,60cqi,10rem));height:auto;min-width:0;margin:0;
+  padding:.38rem .45rem;border:0;border-radius:2px;box-shadow:none;
+  background-color:var(--counter-face);
+  background-image:linear-gradient(140deg,#fff3,transparent 58%,#0001),
+    radial-gradient(ellipse at 30% 25%,#fff3 0 .35px,transparent .65px),
+    radial-gradient(ellipse at 70% 65%,#0002 0 .35px,transparent .7px);
+  background-size:auto,3px 5px,7px 4px;
+  font-size:clamp(.8rem,5cqi,1rem);
+}
+.printed-counter .counter-heading b{min-width:0}
+.printed-counter .unit-icon{width:clamp(2.8rem,34cqi,4.25rem);max-width:100%;height:auto;aspect-ratio:8/5}
+.counter-status-time{color:var(--muted);font-size:.74rem;font-variant-numeric:tabular-nums}
 .map-head .small{flex:none}
 .chart-body{display:grid;grid-template-columns:minmax(0,1fr) min(44%,clamp(10rem,15vw,13rem));grid-template-rows:minmax(0,1fr);aspect-ratio:1.36;min-height:0}
 .map-viewport,.aircraft-guide-slot{position:relative;min-width:0;min-height:0}
@@ -127,7 +148,7 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 .aircraft-guide-list .guide-detail .unit-icon{width:43px;height:33px}
 .aircraft-guide-list .guide-ship{display:flex;align-items:center;gap:.3rem;padding:.22rem .1rem;font-size:.74rem}
 .unit-icon.silhouette-us{color:var(--us-panel)}.unit-icon.silhouette-jp{color:var(--jp-panel)}
-#selection-title{display:flex;align-items:center;gap:.3rem}#selection-title .unit-icon.land-marker{color:var(--unit-color)}
+#selection-title{grid-area:1/1/2/-1;display:grid;grid-template-columns:subgrid;row-gap:.3rem;min-width:0}#selection-title .unit-icon.land-marker{color:var(--unit-color)}
 .note-panel{display:grid;gap:.3rem;font-size:.74rem}
 .note-panel button{font-size:inherit;padding:.3rem .4rem;text-align:start}
 .note-row{display:block;width:100%;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
@@ -311,7 +332,7 @@ canvas.placing-note{cursor:crosshair}
 #replay-toggle[aria-disabled=true]{opacity:.65;cursor:wait}
 #home-link,.new-game-link{color:var(--teal)}
 .new-game-link{display:inline-flex;align-items:center;min-width:24px;min-height:24px}
-#toggle-report-filters,#close-selection,#chat-toggle{min-width:24px;min-height:24px}
+#toggle-report-filters,#close-selection,#toggle-selection,#chat-toggle{min-width:24px;min-height:24px}
 #multi{width:24px;height:24px}
 .multi-label{display:flex;align-items:center;gap:.4rem}
 #share-games{color:var(--gold);display:inline-flex;align-items:center;min-height:44px;font-weight:bold}
@@ -319,7 +340,7 @@ canvas.placing-note{cursor:crosshair}
 #room-status{max-width:16rem}
 @media (max-width:600px), (pointer:coarse){
   .toolbar :is(button,select), .new-game-link, #start, #toggle-report-filters,
-  .map-tool-buttons button, #close-selection, #chat-toggle, .side-tabs button,
+  .map-tool-buttons button, #close-selection, #toggle-selection, #chat-toggle, .side-tabs button,
   .lobby-heading select, #account-login :is(input,button), #new-room :is(button,select), #pane-help .reference-header button,
   #replay-toggle, #replay-controls :is(button,select), .fleet .base-toggle {
     min-width:44px;min-height:44px
@@ -500,15 +521,22 @@ canvas.placing-note{cursor:crosshair}
           <section id="unit-actions" class="box actions" aria-label="Orders" data-i18n-label="orders">
             <div class="selection-heading">
               <h2 id="selection-title" data-text="ordersPane">Selected unit and orders</h2>
-              <button id="close-selection" type="button" aria-label="Close unit panel" data-i18n-label="closeSelection">×</button>
+              <div class="selection-buttons">
+                <button id="toggle-selection" type="button" aria-label="Selection details" data-i18n-label="selectionDetails"
+                  aria-expanded="true" aria-controls="selection-body"><span aria-hidden="true">⌄</span></button>
+                <button id="close-selection" type="button" aria-label="Clear selection" data-i18n-label="closeSelection">×</button>
+              </div>
             </div>
-            <p id="selection-detail" class="small" data-text="selectUnit">Select a unit on the map or in Units.</p>
-            <p id="selection-mission-deadline" class="small" data-text="missionDeadlineUnknown" hidden>No known mission deadline</p>
-            <details id="unit-parts" class="small" hidden>
-              <summary></summary>
-              <ul role="list"></ul>
-            </details>
-            <div id="actions" class="controls"></div>
+            <div id="selection-body">
+              <ul id="selected-aircraft" role="list" hidden></ul>
+              <p id="selection-detail" class="small" data-text="selectUnit">Select a unit on the map or in Units.</p>
+              <p id="selection-mission-deadline" class="small" data-text="missionDeadlineUnknown" hidden>No known mission deadline</p>
+              <details id="unit-parts" class="small" hidden>
+                <summary></summary>
+                <ul role="list"></ul>
+              </details>
+              <div id="actions" class="controls"></div>
+            </div>
             <p id="feedback" tabindex="-1" class="alert" aria-live="polite" hidden></p>
           </section>
           <ul id="aircraft-guide-list" class="aircraft-guide-list" hidden></ul>
