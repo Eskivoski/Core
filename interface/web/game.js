@@ -85,6 +85,7 @@
   const ignoredScouts = new Set();
   let finalFrame = null;
   const replayFrame = () => finalFrame ?? (replayIndex === null ? null : history[replayIndex]);
+  const routeMode = () => mode === "route" || mode === "withdrawalRoute";
   const searchMode = () => (game.phase === "play" || game.phase === "setup") && mode === "search";
 
   const profiles = {
@@ -414,8 +415,10 @@
     if (held) {
       const replacement = [...node.querySelectorAll("button")].find(button => button.dataset.key === held);
       if (replacement) replacement.focus({ preventScroll: true });
-      else if (node.id === "actions" && ["undo", "back", "confirm"].includes(held)) {
-        const route = node.querySelector('[data-key="route"],[data-key="bearing"]');
+      else if (node.id === "actions" && held === "undo") {
+        node.querySelector('[data-key="waypoint-coordinates"]')?.focus({ preventScroll: true });
+      } else if (node.id === "actions" && held === "back") {
+        const route = node.querySelector('[data-key="route"],[data-key="bearing"],[data-key="withdrawalRoute"]');
         if (route && !route.disabled) route.focus({ preventScroll: true });
       }
       // Another tab can reunite the part currently focused in the fleet.
@@ -465,7 +468,7 @@
       $("replay-play").textContent = tr(replayCursor === null ? "replayPlay" : "pause");
     }
     const instructions = {
-      route: "mapRoute", search: "mapSearchRoute", bearing: "mapBearing", heading: "mapHeading", retarget: "mapAttack",
+      route: "mapRoute", withdrawalRoute: "mapRoute", search: "mapSearchRoute", bearing: "mapBearing", heading: "mapHeading", retarget: "mapAttack",
       attack: "mapAttack", intercept: "mapIntercept", escort: "mapEscort", transfer: "mapTransfer", follow: "mapFollow", shadow: "mapShadow"
     };
     const selectedName = unitName(game.bases[first()]?.name) || groupName(game.flights[first()]?.name) || tr(game.human);
@@ -1061,7 +1064,13 @@
         !navalUnlocked && !attackers.some(g => M.canAttackMidway(game, g))));
       if (selectedWaveMember()) commands.push(action("retarget", "retargetWave", mode === "retarget",
         !navalUnlocked && !attackers.some(g => M.canAttackMidway(game, g))));
-      if (selectedReturnWave() != null) commands.push(action("returnWave"));
+      const wave = selectedReturnWave();
+      if (wave != null) {
+        commands.push(action("returnWave"));
+        if (M.waveReturnGroups(game, game.human, wave).some(g => g.order?.kind === "route" && g.state === "air")) {
+          commands.push(action("withdrawalRoute"));
+        }
+      }
       if (groups.some(g => g.state === "air")) commands.push(action("return"));
       if (groups.some(g => g.state !== "lost" &&
         bases().some(b => M.validOrder(game, g, { kind: "transfer", target: b.id })))) {
@@ -1080,8 +1089,8 @@
       if (scouts.some(c => !ignoredScouts.has(groups[0].id + ":" + c.id))) commands.push(action("keepOrders", "maintainOrders"));
     }
     addSearchControls();
-    if (mode === "route") commands.push(action("waypoint-coordinates", "waypointCoordinates"));
-    if (mode === "route" && draft.length) {
+    if (routeMode()) commands.push(action("waypoint-coordinates", "waypointCoordinates"));
+    if (routeMode() && draft.length) {
       commands.push(action("confirm", riskConfirmed ? "confirmRisk" : "confirm"));
       commands.push(action("undo"));
     }
@@ -2201,7 +2210,7 @@
     for (const b of selectedShips()) if (!b.island && b.hp <= 0) paintLoss(t, b.pos, b.lostAt, unitName(b.name), true);
     for (const g of selectedGroups()) if (g.state === "lost") paintLoss(t, g.lostPosition, g.lostAt, groupName(g.name));
     paintContactLoss(t, game.intel[game.human][marked]);
-    if ((mode === "route" || searchMode()) && draft.length) {
+    if ((routeMode() || searchMode()) && draft.length) {
       const b = game.bases[first()];
       const g = game.flights[first()];
       const origin = b?.pos || (g && (M.getPosition(g) || game.bases[g.base].pos));
@@ -2369,7 +2378,7 @@
   }
 
   async function action(key, trigger) {
-    if (key === "waypoint-coordinates") return openChartPoint("waypoint", trigger);
+    if (key === "waypoint-coordinates" && (routeMode() || searchMode())) return openChartPoint("waypoint", trigger);
     if (key === "deploy-coordinates") return openChartPoint("deploy", trigger);
     if (key === "patrol-coordinates") return openChartPoint(mode, trigger);
     if (key === "organization") return openOrganization();
@@ -2395,8 +2404,13 @@
     if (key === "undo") { draft.pop(); riskConfirmed = false; notice = null; }
     else if (key === "back") { mode = null; draft = []; notice = null; riskConfirmed = false; searchAim = null; }
     else if (key === "confirm") {
+      if (!draft.length) return;
       const hadFocus = trigger && document.activeElement === trigger;
-      const accepted = searchMode() ? draft.length && await send({ kind: "search", route: draft.slice() }) : await course(draft);
+      const route = draft.slice();
+      let accepted;
+      if (mode === "withdrawalRoute") accepted = await recallWave(route);
+      else if (searchMode()) accepted = await send({ kind: "search", route });
+      else accepted = await course(route);
       if (hadFocus && document.activeElement === document.body && !leaving) {
         const target = accepted ? $("feedback") : $("actions").querySelector('[data-key="confirm"]');
         if (target?.getClientRects().length && !target.closest("[inert]")) target.focus();
@@ -2407,17 +2421,8 @@
       mode = "route"; draft = [];
       return course(draft);
     } else if (key === "patrol" || key === "return") return send({ kind: key });
-    else if (key === "returnWave") {
-      const wave = selectedReturnWave();
-      const affected = M.waveReturnGroups(game, game.human, wave);
-      const blocked = affected.some(M.inCombat);
-      const returned = (await remote({ kind: "returnWave", wave }))?.accepted ?? [];
-      notice = returned.length ? message("waveReturning", wave) : message(blocked ? "engagedOrder" : "cannotOrder");
-      if (returned.length) {
-        clearAirSelectionAfterOrder();
-        describePartialOrder(affected, returned);
-      }
-    } else if (key === "cancel") {
+    else if (key === "returnWave") return recallWave();
+    else if (key === "cancel") {
       const affected = selectedGroups();
       const cancelled = (await remote({ kind: "cancel", ids: affected.map(g => g.id) }))?.accepted ?? [];
       notice = message(cancelled.length ? "missionCancelled" : "noPendingMission");
@@ -2434,6 +2439,23 @@
       if (key === "escort" || key === "transfer") showTab("units");
     }
     renderPanels();
+  }
+
+  async function recallWave(route = []) {
+    const wave = selectedReturnWave();
+    const affected = M.waveReturnGroups(game, game.human, wave);
+    const blocked = affected.some(M.inCombat);
+    const returned = (await remote({ kind: "returnWave", wave, route }))?.accepted ?? [];
+    notice = returned.length ? message("waveReturning", wave) : message(blocked ? "engagedOrder" : "cannotOrder");
+    if (returned.length) {
+      clearAirSelectionAfterOrder();
+      describePartialOrder(affected, returned);
+      if (mode === "withdrawalRoute") {
+        mode = null; draft = []; riskConfirmed = false;
+      }
+    }
+    renderPanels();
+    return returned.length > 0;
   }
 
   // The description is available on focus. Only a settled navigation action
@@ -2937,7 +2959,7 @@
       return;
     }
     if (game.phase !== "play") return;
-    if (mode === "route" && M.inMap(world)) return addWaypoint(world);
+    if (routeMode() && M.inMap(world)) return addWaypoint(world);
     const hits = spritesAt(click);
     const attackMode = ["attack", "retarget", "intercept", "follow", "shadow"].includes(mode);
     const hit = attackMode ? hits.find(i => i.kind === "enemy") :
