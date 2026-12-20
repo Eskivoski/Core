@@ -121,21 +121,24 @@ test("Midway wheel input handles fine motion, direction changes and delta units"
   for (let i = 0; i < 5; i++) assert(!wheel(-10));
   assert(!wheel(0));
   assert(wheel(-10));
-  assert.equal(viewport.camera.zoom, 1.35);
+  assert.equal(viewport.camera.zoom, 2 ** (1 / 8));
   assert(!wheel(-55));
   assert(!wheel(5));
   assert(!wheel(-5));
   timeStamp += 250;
   assert(!wheel(-55));
   assert(wheel(-5));
-  assert.equal(viewport.camera.zoom, 1.35 * 1.35);
-  assert(wheel(-1200));
+  assert.equal(viewport.camera.zoom, 2 ** (2 / 8));
+  for (let i = 3; i <= 8; i++) {
+    assert(wheel(-1200));
+    assert.equal(viewport.zoomLevel(), i + 1);
+  }
   assert.equal(viewport.camera.zoom, 2);
   assert(!wheel(-3, 1));
   assert(wheel(1, 2));
-  assert.equal(viewport.camera.zoom, 1.35 * 1.35);
+  assert.equal(viewport.camera.zoom, 2 ** (7 / 8));
   assert(wheel(3, 1));
-  assert.equal(viewport.camera.zoom, 1.35);
+  assert.equal(viewport.camera.zoom, 2 ** (6 / 8));
   assert(!wheel(-50));
   viewport.zoomByStep(1, viewport.reset, () => {});
   assert(!wheel(-10));
@@ -145,7 +148,7 @@ test("Midway wheel input handles fine motion, direction changes and delta units"
   viewport.zoomWithButton(1.7, viewport.reset, () => {});
   assert.equal(viewport.camera.zoom, 1.7);
   assert(wheel(-1, 1));
-  assert.equal(viewport.camera.zoom, 1.35 * 1.35);
+  assert.equal(viewport.camera.zoom, 2 ** (7 / 8));
 });
 
 test("the optional chart draws against the current camera and preserves measurements", () => {

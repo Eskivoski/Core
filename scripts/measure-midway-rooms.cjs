@@ -9,6 +9,7 @@ const { performance } = require("node:perf_hooks");
 const { parseArgs } = require("node:util");
 const v8 = require("node:v8");
 const { compileFunction } = require("node:vm");
+const grouping = require("../server/adapters/midway-1942/operational-groups.cjs");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
 const { roomMetadata } = require("../server/room-format.cjs");
 const { projectCounters, projectClassifications } = require("../server/adapters/midway-1942/counters.cjs");
@@ -25,7 +26,7 @@ const serverFile = require.resolve("../server/server.cjs");
 
 // These routines are private to the server. Compile only the named top-level
 // blocks from the local Core checkout, with explicit bindings and no listener.
-function serverOperations() {
+function serverOperations({ groupingEnabled = false } = {}) {
   const source = fs.readFileSync(serverFile, "utf8").replaceAll("\r\n", "\n");
   function block(header) {
     const anchor = "\n" + header;
@@ -35,7 +36,10 @@ function serverOperations() {
     assert.ok(end >= 0, "Missing server block end: " + header);
     return source.slice(start + 1, end + 2);
   }
-  const compile = (body, parameters) => compileFunction('"use strict";\n' + body, parameters, { filename: serverFile });
+  const compile = (body, parameters) => compileFunction('"use strict";\n' + body, parameters, {
+    filename: serverFile,
+    contextExtensions: [{ grouping, groupingEnabled }]
+  });
   const response = source.match(/^    return json\(res, 200, \{ roomId: room\.id, \.\.\.roomMetadata\(room\),\n      frames: room\.history\.map\(frame => replayCounters[^\n]+$/gm);
   assert.equal(response?.length, 1, "Server replay response changed");
   return {
@@ -43,7 +47,7 @@ function serverOperations() {
     persist: compile(block("function persist(room) {") + "\nreturn persist(room);", ["room", "dataDir", "fs", "v8", "path"]),
     load: compile(block("function pauseForDisconnect(room) {") + "\n" +
       block('for (const name of fs.readdirSync(dataDir).filter(name => /^[a-f0-9]{24}\\.bin$/.test(name))) {'),
-    ["dataDir", "fs", "v8", "path", "catalog", "rooms", "unavailable", "lifetime", "console"]),
+    ["dataDir", "fs", "v8", "path", "catalog", "rooms", "unavailable", "lifetime", "console", "installed"]),
     replay: compile(block("function replayCounters(scenario, frame) {") + "\n" + response[0],
       ["room", "context", "projectCounters", "projectClassifications", "roomMetadata", "json", "res"])
   };
@@ -122,7 +126,10 @@ function recoverRooms(ops, catalog, dataDir, times) {
   try {
     // The production expiry branch must never run for the newly written fixtures.
     const lifetime = 7 * 24 * 3600_000;
-    measure(times, "startupRecoveryMs", () => ops.load(dataDir, disk, codec, path, recovery, rooms, unavailable, lifetime, errors));
+    // Match the standalone server entry point used by A10B.
+    const installed = false;
+    measure(times, "startupRecoveryMs", () =>
+      ops.load(dataDir, disk, codec, path, recovery, rooms, unavailable, lifetime, errors, installed));
   } finally {
     engine.attachRandom = attachRandom;
   }

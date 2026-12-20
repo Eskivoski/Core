@@ -4,11 +4,9 @@
 const EskivoskiInterface = (() => {
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-  function createMapViewport(canvas, size, { maxZoom = 5 * Math.exp(.18 * 3) } = {}) {
+  function createMapViewport(canvas, size, { maxZoom = 8.58 } = {}) {
     const camera = { zoom: 1, x: 0, y: 0 };
-    // The last step is shorter. Store each stop once so reversing retraces it exactly.
-    const levels = [1];
-    while (levels.at(-1) < maxZoom) levels.push(Math.min(maxZoom, levels.at(-1) * 1.35));
+    const levels = Array.from({ length: 9 }, (_, i) => maxZoom ** (i / 8));
     let wheelDelta = 0, lastWheelTime = 0;
     const mapSize = { left: -8, right: size.width + 8, top: -7, bottom: size.height + 7 };
 
@@ -72,6 +70,10 @@ const EskivoskiInterface = (() => {
     }
 
     function zoomWithWheel(event, resetZoom, renderMap) {
+      if (event.ctrlKey || event.metaKey) {
+        wheelDelta = 0;
+        return false;
+      }
       event.preventDefault();
       const { deltaMode, deltaY, timeStamp } = event;
       if (!Number.isFinite(deltaY) || !deltaY) return false;
@@ -132,6 +134,15 @@ const EskivoskiInterface = (() => {
       zoomWithWheel, zoomByStep, zoomWithButton, panTo, moveCamera };
   }
 
+  function mapScaleBar(projection) {
+    const target = 93;
+    const magnitude = 10 ** Math.floor(Math.log10(target / projection.scale));
+    const distances = [1, 2, 5, 10].map(step => step * magnitude);
+    const error = miles => Math.abs(miles * projection.scale - target);
+    const miles = distances.reduce((best, next) => error(next) < error(best) ? next : best);
+    return { miles, width: miles * projection.scale };
+  }
+
   function paintMeasure(measure, t, { line, caption, label, language }) {
     if (!measure) return;
     const [start, end] = measure;
@@ -142,7 +153,7 @@ const EskivoskiInterface = (() => {
     caption(label(amount), { x: mid.x + 6, y: mid.y - 8 }, "#704725", 13);
   }
 
-  return { createMapViewport, paintMeasure };
+  return { createMapViewport, mapScaleBar, paintMeasure };
 })();
 
 // Optional, validated presentation layers from the room's map. The common
