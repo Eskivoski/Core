@@ -249,6 +249,7 @@ const MidwayText = (() => {
     "mapPaused": ["En pausa · Puedes dar órdenes", "Paused · Orders can still be issued", "Pause · Befehle sind möglich", "已暂停 · 仍可下达命令", "Pausado · É possível dar ordens"],
     "mapPlay": ["{0} · Mapa de operaciones", "{0} · Operations map", "{0} · Operationskarte", "{0} · 作战地图", "{0} · Mapa de operações"],
     "mapScale": ["{0} mn", "{0} nmi", "{0} sm", "{0} 海里", "{0} mn"],
+    "mapZoomLevel": ["Zoom {0}/9", "Zoom {0}/9", "Zoom {0}/9", "缩放 {0}/9", "Zoom {0}/9"],
     "sunk": ["Hundido", "Sunk", "Gesunken", "已沉没", "Afundado"],
     "disabled": ["Inoperativo", "Out of action", "Außer Betrieb", "无法运作", "Inoperante"],
     "island": ["Aeródromo", "Airfield", "Flugplatz", "机场", "Aeródromo"],

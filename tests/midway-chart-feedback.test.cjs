@@ -9,6 +9,7 @@ const v8 = require("node:v8");
 const { fixture, midway } = require("./scenario-fixture.cjs");
 
 const output = process.env.B06_OUTPUT;
+const zoomAtStep = step => `Zoom ${Math.round(100 * 8.58 ** (step / 8))}%`;
 
 async function rooms(t) {
   const server = await fixture(t);
@@ -136,7 +137,7 @@ test("Midway describes the current chart and announces only settled navigation i
       await page.waitForResponse(r => r.url().includes("/estado?"));
       await quiet();
       await activate("#zoom-in");
-      await expectOne("zoom in", "Zoom 135% · center");
+      await expectOne("zoom in", `${zoomAtStep(1)} · center`);
       await activate("#zoom-out");
       await expectOne("zoom out", "Map overview");
       await page.locator("#zoom-in").focus();
@@ -145,18 +146,18 @@ test("Midway describes the current chart and announces only settled navigation i
       for (let i = 0; i < 6; i++) await page.keyboard.down("Enter");
       await quiet();
       await page.keyboard.up("Enter");
-      await expectOne("held zoom", "Zoom 817% · center");
+      await expectOne("held zoom", `${zoomAtStep(7)} · center`);
       await map.focus();
       await page.keyboard.down("ArrowRight");
       await quiet();
       for (let i = 0; i < 5; i++) await page.keyboard.down("ArrowRight");
       await quiet();
       await page.keyboard.up("ArrowRight");
-      await expectOne("held pan", "View moved · Zoom 817% · east");
+      await expectOne("held pan", `View moved · ${zoomAtStep(7)} · east`);
       await activate("#map-center");
-      await expectOne("center", "Marker centered · Zoom 817% · center");
+      await expectOne("center", `Marker centered · ${zoomAtStep(7)} · center`);
       await activate('[data-pan="ArrowLeft"]');
-      await expectOne("pan", "View moved · Zoom 817% · center");
+      await expectOne("pan", `View moved · ${zoomAtStep(7)} · center`);
       await activate(".map-return");
       await expectOne("return", "Marker centered");
       assert(await map.evaluate(node => document.activeElement === node));
@@ -167,9 +168,9 @@ test("Midway describes the current chart and announces only settled navigation i
       await activate(".map-return");
       await expectOne("clamped return", "Map edge limits centering");
       await map.press("ArrowRight");
-      await expectOne("pan limit", "Pan limit reached · Zoom 817% · east");
+      await expectOne("pan limit", `Pan limit reached · ${zoomAtStep(7)} · east`);
       await activate("#urgent-locate");
-      await expectOne("locate without alert text", "Marker centered · Zoom 817% · center");
+      await expectOne("locate without alert text", `Marker centered · ${zoomAtStep(7)} · center`);
       await map.press("Home");
       await expectOne("overview", "Map overview");
       await activate(".map-return");
@@ -181,17 +182,17 @@ test("Midway describes the current chart and announces only settled navigation i
         const x = box.x + box.width / 2, y = box.y + box.height / 2;
         await page.mouse.move(x, y);
         for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -100);
-        await expectOne("wheel burst", "Zoom 605% · center");
+        await expectOne("wheel burst", `${zoomAtStep(6)} · center`);
         await page.mouse.down();
         await page.mouse.move(x - 100, y + 50, { steps: 10 });
         await quiet();
         await page.mouse.up();
-        await expectOne("drag end", "View moved · Zoom 605% · center");
+        await expectOne("drag end", `View moved · ${zoomAtStep(6)} · center`);
       }
       await open("jp");
       assert.equal(await view.textContent(), "Japan · Map overview");
       await activate("#zoom-in");
-      await expectOne("Japan", "Zoom 135% · center");
+      await expectOne("Japan", `${zoomAtStep(1)} · center`);
       await open("replay");
       await activate("#replay-toggle");
       await expectOne("open replay", "Replay · United States");
@@ -229,7 +230,7 @@ test("Midway describes the current chart and announces only settled navigation i
         selector.dispatchEvent(new Event("change"));
       });
       await expectOne("replace pending feedback", "Replay · Japan");
-      assert.match(await view.textContent(), /^Replay · Japan · Zoom 135%/);
+      assert.match(await view.textContent(), new RegExp(`^Replay · Japan · ${zoomAtStep(1)}`));
       await quiet();
       await activate("#zoom-reset");
       await expectOne("reset", "Map overview");
@@ -237,7 +238,7 @@ test("Midway describes the current chart and announces only settled navigation i
       await expectOne("switch back", "Replay · United States");
       await activate('#fleet [data-key="yorktown"]');
       await activate("#zoom-in");
-      await expectOne("replay zoom", "Zoom 135% · center");
+      await expectOne("replay zoom", `${zoomAtStep(1)} · center`);
       const firstTime = await time.textContent();
       await page.locator("#replay-position").press("ArrowRight");
       await quiet();
@@ -252,7 +253,7 @@ test("Midway describes the current chart and announces only settled navigation i
       await activate("#replay-toggle");
       await quiet();
       assert.equal(await status.textContent(), "");
-      assert.equal(await view.textContent(), "United States · Zoom 135% · center");
+      assert.equal(await view.textContent(), `United States · ${zoomAtStep(1)} · center`);
 
       if (!touch) {
         await open("chat");

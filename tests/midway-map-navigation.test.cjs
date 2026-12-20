@@ -208,7 +208,7 @@ test("Midway keyboard and touch navigation preserve selection, orders, zoom and 
         await languages(page);
         for (let n = 0; n < 7; n++) await page.locator("#zoom-in").press("Enter");
         const zoom = (await read(page)).camera.zoom;
-        close(zoom, 1.35 ** 7);
+        close(zoom, 8.58 ** (7 / 8));
         const right = page.locator('[data-pan="ArrowRight"]');
         for (let n = 0; n < 3; n++) await right.press("Space");
         await row(page, "yorktown").press("Enter");
