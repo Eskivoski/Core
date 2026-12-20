@@ -26,8 +26,8 @@ async function body(req) {
   }
 }
 
-function createLab(directory, defer = callback => setTimeout(callback, 12000)) {
-  const scenario = loadScenario(process.env.M04_LIBRARY_DIR || library, midway);
+function createLab(directory, defer = callback => setTimeout(callback, 12000), content = process.env.M04_LIBRARY_DIR || library) {
+  const scenario = loadScenario(content, midway);
   if (!scenario.map.chart) throw new Error("Use Library M04");
   const lab = authority(directory, scenario);
   const chart = chartAssets(scenario);

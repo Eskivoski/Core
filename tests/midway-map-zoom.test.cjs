@@ -14,7 +14,7 @@ const service = "yorktown-sbd-1", launch = "midway-buffalo-1";
 const delayed = "yorktown-wildcat-2";
 
 async function rooms(t) {
-  const server = await fixture(t);
+  const server = await fixture(t, { legacyPresentation: true });
   const cookie = await server.login("host");
   const ids = [];
   for (const phase of ["play", "replay"]) {

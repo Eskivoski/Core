@@ -365,7 +365,7 @@ async function exercise(browser, session, width, height, observations) {
 
 test("B08 Midway organization orders use the live room contract and keep replay read-only",
   { skip: !process.env.CHROME_BIN }, async t => {
-    const session = await setup(t);
+    const session = await setup(t, { legacyPresentation: true });
     const browser = await require("playwright").chromium.launch({ executablePath: process.env.CHROME_BIN });
     t.after(() => browser.close());
     const observations = [];
