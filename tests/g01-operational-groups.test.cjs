@@ -444,9 +444,15 @@ test("TF HTTP keeps separate seat rosters and advances the number after dissolut
   assert.deepEqual(stopped.game.bases.hiryu.route, []);
   assert.equal(read().state.nextTaskForce.jp, 5);
   await advance();
-  assert.deepEqual((await view()).game.bases.soryu.pos, stopped.game.bases.soryu.pos);
+  const { game } = await view();
+  assert.deepEqual(game.bases.soryu.pos, stopped.game.bases.soryu.pos);
   const frames = (await replay()).frames;
-  assert.ok(frames.some(frame => frame.taskForces?.some(force => force.number === 4)));
+  const frame = frames.find(sample => sample.taskForces?.some(force => force.number === 4));
+  assert.ok(frame);
+  assert.deepEqual(frame.ships.find(ship => ship.id === "soryu").classification, game.bases.soryu.classification);
+  for (const id of ["akagi-kate-1", "akagi-katescout-1"]) {
+    assert.deepEqual(frame.flights.find(flight => flight.id === id).classification, game.flights[id].classification);
+  }
 });
 
 test("TF coordinates arrivals, recalculates after separation, and incorporates from current positions", () => {

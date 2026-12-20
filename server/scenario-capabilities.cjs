@@ -2,6 +2,7 @@
 
 const organization = require("./adapters/midway-1942/organization.cjs");
 const { floatplaneBase } = require("../engine/modules/aeronaval/flight-operations.js");
+const { projectClassifications } = require("./adapters/midway-1942/counters.cjs");
 
 const ids = entries => entries.map(entry => entry.id);
 
@@ -33,9 +34,23 @@ function aeronaval(context, demo, modes) {
   // The pilot's own eligibility check includes opening orders, strength and
   // provenance. Only a live room can offer an operation on a specific part.
   const candidates = [...organization.entries(context, demo).keys()];
+  const classifications = projectClassifications(scenario, bases, flights);
+  const byRole = new Map();
+  const byPrimaryRole = new Map();
+  function add(index, role, id) {
+    if (!index.has(role)) index.set(role, []);
+    index.get(role).push(id);
+  }
+  for (const [id, { roles, primaryRole }] of classifications) {
+    add(byPrimaryRole, primaryRole, id);
+    for (const role of roles) add(byRole, role, id);
+  }
   return {
     kind: demo ? "demo" : "full", modes,
     features: Object.fromEntries(Object.entries(features).filter(([, units]) => units.length)),
+    ...(classifications.size ? { classification: {
+      byRole: Object.fromEntries(byRole), byPrimaryRole: Object.fromEntries(byPrimaryRole)
+    } } : {}),
     experimental: candidates.length ? { organization: candidates } : {}
   };
 }

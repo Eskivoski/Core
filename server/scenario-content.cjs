@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { validateChart } = require("./map-chart.cjs");
+const { resolveRoles } = require("./scenario-roles.cjs");
 
 const identifier = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 const profilePath = "units/visual-profiles.json";
@@ -55,6 +56,7 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
     return fs.readFileSync(file, "utf8");
   }
   const parse = file => JSON.parse(read(file));
+  const optional = file => fs.lstatSync(path.join(root, file), { throwIfNoEntry: false }) ? parse(file) : undefined;
   const manifest = parse(scenarioDirectory + "scenario.json");
   assert.equal(manifest.id, id);
   assert.equal(manifest.schemaVersion, 1);
@@ -83,11 +85,10 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
   const map = loadAsset(manifest.map);
   if (Object.hasOwn(map, "chart")) validateChart(map);
   const objectives = loadAsset(manifest.objectives);
-  const representationFile = scenarioDirectory + "map-representation.json";
   // This presentation resource belongs to the loaded catalog, independently
   // of the simulation definition used to look up saved games.
-  const mapRepresentation = fs.lstatSync(path.join(root, representationFile), { throwIfNoEntry: false })
-    ? resolveMapRepresentation(parse(representationFile), id) : undefined;
+  const representation = optional(scenarioDirectory + "map-representation.json");
+  const mapRepresentation = representation === undefined ? undefined : resolveMapRepresentation(representation, id);
 
   const registry = new Map();
   for (const category of fs.readdirSync(path.join(root, "units"), { withFileTypes: true })) {
@@ -123,7 +124,8 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
 
   const elements = new Map();
   const counters = new Map();
-  for (const entry of content.instances(deployment)) {
+  const instances = content.instances(deployment);
+  for (const entry of instances) {
     assert.match(entry.id, identifier);
     const traceId = id + ".instance." + entry.id;
     register(traceId);
@@ -157,7 +159,9 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
     const { silhouette, id: libraryId, schemaVersion, ...unit } = registry.get(typeId);
     return [libraryId, { ...unit, ...overrides[typeId] }];
   }));
-  const scenario = { manifest, deployment, balance, map, objectives, units, artwork, elements, counters };
+  const roles = resolveRoles(optional("units/roles.json"),
+    optional(scenarioDirectory + "deployment/roles.json"), id, instances, registry);
+  const scenario = { manifest, deployment, balance, map, objectives, units, artwork, elements, counters, roles };
   if (mapRepresentation !== undefined) scenario.mapRepresentation = mapRepresentation;
   return { scenario, adapter };
 }

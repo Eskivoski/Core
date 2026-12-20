@@ -6,6 +6,7 @@ const { isDeepStrictEqual } = require("node:util");
 const { loadScenarioWithAdapter } = require("../server/scenario-content.cjs");
 const { selectAdapter } = require("../server/scenario-adapters.cjs");
 const { definitionFor } = require("../server/room-format.cjs");
+const { resolveRoles } = require("../server/scenario-roles.cjs");
 const { locations, inventory, readData, writeCopy } = require("./design-copy-files.cjs");
 const { midway, air, parseProposal, revise } = require("./design-proposal.cjs");
 const { editFiles } = require("./design-copy-json.cjs");
@@ -56,6 +57,9 @@ function designFiles(root, entries, ids) {
     const manifest = JSON.parse(utf8(bytes, key));
     if (manifest.id !== id) throw new Error("Expected scenario " + id);
     manifests.set(key, bytes);
+    for (const asset of ["deployment/roles.json", "map-representation.json"]) {
+      if (entries.has(prefix + asset)) include(prefix + asset);
+    }
     for (const field of ["deployment", "balance", "map", "objectives"]) {
       const file = manifest[field]?.file;
       if (typeof file !== "string" || !/^(?:[a-z0-9-]+\/)*[a-z0-9-]+\.json$/.test(file)) {
@@ -69,6 +73,7 @@ function designFiles(root, entries, ids) {
   }
 
   include("units/visual-profiles.json");
+  if (entries.has("units/roles.json")) include("units/roles.json");
   for (const key of entries.keys()) {
     if (!/^units\/[^/]+\/[^/]+\.json$/.test(key)) continue;
     const bytes = readData(root, entries, key);
@@ -132,6 +137,21 @@ function create(source, proposalFile, target, singleId) {
   expected.set(scenarioId, revised);
   const files = selectFiles(expected.values());
   editFiles(files, current, revised);
+  if (files.has("units/roles.json")) {
+    const instances = choose(revised.manifest).content.instances(revised.deployment);
+    const key = "scenarios/" + scenarioId + "/deployment/roles.json";
+    const overrides = files.has(key) ? JSON.parse(files.get(key)) : undefined;
+    if (overrides?.instanceOverrides) {
+      const retained = new Set(instances.map(entry => entry.id));
+      const valid = Object.entries(overrides.instanceOverrides).filter(([id]) => retained.has(id));
+      if (valid.length !== Object.keys(overrides.instanceOverrides).length) {
+        overrides.instanceOverrides = Object.fromEntries(valid);
+        files.set(key, Buffer.from(JSON.stringify(overrides, null, 2) + "\n"));
+      }
+    }
+    revised.roles = resolveRoles(JSON.parse(files.get("units/roles.json")), overrides,
+      scenarioId, instances, new Map(Object.entries(revised.units)));
+  }
 
   return writeCopy(destination, files, () => {
     const copy = loadScenarios(destination, ids);

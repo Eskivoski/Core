@@ -2,6 +2,7 @@
 
 const { randomBytes } = require("node:crypto");
 const { isDeepStrictEqual: same } = require("node:util");
+const { projectClassifications } = require("../adapters/midway-1942/counters.cjs");
 
 function actors({ sides }, { mode, hostSide }) {
   if (!sides.includes(hostSide)) throw new Error("Invalid host side");
@@ -69,15 +70,18 @@ function tick(context, room) {
   return true;
 }
 
-function project({ projectCounters }, { state, ready }, side) {
+function project({ projectCounters, scenario }, { state, ready }, side) {
   const own = units => Object.values(units).filter(unit => unit.side === side);
   const bases = own(state.bases);
   const flights = own(state.flights);
   const counters = projectCounters(bases, flights);
+  const classifications = projectClassifications(scenario, bases, flights);
   return {
     phase: state.phase, time: state.time, human: side, ready: ready[side],
-    bases: bases.map(({ id, pos, route, hp }) => ({ id, pos, route, hp, counter: counters.get(id) })),
-    flights: flights.map(({ id, type, count, base }) => ({ id, type, count, base, counter: counters.get(id) }))
+    bases: bases.map(({ id, pos, route, hp }) => ({ id, pos, route, hp,
+      counter: counters.get(id), classification: classifications.get(id) })),
+    flights: flights.map(({ id, type, count, base }) => ({ id, type, count, base,
+      counter: counters.get(id), classification: classifications.get(id) }))
   };
 }
 

@@ -28,5 +28,6 @@
   "server/scenario-adapters.cjs",
   "server/scenario-catalog.cjs",
   "server/scenario-content.cjs",
+  "server/scenario-roles.cjs",
   "server/server.cjs"
 ]

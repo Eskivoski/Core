@@ -30,7 +30,7 @@ const allowed = {
     ...["invitations", "paypal", "policy", "supabase"].map(name => "server/authorization/" + name + ".cjs"),
     "server/map-chart.cjs", "server/midway-service.cjs", "server/room-format.cjs",
     "server/rooms/midway-organization.cjs", "server/scenario-adapters.cjs",
-    "server/scenario-catalog.cjs", "server/scenario-content.cjs", "server/server.cjs"
+    "server/scenario-catalog.cjs", "server/scenario-content.cjs", "server/scenario-roles.cjs", "server/server.cjs"
   ]),
   Website: new Set([
     "cookie-preferences.js", "index.html", "midway-settings.js", "pilot-access.js", "policies.html",
@@ -93,8 +93,12 @@ function selectLibrary(root, files, expected) {
   const scenario = base + "scenario.json";
   const manifest = json(root, files, scenario);
   const selected = new Set([scenario, "Library/units/visual-profiles.json", "Library/units/naval/silhouettes/carrier.svg"]);
-  const representation = base + "map-representation.json";
-  if (Object.hasOwn(files, representation)) selected.add(representation);
+  for (const key of ["Library/units/roles.json", base + "deployment/roles.json", base + "map-representation.json"]) {
+    if (Object.hasOwn(files, key)) {
+      read(root, files, key);
+      selected.add(key);
+    }
+  }
   const assets = { deployment: "deployment/units.json", balance: "deployment/balance.json",
     map: "map.json", objectives: "objectives.json" };
   for (const [field, file] of Object.entries(assets)) {
