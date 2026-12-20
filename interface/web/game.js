@@ -183,19 +183,22 @@
       assignment && tr("counterAssignment", assignment), counterCountdown(unit, true)].filter(Boolean).join(" · ");
   }
 
-  function counterMarkup(unit, type) {
+  function counterMarkup(unit, type, inSelection = false) {
     const counter = unit.counter;
     if (!counter) return iconMarkup(type);
     const text = counterText(counter);
     const { name, assignment, part } = text;
+    const printed = inSelection && !unit.kind;
     const label = counterLabel(unit, text);
     const { face, ink } = counter.profile;
-    return '<span class="unit-counter" role="img" aria-label="' + esc(label) +
+    const countdown = printed && counterCountdown(unit);
+    return '<span class="unit-counter' + (printed ? ' printed-counter' : '') + '" role="img" aria-label="' + esc(label) +
       '" style="--counter-face:' + esc(face) + ';--counter-ink:' + esc(ink) + '">' +
       '<span class="counter-heading"><b>' + esc(name) + '</b>' +
       (part ? '<span class="counter-part">' + esc(part) + '</span>' : "") + '</span>' +
       iconMarkup(unit.island ? "island" : counter.silhouetteKey, "", true) +
-      '<span class="counter-assignment">' + esc(assignment) + '</span></span>';
+      '<span class="counter-assignment">' + esc(assignment) + '</span></span>' +
+      (countdown ? '<span class="counter-status-time" aria-hidden="true">' + esc(countdown) + '</span>' : "");
   }
 
   const aircraftBySide = {
@@ -319,6 +322,7 @@
     reportFilter = null;
     setReportFiltersOpen(false);
     selection = new Set([baseOf(game.human)]);
+    setSelectionExpanded(true);
     searchAim = null;
     shownUrgent = dismissedUrgent = null;
     expanded = new Set([baseOf(game.human), game.human === "us" ? "midway" : "tone"]);
@@ -466,6 +470,10 @@
       paused ? tr("mapPaused") : tr("mapPlay", tr(game.human));
     const visibleSide = unit => replayView === "all" || unit.side === replayView;
     const active = replay ? replay.flights.filter(visibleSide) : roster();
+    const selectedAircraft = active.filter(unit => selection.has(unit.id) && unit.counter);
+    updateHTML($("selected-aircraft"), selection.size > 1 ? selectedAircraft.map(unit =>
+      '<li>' + counterMarkup(unit, unit.type, true) + '</li>').join("") : "");
+    $("selected-aircraft").hidden = selection.size < 2 || !selectedAircraft.length;
     showUnitParts(active);
     const ships = finalFrame && replayView === game.human
       ? fleetOrder.map(id => finalFrame.ships.find(b => b.id === id))
@@ -687,6 +695,15 @@
     select(id, false);
     renderMap();
     confirmMap("chartCentered");
+  });
+
+  function setSelectionExpanded(expanded) {
+    $("selection-body").hidden = !expanded;
+    $("toggle-selection").setAttribute("aria-expanded", String(expanded));
+  }
+
+  $("toggle-selection").addEventListener("click", () => {
+    setSelectionExpanded($("selection-body").hidden);
   });
 
   $("close-selection").addEventListener("click", () => {
@@ -1059,11 +1076,13 @@
   function renderSelectionTitle(title, unit) {
     const type = unit?.type ?? shipIcon(unit?.kind, unit?.id);
     const colorClass = unit?.island ? "land-marker" : "silhouette-" + unit?.side;
-    const icon = unit?.counter ? counterMarkup(unit, type) : type ? iconMarkup(type, colorClass) : "";
-    updateHTML($("selection-title"), icon + esc(title));
+    const icon = unit?.counter ? counterMarkup(unit, type, true) : type ? iconMarkup(type, colorClass) : "";
+    updateHTML($("selection-title"), '<span>' + esc(title) + '</span>' +
+      (icon ? '<span class="selection-title-counter">' + icon + '</span>' : ""));
     // Midway orders have no declared completion deadline. Keep the counter
     // face free of a mission time and report its absence in the unit panel.
-    $("selection-mission-deadline").hidden = !unit?.counter || !(replayFrame() || game.phase === "play");
+    $("selection-mission-deadline").hidden =
+      !(unit?.counter || !$("selected-aircraft").hidden) || !(replayFrame() || game.phase === "play");
   }
 
   function partBases(flight) {
@@ -1971,6 +1990,8 @@
   function renderMap() {
     viewport.syncCanvasSize();
     canvas.classList.toggle("zoomed", camera.zoom > 1);
+    const zoomLabel = tr("mapZoomLevel", viewport.zoomLevel());
+    if ($("map-zoom-level").textContent !== zoomLabel) $("map-zoom-level").textContent = zoomLabel;
     const width = canvas.width, height = canvas.height;
     const t = projection();
     const marker = Math.min(1.2, Math.max(.83, width / 900));
@@ -2043,9 +2064,9 @@
     paintSearchPreview(route);
     overlays.push(paintCompass);
     const scaleY = height - 24;
-    const scaleMiles = t.scale > 8 ? 5 : t.scale > 4 ? 10 : 20;
-    const endX = 18 + scaleMiles * t.scale;
-    const scaleLabel = tr("mapScale", scaleMiles);
+    const scaleBar = EskivoskiInterface.mapScaleBar(t);
+    const endX = 18 + scaleBar.width;
+    const scaleLabel = tr("mapScale", scaleBar.miles);
     furniture.push({ x: 16, y: scaleY - 5, width: Math.max(endX - 14, captionWidth(scaleLabel, 11)), height: 24 });
     overlays.push(() => {
       line([{ x: 18, y: scaleY }, { x: endX, y: scaleY }], screen, mapInk);
