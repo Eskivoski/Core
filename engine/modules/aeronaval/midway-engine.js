@@ -1,6 +1,6 @@
 "use strict";
 
-function createMidwayEngine({ computerFactory, flightOperations, formationRoute, configuration, units, deployment }) {
+function createMidwayEngine({ computerFactory, flightOperations, formationRoute, configuration, units, deployment, createTaskForces }) {
   const { types: TYPES, surface, airCombat, patrol } = configuration;
   const { carrierCapacity: CARRIER_CAPACITY, shipVisualRange: visualShip, cruiserVisualRange, cruiserAA, landBase } = surface;
   const { initialInstallations, damagePerHit, runways, runwayDamage, runwayThreshold, runwayRepairDelay,
@@ -261,6 +261,17 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   }
 
   function predict(b, time) {
+    if (b.routeTimes) {
+      let from = b.pos;
+      let start = 0;
+      for (const [index, to] of b.route.entries()) {
+        const end = b.routeTimes[index];
+        if (time < end) return outward(from, to, distance(from, to) * (time - start) / (end - start));
+        from = to;
+        start = end;
+      }
+      return from;
+    }
     const view = { pos: b.pos, route: b.route.slice(), speed: b.speed, routeSpeed: b.routeSpeed };
     advanceBase(view, time);
     return view.pos;
@@ -330,7 +341,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     if (route.some(p => !inMap(p))) return null;
     const speed = Math.min(...ships.map(b => b.speed));
     if (ships.length === 1 || !route.length) {
-      return ships.map(b => ({ ...b, routeSpeed: speed, route: route.map(copy) }));
+      return ships.map(b => ({ ...b, routeTimes: undefined, routeSpeed: speed, route: route.map(copy) }));
     }
 
     const center = point(
@@ -357,7 +368,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         clamp(p.x + across.x * offset, 0, MAP.width),
         clamp(p.y + across.y * offset, 0, MAP.height)
       ));
-      return { ...b, routeSpeed: speed, route: waypoints };
+      return { ...b, routeTimes: undefined, routeSpeed: speed, route: waypoints };
     });
   }
 
@@ -383,8 +394,11 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   }
 
   // BEGIN SERVER SIMULATION
+  const taskForces = createTaskForces?.({ inMap, returnPoints: configuration.navalReturnPoints });
+
   function setCourse(s, b, route) {
     if (s.phase !== "play" || b.island || b.hp <= 0 || route.some(p => !inMap(p))) return false;
+    taskForces?.detach(s, b.side, [b.id]);
     b.followTarget = null;
     b.route = route.map(copy);
     b.routeSpeed = null;
@@ -395,6 +409,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   function setCourses(s, side, ids, route) {
     const plans = coursePlan(s, side, ids, route);
     if (!validCourses(plans)) return false;
+    taskForces?.detach(s, side, plans.map(({ id }) => id));
     for (const b of plans) {
       s.bases[b.id].followTarget = null;
       s.bases[b.id].route = b.route;
@@ -421,6 +436,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   function shadow(s, side, id, target) {
     const cruiser = s.bases[id];
     if (cruiser?.side !== side || !canShadow(s, cruiser, target)) return false;
+    taskForces?.detach(s, side, [id]);
     cruiser.followTarget = target;
     cruiser.routeSpeed = null;
     cruiser.route = [];
@@ -1882,6 +1898,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     if (s.phase !== "play") return;
     const limit = timeLimit(s);
     s.time = Math.min(limit, s.time + STEP);
+    const formationShips = taskForces?.advance(s);
     for (const b of Object.values(s.bases)) if (b.hp > 0) updateShadow(s, b);
     for (const b of Object.values(s.bases)) {
       if (b.island) {
@@ -1894,7 +1911,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
           updateRunways(s, b);
         }
       } else if (b.hp > 0) {
-        advanceBase(b, STEP);
+        if (!formationShips?.has(b.id)) advanceBase(b, STEP);
         if (facility(s, b)) b.deck = Math.min(100, b.deck + STEP * .06);
       }
     }
@@ -1914,6 +1931,12 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         if (g.state === "air" && g.elements[0].status === "air") releaseAirWave(g, carrier, hold);
       }
       s.airWaves.delete(key);
+    }
+    if (s.taskForces) {
+      for (const side of ["jp", "us"]) {
+        const sunk = Object.values(s.bases).filter(b => b.side === side && b.hp <= 0).map(({ id }) => id);
+        if (sunk.length) taskForces.detach(s, side, sunk);
+      }
     }
     const carriers = Object.values(s.bases).filter(b => b.kind === "carrier");
     const allSunk = side => carriers.filter(b => b.side === side).every(b => b.hp <= 0);
@@ -1945,7 +1968,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     scoutSeesContact: (g, e, c) => Boolean(c?.live && !e.engagement && searchCanSee({ e, g }, c.pos)) };
 
   // BEGIN SERVER SIMULATION
-  Object.assign(api, { create, attachRandom, nextAircraftNumber, normalizeLoadedMidway, start, deploy, tick, point, shadow,
+  Object.assign(api, { taskForces, create, attachRandom, nextAircraftNumber, normalizeLoadedMidway, start, deploy, tick, point, shadow,
     returnWave, sectorPoint, setCourse, setCourses, order, retargetWave, cancelOrder, score, launchCanReach });
   // END SERVER SIMULATION
   return api;

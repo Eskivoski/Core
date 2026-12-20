@@ -98,7 +98,8 @@ function validateOrganization(context, room) {
       assert.match(id, /^[a-f0-9-]{36}$/);
       assert.match(receipt.digest, /^[a-f0-9]{64}$/);
       assert.ok(receipt.status === 200 || receipt.status === 422);
-      if (receipt.status === 200) accepted++;
+      assert.ok(receipt.kind === undefined || receipt.kind === "taskForce");
+      if (receipt.status === 200 && receipt.kind === undefined) accepted++;
     }
     assert.equal(accepted, admitted[side]);
   }

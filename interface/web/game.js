@@ -1342,7 +1342,7 @@
       const fixedRadius = chart && !selected && b.hp > 0 ? 6 : radius + 4;
       const label = unitName(b.name);
       const fixedLabel = chart ? null : islandLabelBounds(p, fixedRadius, label);
-      sprites.push({ p, radius, fixed: true, fixedRadius, fixedLabel, kind: view === "jp" ? "enemy" : "own", id: b.id, type: b.kind,
+      sprites.push({ p, radius, fixed: true, fixedRadius, fixedLabel, kind: view === "jp" ? "enemy" : "own", id: b.id, type: b.kind, family: "land",
         unit: view === "jp" ? null : b, selected, color,
         draw: () => {
           if (selected) ring(p, screen, radius + 1, selectionColor);
@@ -1357,7 +1357,7 @@
     }
     const next = b.route[0];
     const heading = b.heading ?? (next ? Math.atan2(next.y - b.pos.y, next.x - b.pos.x) : 0);
-    sprites.push({ p, radius: Math.ceil(radius + 2), kind: "own", id: b.id, type: b.kind,
+    sprites.push({ p, radius: Math.ceil(radius + 2), kind: "own", id: b.id, type: b.kind, family: "naval",
       color, selected, unit: b, heading, label: unitName(b.name), fontSize: 14,
       paint: at => {
         if (selected) ring(at, screen, radius + 1, selectionColor);
@@ -1389,7 +1389,7 @@
     const scale = airIconScale(g.type) * marker;
     const radius = Math.max(13, 18 * scale + (M.TYPES[g.type].scout ? 4 : 0), (engaged ? 19 : selected ? 16 : 0) * marker + 2);
     sprites.push({ p, radius: Math.ceil(radius), iconScale: scale, kind: "own", id: g.id, type: g.type, color, selected, engaged,
-      unit: g, position: pos, heading, label: label ? unitName(M.TYPES[g.type].label) : "", fontSize: 12,
+      unit: g, family: "air", position: pos, heading, label: label ? unitName(M.TYPES[g.type].label) : "", fontSize: 12,
       paint: at => {
         if (selected) ring(at, screen, 16 * marker, selectionColor);
         if (engaged) ring(at, screen, 19 * marker, highContrast ? "#a52828" : "#ff716d", [2, 3]);
@@ -1560,10 +1560,15 @@
 
   function paintOperationalMarkers(furniture) {
     const detailed = camera.zoom >= (narrowMap() ? 7 : 6);
+    const representation = MidwayUnitConfiguration.mapRepresentation;
+    const levelIndex = viewport.zoomLevel() - 1;
+    const useCounter = family => representation
+      ? representation[family]?.[levelIndex] === "counter" : camera.zoom >= counterZoom;
+    const airCounters = useCounter("air");
     // Anchor a selected ground operation at its base. Only its counter can be
     // placed there, so overflow cannot make a parked flight appear airborne.
     const pilot = Array.isArray(game.organization?.units);
-    if (detailed || (pilot && camera.zoom >= counterZoom)) {
+    if (airCounters && (detailed || pilot)) {
       const replay = replayFrame();
       const flight = id => replay ? replay.flights.find(g => g.id === id) : game.flights[id];
       const selected = selection.size === 1 && flight(first());
@@ -1585,14 +1590,14 @@
           !sprites.some(sprite => sprite.id === id);
         if (!countdown && !organized) continue;
         const base = sprites.find(sprite => sprite.kind === "own" && sprite.id === unit.base);
-        if (base) sprites.push({ p: base.p, kind: "own", unit, id, type: unit.type, color: factionColor[unit.side],
+        if (base) sprites.push({ p: base.p, kind: "own", unit, id, type: unit.type, family: "air", color: factionColor[unit.side],
           selected: selection.has(id), counterOnly: true, organized, countdown });
       }
     }
     const area = { x: 0, y: 0, width: canvas.width, height: canvas.height };
     const visible = sprites.filter(sprite => contains(area, sprite.p));
     if (detailed) for (const sprite of visible) {
-      if (sprite.unit?.counter) sprite.countdown ??= counterCountdown(sprite.unit);
+      if (sprite.unit?.counter && useCounter(sprite.family)) sprite.countdown ??= counterCountdown(sprite.unit);
     }
     const anchors = visible.map(sprite => ({ sprite, box: centeredBox(sprite.p, sprite.fixed ? 2 * sprite.fixedRadius + 2 : 6) }));
     for (const { sprite, box } of anchors) if (sprite.fixed) {
@@ -1605,10 +1610,11 @@
     const counters = new Set();
     const priority = sprite => 8 * Number(Boolean(sprite.selected)) + 4 * Number(Boolean(sprite.engaged)) +
       2 * Number(Boolean(sprite.countdown)) + Number(Boolean(sprite.label));
-    const stacks = camera.zoom >= counterZoom ? stackCandidates(visible, priority) : null;
+    const stacks = airCounters ? stackCandidates(visible, priority) : null;
     const rank = sprite => priority(sprite) * 2 + (stacks?.has(sprite) ? 1 : 0);
     // Keep ordering independent of screen position and snapshot iteration order.
-    const ordered = visible.filter(sprite => !sprite.fixed || sprite.countdown).sort((a, b) => rank(b) - rank(a) ||
+    const ordered = visible.filter(sprite => !sprite.fixed || sprite.countdown ||
+      (representation && sprite.unit?.counter && useCounter(sprite.family))).sort((a, b) => rank(b) - rank(a) ||
       (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     for (const sprite of ordered) {
       if (sprite.covered) continue;
@@ -1630,7 +1636,7 @@
         x: Math.max(markerInset + halfWidth, Math.min(canvas.width - markerInset - halfWidth, p.x + offset.x)),
         y: Math.max(markerInset + halfHeight, Math.min(canvas.height - markerInset - halfHeight, p.y + offset.y))
       });
-      if (sprite.unit?.counter && camera.zoom >= counterZoom && !counters.has(sprite.id)) {
+      if (sprite.unit?.counter && useCounter(sprite.family) && !counters.has(sprite.id)) {
         const placeCounter = (detail, stack) => {
           const layout = counterLayout(sprite, detail, stack);
           const width = layout.width + 2 + layout.depth;
@@ -1658,7 +1664,16 @@
         const stack = stacks?.get(sprite);
         if (stack && ((detailed && placeCounter(true, stack)) || placeCounter(false, stack))) continue;
         if (detailed && placeCounter(true)) continue;
-        if (!sprite.fixed && (!sprite.counterOnly || sprite.organized) && placeCounter(false)) continue;
+        if ((!sprite.fixed || representation) && (!sprite.counterOnly || sprite.organized) && placeCounter(false)) continue;
+        if (representation && !sprite.fixed && !sprite.counterOnly) {
+          // Keep the declared symbol when there is no collision-free slot.
+          const layout = counterLayout(sprite, false);
+          const at = displacedPoint({ x: 0, y: 0 }, layout.width / 2 + 1, layout.height / 2 + 3);
+          const box = centeredBox(at, layout.width + 2, layout.height + 5);
+          mark(box, at, () => paintCounter(sprite, { x: box.x + 1, y: box.y + 1 }, layout), true);
+          counters.add(sprite.id);
+          continue;
+        }
       }
       if (sprite.fixed || sprite.counterOnly) continue;
 

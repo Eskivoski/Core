@@ -2,6 +2,7 @@
   "engine/modules/aeronaval/flight-operations.js",
   "engine/modules/aeronaval/formation-route.js",
   "engine/modules/aeronaval/midway-engine.js",
+  "engine/modules/aeronaval/naval-task-forces.js",
   "interface/web/engine.js",
   "interface/web/favicon.ico",
   "interface/web/game.js",

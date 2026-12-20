@@ -30,19 +30,28 @@ const sources = {
   Library: [
     /^(scenarios|units)\/.+\.(md|svg|js|html)$/,
     /^units\/(visual-profiles|(air|land|naval)\/[\w-]+)\.json$/,
-    /^scenarios\/(midway-1942|battle-of-britain-1940)\/(scenario|objectives|map|deployment\/(balance|units))\.json$/
+    /^scenarios\/(midway-1942|battle-of-britain-1940)\/(scenario|objectives|map|map-representation|deployment\/(balance|units))\.json$/
   ]
 };
 
-// Only these two Library blobs need exceptions for spaces or PNG. The
-// companion SVG already passes the standard source checks.
+// Each exception names a reviewed Library blob, not a directory.
 const libraryPathExceptions = new Set([
   "scenarios/Battle of Britain v.2/Dia-del-Aguila-Jugable-v22.html",
+  "scenarios/Battle of Britain v.2/La-Batalla-de-Inglaterra-v.24.html",
+  "scenarios/Battle of Britain v.2/La-Batalla-de-Inglaterra-v.28.html",
+  "scenarios/Battle of Britain v.2/La-Batalla-de-Inglaterra-v.29.html",
+  "scenarios/Battle of Britain v.2/La-Batalla-de-Inglaterra-v.30.html",
+  "scenarios/Battle of Britain v.2/La-Batalla-de-Inglaterra-v.31.html",
   "scenarios/desert-war/assets/La-Guerra-del-Desierto-mapa-v3-ETOPO1.png"
+]);
+const libraryCatalogs = new Set([
+  "units/roles.json",
+  "units/naval-visual-priorities.json",
+  "scenarios/midway-1942/deployment/roles.json"
 ]);
 
 function checkPath(name, relative) {
-  if (name === "Library" && libraryPathExceptions.has(relative)) return;
+  if (name === "Library" && (libraryPathExceptions.has(relative) || libraryCatalogs.has(relative))) return;
   for (const part of relative.split("/")) {
     if (!/^[\w-][\w.-]*$/.test(part) || part.endsWith(".") ||
         /^(con|prn|aux|nul|com\d|lpt\d|node_modules|private|secrets?|credentials?|tmp|output|saves)(\.|$)/i.test(part)) {

@@ -380,7 +380,7 @@ async function exercise(browser, session, width, height, observations, side = "u
 
 test("G02 selects one projected Midway stack member without orders in play and replay",
   { skip: !process.env.CHROME_BIN }, async t => {
-    const session = await setup(t);
+    const session = await setup(t, { legacyPresentation: true });
     const browser = await require("playwright").chromium.launch({ executablePath: process.env.CHROME_BIN });
     t.after(() => browser.close());
     const observations = [];

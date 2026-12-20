@@ -115,10 +115,10 @@ function responses(seed, steps) {
   return { live, end, replay };
 }
 
-async function setup(t) {
+async function setup(t, options) {
   const scenario = loadScenario(library, midway);
   assert.ok(scenario.map.chart, "Use Library M04");
-  const server = await fixture(t);
+  const server = await fixture(t, options);
   const us = await server.login("host"), jp = await server.login("one");
   const { data: { id } } = await server.request("/pilot/api/partidas", us,
     { scenarioId: midway, mode: "pvp", side: "us", speed: 1 }, 201);

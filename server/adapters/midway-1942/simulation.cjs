@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const createMidwayEngine = require("../../../engine/modules/aeronaval/midway-engine.js");
 const flightOperations = require("../../../engine/modules/aeronaval/flight-operations.js");
 const formationRoute = require("../../../engine/modules/aeronaval/formation-route.js");
+const { createTaskForces } = require("../../../engine/modules/aeronaval/naval-task-forces.js");
 const computerFactory = require("./computer.cjs");
 const { sides, validateDefinition } = require("./content.cjs");
 const { createRecovery } = require("./recovery.cjs");
@@ -110,12 +111,20 @@ function createSimulation(scenario) {
     types: clientTypes,
     surface: { carrierCapacity, shipVisualRange, cruiserVisualRange, landBase: { initialInstallations, runwayThreshold } }
   };
-  const engine = createMidwayEngine({ units, deployment, computerFactory, flightOperations, formationRoute,
-    configuration: { map: clientConfig.map, objectives, types: serverTypes,
+  const navalReturnPoints = map.navalReturnPoints ?? {};
+  assert.equal(Object.getPrototypeOf(navalReturnPoints), Object.prototype, "Invalid naval return points");
+  for (const [side, pos] of Object.entries(navalReturnPoints)) {
+    assert.ok(sides.includes(side) && Number.isFinite(pos?.x) && Number.isFinite(pos?.y) &&
+      pos.x >= 0 && pos.x <= map.width && pos.y >= 0 && pos.y <= map.height,
+    "Invalid naval return point for " + side);
+  }
+  const engine = createMidwayEngine({ units, deployment, computerFactory, flightOperations, createTaskForces, formationRoute,
+    configuration: { map: clientConfig.map, navalReturnPoints, objectives, types: serverTypes,
       surface: balance.surface, airCombat: balance.airCombat, patrol } });
   // Only the client gets the validated presentation layers. Keep the engine
   // map and the original definition (including an absent chart) intact.
   if (map.chart) clientConfig.map = { ...clientConfig.map, chart: map.chart };
+  if (scenario.mapRepresentation !== undefined) clientConfig.mapRepresentation = scenario.mapRepresentation;
 
   return {
     engine,

@@ -17,6 +17,7 @@ const site = "Website/" + inventory;
 const service = "Core/server/midway-service.cjs";
 const settings = "Website/midway-settings.js";
 const installed = "Website/pilot-settings.js";
+const representation = "Library/scenarios/midway-1942/map-representation.json";
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const bytes = (root, key) => fs.readFileSync(path.join(root, key));
 const read = (root, key = "manifest.json") => JSON.parse(bytes(root, key));
@@ -161,6 +162,36 @@ test("V05 accepts only the two exact inventory paths and build requires the exte
   const collision = "Core/server/Server.cjs";
   const digest = edit(dir, {}, m => { m.files[collision] = m.files["Core/server/server.cjs"]; });
   build(dir, digest, out, /Path collision/);
+});
+
+test("V05 admits the reviewed Library paths and L03 copies only the map representation", () => {
+  const dir = copy(source, "map representation");
+  const data = { schemaVersion: 1, scenarioId: "midway-1942",
+    families: { naval: [{ from: 1, through: 9, mode: "counter" }] } };
+  const sourceOnly = [
+    ...[24, 28, 29, 30, 31].map(version =>
+      "Library/scenarios/Battle of Britain v.2/La-Batalla-de-Inglaterra-v." + version + ".html"),
+    "Library/units/roles.json",
+    "Library/units/naval-visual-priorities.json",
+    "Library/scenarios/midway-1942/deployment/roles.json"
+  ];
+  const digest = edit(dir, {
+    ...Object.fromEntries(sourceOnly.map(key => [key, key.endsWith(".html") ? "<!doctype html>" : {}])),
+    [representation]: data
+  });
+  verify(dir, digest, null, "pilot-release");
+  const out = local("runtime map representation");
+  const result = build(dir, digest, out);
+  assert.deepEqual(verify(out, result.manifestSha256), result);
+  assert.deepEqual(bytes(out, representation), bytes(dir, representation));
+  assert.equal(read(out).scenario.definition.sha256, midway);
+  for (const key of sourceOnly) assert.equal(fs.existsSync(path.join(out, key)), false);
+
+  const unreviewed = sourceOnly[0].replace("24.html", "25.html");
+  verify(dir, edit(dir, { [unreviewed]: "<!doctype html>" }), /Unsafe source path in Library/, "pilot-release");
+  edit(dir, { [unreviewed]: null });
+  const invalid = edit(dir, { [representation]: { ...data, scenarioId: "other" } });
+  build(dir, invalid, local("invalid map representation"), /Map representation scenario ID/);
 });
 
 test("inventories reject instructions, missing files, collisions, previews and valid development material", () => {

@@ -81,7 +81,8 @@ function validHistory(history, state, deployment, retired, engine) {
           (group.origin !== undefined && group.origin !== flight.origin)) return false;
       flights.add(group.id);
     }
-    if (!grouping.validFrame(frame, engine, Boolean(retired))) return false;
+    if (!grouping.validFrame(frame, engine, Boolean(retired)) ||
+        !engine.taskForces.validFrame(frame, sides, Boolean(retired))) return false;
     if (required) {
       for (const id of required) if (!flights.has(id)) return false;
       required = flights;
@@ -105,6 +106,10 @@ function createRecovery(scenario, engine, validateOrganization) {
     if (!scenario.manifest.modes.includes(room.mode) || !sides.includes(room.hostSide) ||
         !isRecord(room.seats?.[room.hostSide]) || !validState(room.state, room.mode, scenario, retired)) {
       throw new Error("Invalid Midway room or state for this definition");
+    }
+    if ((!validateOrganization && (Object.hasOwn(room.state, "taskForces") ||
+        Object.hasOwn(room.state, "nextTaskForce"))) || !engine.taskForces.valid(room.state, sides)) {
+      throw new Error("Invalid Midway task forces");
     }
     if (!validHistory(room.history, room.state, scenario.deployment, retired, engine)) throw new Error("Invalid Midway replay history");
     engine.attachRandom(room.state);

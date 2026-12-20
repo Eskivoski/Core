@@ -21,8 +21,8 @@ const fail = message => { throw new Error(message); };
 // inherits permission from an existing file.
 const allowed = {
   Core: new Set([
-    "engine/modules/aeronaval/formation-route.js",
-    "engine/modules/aeronaval/flight-operations.js", "engine/modules/aeronaval/midway-engine.js",
+    "engine/modules/aeronaval/flight-operations.js", "engine/modules/aeronaval/formation-route.js",
+    "engine/modules/aeronaval/midway-engine.js", "engine/modules/aeronaval/naval-task-forces.js",
     "interface/web/engine.js", "interface/web/favicon.ico", "interface/web/game.js",
     "interface/web/index.html", "interface/web/interface.js", "interface/web/text.js",
     ...["computer", "content", "counters", "operational-groups", "organization", "organization-recovery",
@@ -93,6 +93,8 @@ function selectLibrary(root, files, expected) {
   const scenario = base + "scenario.json";
   const manifest = json(root, files, scenario);
   const selected = new Set([scenario, "Library/units/visual-profiles.json", "Library/units/naval/silhouettes/carrier.svg"]);
+  const representation = base + "map-representation.json";
+  if (Object.hasOwn(files, representation)) selected.add(representation);
   const assets = { deployment: "deployment/units.json", balance: "deployment/balance.json",
     map: "map.json", objectives: "objectives.json" };
   for (const [field, file] of Object.entries(assets)) {
