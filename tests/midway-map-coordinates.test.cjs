@@ -89,18 +89,23 @@ function observe() {
   proto.fillText = function (text, x, y, ...args) {
     if (this.canvas.id === "map" && window.ink) {
       const m = this.measureText(text);
+      const { a, d, e, f } = this.getTransform();
       const halo = this.lineWidth / 2;
-      window.ink.push({ text, cx: x, cy: y, align: this.textAlign, x: x - m.actualBoundingBoxLeft - halo,
-        y: y - m.actualBoundingBoxAscent - halo, width: m.actualBoundingBoxLeft + m.actualBoundingBoxRight + halo * 2,
-        height: m.actualBoundingBoxAscent + m.actualBoundingBoxDescent + halo * 2 });
+      const squeeze = args.length ? Math.min(1, args[0] / m.width) : 1;
+      window.ink.push({ text, cx: a * x + e, cy: d * y + f, align: this.textAlign,
+        x: a * (x - squeeze * m.actualBoundingBoxLeft - halo) + e,
+        y: d * (y - m.actualBoundingBoxAscent - halo) + f,
+        width: a * (squeeze * (m.actualBoundingBoxLeft + m.actualBoundingBoxRight) + halo * 2),
+        height: d * (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent + halo * 2) });
     }
     return fill.call(this, text, x, y, ...args);
   };
 }
 
 function instrument(source) {
-  return source.replace("function renderMap() {", "$& window.ink = []; window.background = null;")
+  return source.replace("function renderMap() {", "$& window.ink = []; window.cards = []; window.background = null;")
     .replace("function paintOperationalMarkers(furniture, symbolMetrics) {", "$& window.furniture = furniture;")
+    .replace("function paintCounter(sprite, box, layout) {", "$& window.cards.push(sprite.bounds);")
     .replace("\n  localizePage();", `
   window.zoomTo = target => viewport.zoomWithButton(target / camera.zoom, resetZoom, renderMap);
   window.sample = () => {
@@ -115,7 +120,7 @@ function instrument(source) {
         }
       }
     }
-    return { x, y, scale, zoom: camera.zoom, selected: [...selection], ink, furniture,
+    return { x, y, scale, zoom: camera.zoom, selected: [...selection], ink, furniture, cards,
       width: canvas.width, height: canvas.height, hash: MidwayIdentity.definition.sha256,
       marks: sprites.map(({ id, p, bounds }) => ({ id, p, bounds })) };
   };
@@ -127,12 +132,11 @@ const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b
 // Invert the azimuthal equidistant projection at the actual margin. This
 // checks both the formatted value and its location without using crossing().
 function measure(view) {
-  const { x, y, scale, ink, marks, furniture, width, height } = view;
+  const { x, y, scale, ink, cards, furniture, width, height } = view;
   const left = Math.max(0, x), right = Math.min(width, x + 275 * scale);
   const top = Math.max(0, y), bottom = Math.min(height, y + 200 * scale);
   const coordinates = ink.filter(l => l.text.includes("°"));
   const labels = ink.filter(l => !coordinates.includes(l));
-  const cards = marks.map(m => m.bounds).filter(b => b && b.height >= 67);
   const issues = [];
   const rad = Math.PI / 180, lat = 28.2 * rad;
   for (const [i, l] of coordinates.entries()) {
@@ -221,7 +225,9 @@ test("Midway coordinates clear operational marks and follow the grid through zoo
           assert(Math.abs(view.zoom - target) < .00001);
           assert.deepEqual(view.selected, [unit]);
           assert(view.marks.some(m => m.id === unit && m.bounds));
-          if (!dense && target > near) assert(view.ink.some(l => l.text === "Cubierta 10:15"));
+          if (!dense && target > near) {
+            assert.equal(view.ink.some(l => l.text === "Cubierta 10:15"), Boolean(baseline));
+          }
         }
         const start = await page.evaluate(() => window.sample());
         const rect = await map.boundingBox();

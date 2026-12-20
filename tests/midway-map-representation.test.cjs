@@ -166,13 +166,16 @@ async function chartRooms(server, cookie, cases) {
     const state = saved.state;
     const { shipId, flightId } = mapUnits[side];
     const ship = state.bases[shipId];
-    const flight = state.flights[flightId];
-    const pos = { x: 137.5, y: 110 };
+    for (const flight of Object.values(state.flights)) if (flight.state === "air") {
+      Object.assign(flight, { state: "ready", elements: [] });
+    }
     Object.assign(ship, { pos: { x: 137.5, y: 90 }, route: [] });
-    Object.assign(flight, { state: "air", count: 7, sorties: 1, elements: [
+    const airborne = (flight, pos) => Object.assign(flight, { state: "air", sorties: 1, elements: [
       { id: flight.id + "-1", group: flight.id, status: "air", pos, heading: 0,
-        count: 7, fuel: 80, kind: "patrol", route: [], returning: false, engagement: null }
+        count: flight.count, fuel: 80, kind: "patrol", route: [], returning: false, engagement: null }
     ] });
+    airborne(state.flights[flightId], { x: 137.5, y: 110 });
+    if (side === "us") airborne(state.flights["midway-marauder-1"], { x: 151, y: 108 });
     state.time = 12;
     if (replay) {
       const frame = {
@@ -261,7 +264,7 @@ test("Chrome paints scenario modes in play and replay at the same zoom levels",
     assert.deepEqual(errors, []);
   });
 
-test("The Library modes paint selectable naval counters and air icons for both sides",
+test("The Library modes scale and layer selectable symbols in play and replay",
   { skip: !process.env.CHROME_BIN || !fs.existsSync(path.join(library, scenarioPath, filename)) }, async t => {
     const server = await fixture(t);
     const cookie = await server.login("host");
@@ -280,14 +283,37 @@ test("The Library modes paint selectable naval counters and air icons for both s
     await context.route(url => url.origin !== server.origin, route => route.abort());
     await context.route("**/game.js", async route => {
       const response = await route.fetch();
-      await route.fulfill({ response, body: instrument(await response.text()) });
+      const source = instrument(await response.text()).replace("function drawMarkers(furniture, placed, ordered, guides, visible, coordinates) {", `$&
+        window.mapPaint = [];
+        for (const sprite of visible) {
+          if (!sprite.draw) continue;
+          const draw = sprite.draw;
+          sprite.draw = () => {
+            window.mapPaint.push({ id: sprite.id, p: sprite.p, onAnchor: sprite.onAnchor, bounds: sprite.bounds });
+            draw();
+          };
+        }`).replace("const markers = paintOperationalMarkers(furniture, symbolMetrics);", `
+        window.mapMetrics = { counterWidth: symbolMetrics.tokenWidth };
+        if (window.mapCrossing) {
+          const { shipId, flightId, offset = 0 } = window.mapCrossing;
+          const { x, y } = sprites.find(sprite => sprite.id === shipId).p;
+          sprites.find(sprite => sprite.id === flightId).p = { x: x + offset, y };
+        }
+        window.setAirMode = mode => {
+          MidwayUnitConfiguration.mapRepresentation.air.fill(mode);
+          renderMap();
+        };
+        window.redrawMap = renderMap;
+        const markers = paintOperationalMarkers(furniture, symbolMetrics);`);
+      await route.fulfill({ response, body: source });
     });
     const [name, value] = cookie.split("=");
     await context.addCookies([{ name, value, url: server.origin }]);
     const page = await context.newPage();
 
-    for (const { id, side, replay } of rooms) {
-      await t.test(side + (replay ? " replay" : " play"), async () => {
+    for (const { id, side, replay } of rooms) for (const [width, height] of [[1440, 900], [390, 844]]) {
+      await t.test([side, replay ? "replay" : "play", width].join(" "), async () => {
+        await page.setViewportSize({ width, height });
         await page.goto(server.origin + "/pilot/partida/" + id + "?scenarioId=" + midway);
         await page.locator("#game-area").waitFor();
         if (replay) {
@@ -298,12 +324,17 @@ test("The Library modes paint selectable naval counters and air icons for both s
         }
         const { shipId, flightId } = mapUnits[side];
         // Selection changes marker priority on the next map paint.
-        const read = () => page.evaluate(() => new Promise(resolve =>
-          requestAnimationFrame(() => resolve(window.t06f()))));
+        const read = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve({
+          ...window.t06f(), paints: window.mapPaint, metrics: window.mapMetrics
+        }))));
         const map = page.locator("#map");
         for (let level = 1; level <= 9; level++) {
           const view = await read();
-          assert.ok(view.cards.some(card => card.id === shipId), "Expected naval counter at level " + level);
+          const ship = view.cards.find(card => card.id === shipId);
+          assert.ok(ship, "Expected naval counter at level " + level);
+          assert.equal(ship.width, view.metrics.counterWidth);
+          assert.ok(ship.lines.every(line => line.align === "left" || line.y < 20));
+          assert.ok(!ship.lines.some(line => /\d+:\d\d/.test(line.text)));
           assert.ok(!view.cards.some(card => card.id === flightId), "Air counters are disabled");
           for (const unitId of [shipId, flightId]) {
             const painted = await read();
@@ -314,6 +345,49 @@ test("The Library modes paint selectable naval counters and air icons for both s
               y: (bounds.y + bounds.height / 2) * rect.height / painted.height } });
             assert.deepEqual((await read()).selected, [unitId]);
           }
+          await page.evaluate(ids => {
+            window.mapCrossing = ids;
+            window.redrawMap();
+          }, { shipId, flightId });
+          const crossing = await read();
+          const shipIndex = crossing.paints.findIndex(mark => mark.id === shipId);
+          const flightIndex = crossing.paints.findIndex(mark => mark.id === flightId);
+          assert.ok(shipIndex >= 0 && flightIndex > shipIndex, "Air paints above the ship");
+          const air = crossing.paints[flightIndex];
+          assert.deepEqual(air.p, crossing.paints[shipIndex].p);
+          assert.equal(air.onAnchor, true);
+          assert.equal(air.bounds.x + air.bounds.width / 2, air.p.x);
+          assert.equal(air.bounds.y + air.bounds.height / 2, air.p.y);
+
+          const screenshots = process.env.MAP_SCREENSHOTS;
+          await page.evaluate(() => window.setAirMode("counter"));
+          const alternate = await read();
+          const airCard = alternate.cards.find(card => card.id === flightId);
+          assert.ok(airCard);
+          assert.equal(airCard.width, alternate.metrics.counterWidth);
+          assert.equal(airCard.x + airCard.width / 2, air.p.x);
+          assert.equal(airCard.y + airCard.height / 2, air.p.y);
+          assert.equal(airCard.silhouette, side === "us" ? "#fffaf0" : "#ffe5ba");
+          if (side === "us") {
+            assert.equal(alternate.cards.find(card => card.id === "midway-marauder-1")?.silhouette, "#fffaf0");
+          }
+          assert.ok(!airCard.lines.some(line => /\d+:\d\d/.test(line.text)));
+          assert.ok(alternate.paints.findIndex(mark => mark.id === flightId) >
+            alternate.paints.findIndex(mark => mark.id === shipId));
+          if (screenshots && !replay && level === 6) {
+            await page.evaluate(() => {
+              window.mapCrossing.offset = window.mapMetrics.counterWidth * .4;
+              window.redrawMap();
+            });
+            await map.screenshot({ path: path.join(screenshots, side + "-" + width + "-counters.png") });
+            await page.evaluate(() => window.setAirMode("icon"));
+            await map.screenshot({ path: path.join(screenshots, side + "-" + width + "-icons.png") });
+          }
+          await page.evaluate(() => {
+            window.mapCrossing = null;
+            window.setAirMode("icon");
+          });
+          assert.ok(!(await read()).cards.some(card => card.id === flightId), "Restoring the icon removes the air counter");
           if (level < 9) await page.locator("#zoom-in").press("Enter");
         }
       });

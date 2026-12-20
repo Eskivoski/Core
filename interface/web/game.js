@@ -105,6 +105,24 @@
     (kind === "carrier" || kind === "cruiser") && Object.hasOwn(japaneseShipNames, id) ? id : kind;
   const reconMark = { x: 14.5, y: -14.5, radius: 2.5 };
   const profileFor = type => type === "sbdScout" ? "sbd" : type === "kateScout" ? "kate" : type;
+  const silhouetteSizes = new Map();
+
+  function mapIconScale(type, extent, fallback) {
+    const shape = profileFor(type);
+    if (!extent || !paths[shape]) return fallback;
+    if (!silhouetteSizes.has(shape)) {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      const path = document.createElementNS(svg.namespaceURI, "path");
+      svg.style.cssText = "position:absolute;visibility:hidden;width:0;height:0";
+      path.setAttribute("d", profiles[shape]);
+      svg.append(path);
+      document.body.append(svg);
+      const { width, height } = path.getBBox();
+      svg.remove();
+      silhouetteSizes.set(shape, Math.max(width, height));
+    }
+    return extent / silhouetteSizes.get(shape);
+  }
 
   function iconMarkup(type, cssClass = "", counter = false) {
     const shape = counter ? type : profileFor(type);
@@ -1406,9 +1424,10 @@
     const heading = b.heading ?? (next ? Math.atan2(next.y - b.pos.y, next.x - b.pos.x) : 0);
     sprites.push({ p, radius: Math.ceil(radius + 2), kind: "own", id: b.id, type: b.kind, family: "naval",
       color, selected, unit: b, heading, label: unitName(b.name), fontSize: 14,
-      paint: at => {
+      paint: (at, extent) => {
         if (selected) ring(at, screen, radius + 1, selectionColor);
-        paintIcon(shipIcon(b.kind, b.id), at, heading, color, iconScale);
+        const type = shipIcon(b.kind, b.id);
+        paintIcon(type, at, heading, color, mapIconScale(type, extent, iconScale));
       } });
   }
 
@@ -1437,10 +1456,10 @@
     const radius = Math.max(13, 18 * scale + (M.TYPES[g.type].scout ? 4 : 0), (engaged ? 19 : selected ? 16 : 0) * marker + 2);
     sprites.push({ p, radius: Math.ceil(radius), iconScale: scale, kind: "own", id: g.id, type: g.type, color, selected, engaged,
       unit: g, family: "air", position: pos, heading, label: label ? unitName(M.TYPES[g.type].label) : "", fontSize: 12,
-      paint: at => {
+      paint: (at, extent) => {
         if (selected) ring(at, screen, 16 * marker, selectionColor);
         if (engaged) ring(at, screen, 19 * marker, highContrast ? "#a52828" : "#ff716d", [2, 3]);
-        paintIcon(g.type, at, heading ?? 0, color, scale);
+        paintIcon(g.type, at, heading ?? 0, color, mapIconScale(g.type, extent, scale), extent ? "#fffaf0" : oceanColor);
       } });
   }
 
@@ -1537,6 +1556,10 @@
   }
 
   function paintCounter(sprite, box, layout) {
+    if (layout.scale) {
+      paintChartCounter(sprite, box, layout);
+      return;
+    }
     const { x, y } = box;
     const { name, assignment, part, countdown, titleFont, partFont, baseFont, clockFont, padding, width, height, detailed } = layout;
     const counter = sprite.unit.counter;
@@ -1605,6 +1628,81 @@
     ctx.restore();
   }
 
+  function chartCounterLayout(sprite, width, stack) {
+    const { name, assignment, part } = counterText(sprite.unit.counter);
+    const badge = stack && tr("stackSize", stack.members.length);
+    return { name, assignment, part, width, height: width * 62 / 68, scale: width / 68,
+      badge, depth: stack ? (stack.members.length > 2 ? 10 : 5) : 0 };
+  }
+
+  function chartCounterBounds(face, { scale, depth }) {
+    return { x: face.x - scale, y: face.y - scale, width: face.width + (2 + depth) * scale,
+      height: face.height + (4 + depth) * scale };
+  }
+
+  function paintChartCounter(sprite, { x, y }, { name, assignment, part, scale, depth, badge }) {
+    const { profile: { face, ink }, silhouetteKey } = sprite.unit.counter;
+    const silhouette = paths[sprite.unit.island ? "island" : silhouetteKey];
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    for (let offset = depth; offset >= 0; offset -= 5) {
+      ctx.beginPath();
+      ctx.roundRect(offset, offset + 3, 68, 62, 4);
+      ctx.fillStyle = "#342c24";
+      ctx.fill();
+      if (offset > 0) {
+        ctx.beginPath();
+        ctx.roundRect(offset, offset, 68, 62, 4);
+        ctx.fillStyle = face;
+        ctx.fill();
+      }
+    }
+    ctx.beginPath();
+    ctx.roundRect(0, 0, 68, 62, 4);
+    ctx.fillStyle = face;
+    ctx.fill();
+    const finish = ctx.createLinearGradient(0, 0, 50, 62);
+    finish.addColorStop(0, "#ffffff36");
+    finish.addColorStop(.42, "#ffffff00");
+    finish.addColorStop(1, "#39230e46");
+    ctx.fillStyle = finish;
+    ctx.fill();
+    ctx.lineWidth = sprite.selected || sprite.engaged ? 2 : 1;
+    ctx.strokeStyle = sprite.selected ? selectionColor : sprite.engaged ? "#ff716d" : "#534330";
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.roundRect(2, 2, 64, 58, 3);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "#ffffff65";
+    ctx.stroke();
+    ctx.fillStyle = ink;
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
+    const edgeLabel = badge || part;
+    ctx.font = "bold 13px Arial";
+    ctx.fillText(name, 5, 15, edgeLabel ? 39 : 58);
+    if (edgeLabel) {
+      ctx.textAlign = "right";
+      ctx.font = "bold 12px Arial";
+      ctx.fillText(edgeLabel, 63, 15, 17);
+    }
+    ctx.textAlign = "left";
+    ctx.font = "13px Arial";
+    if (assignment) ctx.fillText(assignment, 5, 55, 36);
+    // The projected Midway orders have no mission deadline. This corner stays blank.
+    if (silhouette) {
+      const angle = sprite.heading ?? 0;
+      const extent = sprite.family === "naval" ? 38 * Math.abs(Math.sin(angle)) + 20 * Math.abs(Math.cos(angle)) : 36;
+      const iconScale = Math.min(1.25, 28 / extent);
+      ctx.translate(34, 32);
+      ctx.rotate(angle);
+      ctx.scale(iconScale, iconScale);
+      ctx.fill(silhouette);
+    }
+    ctx.restore();
+  }
+
   function paintOperationalMarkers(furniture, symbolMetrics) {
     const detailed = camera.zoom >= (narrowMap() ? 7 : 6);
     const representation = MidwayUnitConfiguration.mapRepresentation;
@@ -1641,15 +1739,18 @@
     }
     const area = { x: 0, y: 0, width: canvas.width, height: canvas.height };
     const visible = sprites.filter(sprite => contains(area, sprite.p));
-    if (detailed) for (const sprite of visible) {
+    if (detailed && !representation) for (const sprite of visible) {
       if (sprite.unit?.counter && useCounter(sprite.family)) sprite.countdown ??= counterCountdown(sprite.unit);
     }
-    const anchors = visible.map(sprite => ({ sprite, box: centeredBox(sprite.p, sprite.fixed ? 2 * sprite.fixedRadius + 2 : 6) }));
+    const isAirOverlay = sprite => Boolean(representation && (sprite.family === "air" || sprite.contactKind === "air"));
+    const anchors = visible.filter(sprite => !isAirOverlay(sprite))
+      .map(sprite => ({ sprite, box: centeredBox(sprite.p, sprite.fixed ? 2 * sprite.fixedRadius + 2 : 6) }));
     for (const { sprite, box } of anchors) if (sprite.fixed) {
       furniture.push(box);
       if (sprite.fixedLabel) furniture.push(sprite.fixedLabel);
     }
     const placed = [];
+    const airBounds = [];
     const symbols = new Map();
     const guides = [];
     const counters = new Set();
@@ -1664,6 +1765,27 @@
     for (const sprite of ordered) {
       if (sprite.covered) continue;
       const { p, radius, label, fontSize } = sprite;
+      if (isAirOverlay(sprite)) {
+        sprite.airOverlay = true;
+        const stack = stacks?.get(sprite);
+        if (airCounters && sprite.unit?.counter) {
+          const layout = chartCounterLayout(sprite, symbolMetrics.tokenWidth, stack);
+          const face = centeredBox(p, layout.width, layout.height);
+          if (stack) {
+            sprite.stack = stack;
+            sprite.engaged = stack.members.some(member => member.engaged);
+            for (const member of stack.members) if (member !== sprite) member.covered = true;
+          }
+          sprite.bounds = chartCounterBounds(face, layout);
+          sprite.draw = () => paintCounter(sprite, face, layout);
+        } else {
+          sprite.bounds = centeredBox(p, radius * 2);
+          sprite.draw = () => sprite.paint(p, symbolMetrics.silhouetteExtent);
+        }
+        airBounds.push(sprite.bounds);
+        sprite.onAnchor = true;
+        continue;
+      }
       const free = (box, at, onAnchor, clearGuide) => withinMap(box) && !furniture.some(other => overlaps(box, other)) &&
         !placed.some(other => overlaps(box, other) || (clearGuide && !onAnchor && crosses(other, p, at))) &&
         !(clearGuide && guides.some(guide => crosses(box, guide.p, guide.at))) &&
@@ -1682,6 +1804,24 @@
         y: Math.max(markerInset + halfHeight, Math.min(canvas.height - markerInset - halfHeight, p.y + offset.y))
       });
       if (sprite.unit?.counter && useCounter(sprite.family) && !counters.has(sprite.id)) {
+        if (representation && sprite.family === "naval") {
+          const layout = chartCounterLayout(sprite, symbolMetrics.tokenWidth);
+          const place = (at, onAnchor) => {
+            const face = centeredBox(at, layout.width, layout.height);
+            const bounds = chartCounterBounds(face, layout);
+            if (!free(bounds, at, onAnchor, true)) return false;
+            mark(bounds, at, () => paintCounter(sprite, face, layout), onAnchor);
+            return true;
+          };
+          if (!place(p, true) && !markerOffsets.some(offset => place(
+            displacedPoint(offset, layout.width / 2 + layout.scale, layout.height / 2 + 3 * layout.scale), false))) {
+            const at = displacedPoint({ x: 0, y: 0 }, layout.width / 2 + layout.scale, layout.height / 2 + 3 * layout.scale);
+            const face = centeredBox(at, layout.width, layout.height);
+            mark(chartCounterBounds(face, layout), at, () => paintCounter(sprite, face, layout), true);
+          }
+          counters.add(sprite.id);
+          continue;
+        }
         const placeCounter = (detail, stack) => {
           const layout = counterLayout(sprite, detail, stack);
           const width = layout.width + 2 + layout.depth;
@@ -1733,7 +1873,7 @@
           y: at.y }, width, fontSize + 8);
         symbols.set(box, { at, sprite, captionBox });
         mark(box, at, () => {
-          sprite.paint(at);
+          sprite.paint(at, representation && sprite.family === "naval" ? symbolMetrics.silhouetteExtent : undefined);
           if (width) caption(label, { x: left ? box.x + 2 : at.x + radius + 2, y: at.y + 4 }, sprite.color, fontSize);
         }, onAnchor);
         return true;
@@ -1752,7 +1892,7 @@
     }
 
     if (stacks || stackControls.size) syncStackControls(visible);
-    const occupied = [...furniture, ...placed];
+    const occupied = [...furniture, ...placed, ...airBounds];
     function blocked(box) {
       return occupied.some(other => {
         if (!overlaps(box, other)) return false;
@@ -1802,11 +1942,13 @@
       line([p, at], screen, color);
     }
     ctx.restore();
-    for (const sprite of visible) sprite.draw?.();
+    for (const sprite of visible) if (!sprite.airOverlay) sprite.draw?.();
+    for (const sprite of visible) if (sprite.airOverlay) sprite.draw?.();
   }
 
   function spritesAt(point) {
-    const placed = sprites.find(sprite => !sprite.annotation && contains(sprite.bounds, point));
+    const placed = sprites.findLast(sprite => sprite.airOverlay && contains(sprite.bounds, point)) ??
+      sprites.find(sprite => !sprite.annotation && contains(sprite.bounds, point));
     const fixed = sprites.find(sprite => sprite.fixed && M.distance(sprite.p, point) <= sprite.radius);
     return [placed, fixed].filter(Boolean);
   }
@@ -1977,12 +2119,16 @@
         identified ? (c.kind === "naval" ? 20 : 19) * marker + 2 : 0));
       sprites.push({ p, radius, kind: "enemy", id: c.id, type: c.unitType, contactKind: c.kind, color,
         selected, label: c.kind === "naval" || selected ? contactName(c) : "", fontSize: 12,
-        paint: at => {
+        paint: (at, extent) => {
           if (!staleShip && (!identified || !c.live)) ring(at, screen, trackRadius, color, c.live ? [] : [3, 3]);
           if (selected) ring(at, screen, trackRadius + 4, selectionColor);
           if (follow) ring(at, screen, followRadius, followColor, [3, 3]);
-          if (identified) paintIcon(shipIcon(c.unitType, c.id), at, c.heading, color,
-            (c.kind === "naval" ? 1 : airIconScale(c.unitType)) * marker, staleShip ? "#294252" : oceanColor);
+          if (identified) {
+            const type = shipIcon(c.unitType, c.id);
+            const scale = (c.kind === "naval" ? 1 : airIconScale(c.unitType)) * marker;
+            paintIcon(type, at, c.heading, color, mapIconScale(type, extent, scale),
+              extent && c.kind === "air" ? "#fffaf0" : staleShip ? "#294252" : oceanColor);
+          }
           else {
             ctx.fillStyle = color;
             ctx.fillRect(at.x - 1.5, at.y - 1.5, 3, 3);
