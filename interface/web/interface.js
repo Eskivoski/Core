@@ -127,7 +127,8 @@ const EskivoskiInterface = (() => {
       Object.assign(camera, { zoom: 1, x: 0, y: 0 });
     }
 
-    return { camera, reset, cameraBounds, projection, syncCanvasSize, cursorPosition, mapPosition,
+    const zoomLevel = () => levels.findLastIndex(level => level <= camera.zoom) + 1;
+    return { camera, zoomLevel, reset, cameraBounds, projection, syncCanvasSize, cursorPosition, mapPosition,
       zoomWithWheel, zoomByStep, zoomWithButton, panTo, moveCamera };
   }
 
