@@ -1747,16 +1747,19 @@
         if (nearestDistance(box, at) < 17 * scale + 2) return true;
         const offset = scoutOffset(scale);
         return M.TYPES[sprite.type].scout && overlaps(box, centeredBox({ x: at.x + offset, y: at.y - offset }, 7));
-      }) || anchors.some(anchor => overlaps(box, anchor.box)) || guides.some(guide => crosses(box, guide.p, guide.at));
+      }) || anchors.some(anchor => overlaps(box, anchor.box));
     }
     return { occupied, blocked,
-      draw: () => drawMarkers(furniture, placed, ordered, guides, visible) };
+      draw: coordinates => drawMarkers(furniture, placed, ordered, guides, visible, coordinates) };
   }
 
-  function drawMarkers(furniture, placed, ordered, guides, visible) {
+  function drawMarkers(furniture, placed, ordered, guides, visible, coordinates) {
     // Guides are drawn below the symbols and end at their actual chart positions.
     ctx.save();
-    for (const box of furniture) {
+    // Include a pixel around the coordinate halos for antialiased guides.
+    const guideClearance = coordinates.map(({ x, y, width, height }) =>
+      ({ x: x - 1, y: y - 1, width: width + 2, height: height + 2 }));
+    for (const box of [...furniture, ...guideClearance]) {
       ctx.beginPath();
       ctx.rect(0, 0, canvas.width, canvas.height);
       ctx.rect(box.x, box.y, box.width, box.height);
@@ -2040,7 +2043,7 @@
       const coordinates = layer?.draw(box => markers.blocked(box) || traces.some(crossesLabel => crossesLabel(box)),
         highContrast) ?? [];
       for (const draw of overlays) draw(coordinates);
-      markers.draw();
+      markers.draw(coordinates);
       hover?.();
     }
 

@@ -57,7 +57,7 @@ function projections({ seats }) {
 // Observe placement and the count separately from T06F's face/ink probe.
 function observe(source) {
   return instrument(source)
-    .replace("function drawMarkers(furniture, placed, ordered, guides, visible) {", `$&
+    .replace("function drawMarkers(furniture, placed, ordered, guides, visible, coordinates) {", `$&
       window.g02 = { version: room.version, frame: replayIndex, mode, furniture, placed, badges: [],
         guides: guides.map(({ p, at, sprite }) => ({ p, at, id: sprite.id, world: mapPosition(p) })),
         marks: visible.map(({ id, p, bounds, stack }) => ({ id, p, bounds, ids: stack?.members.map(m => m.id) }))
@@ -113,6 +113,11 @@ async function exercise(browser, session, width, height, observations, side = "u
   const controls = page.locator("#map-stacks button"), members = page.locator("#stack-members button");
   const row = id => page.locator('#fleet button[data-key="' + id + '"]');
   const activate = locator => touch ? locator.tap() : locator.click();
+  const iconLevel = 5, compactLevel = 6, detailLevel = touch ? 9 : 8;
+  async function stepZoom(from, to) {
+    const button = el(to > from ? "zoom-in" : "zoom-out");
+    for (let step = 0; step < Math.abs(to - from); step++) await activate(button);
+  }
   const focus = locator => locator.evaluate(n => n === document.activeElement);
   const capture = async (label, target = page.locator(".map-shell")) => {
     if (output) await target.screenshot({ scale: "css", path: path.join(output, width + "-" + label + ".png") });
@@ -188,7 +193,7 @@ async function exercise(browser, session, width, height, observations, side = "u
     await el("game-area").waitFor();
     await el("language").selectOption("en");
     await activate(row(side === "jp" ? japan.memberIds[0] : first));
-    for (let i = 0; i < 4; i++) await activate(el("zoom-in"));
+    await stepZoom(1, compactLevel);
     await activate(el("map-center"));
     if (side === "jp") {
       // Exercise the uninstrumented client with the other seat's cookie.
@@ -229,15 +234,14 @@ async function exercise(browser, session, width, height, observations, side = "u
     await project([pair]);
     const compact = await stacked("compact", first, "Yorktown");
     assert.equal(compact.height, 62);
-    await activate(el("zoom-out"));
+    await stepZoom(compactLevel, iconLevel);
     const icons = await read();
     assert.ok(icons.zoom < 3 && !icons.cards.length);
     assert.deepEqual(icons.selected, [first]);
     assert.equal(await controls.count(), 0);
     for (const id of ids) assert.ok(icons.marks.find(m => m.id === id)?.bounds);
     await capture("icons");
-    const steps = touch ? 7 : 6;
-    for (let i = 3; i < steps; i++) await activate(el("zoom-in"));
+    await stepZoom(iconLevel, detailLevel);
     const detail = await stacked("detail", first, "Yorktown");
     assert.equal(detail.height, touch ? 100 : 108);
     await page.evaluate(require("axe-core").source);
@@ -284,11 +288,11 @@ async function exercise(browser, session, width, height, observations, side = "u
     assert.deepEqual(await stacked("contrast", child, "Midway"), selected);
     await activate(el("map-contrast"));
     await el("multi").uncheck();
-    for (let i = 3; i < steps; i++) await activate(el("zoom-out"));
+    await stepZoom(detailLevel, iconLevel);
     const zoomedOut = await read();
     assert.deepEqual(zoomedOut.selected, [child]);
     assert.equal(zoomedOut.cards.length, 0);
-    for (let i = 3; i < steps; i++) await activate(el("zoom-in"));
+    await stepZoom(iconLevel, detailLevel);
     assert.deepEqual(await stacked("restored", child, "Midway"), selected);
     await pickMap(second);
     await page.waitForFunction(id => window.t06f().selected[0] === id, second);
