@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { validateChart } = require("./map-chart.cjs");
+const { resolveRoles } = require("./scenario-roles.cjs");
 
 const identifier = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 const profilePath = "units/visual-profiles.json";
@@ -30,6 +31,7 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
     return fs.readFileSync(file, "utf8");
   }
   const parse = file => JSON.parse(read(file));
+  const optional = file => fs.existsSync(path.join(root, file)) ? parse(file) : undefined;
   const manifest = parse(scenarioDirectory + "scenario.json");
   assert.equal(manifest.id, id);
   assert.equal(manifest.schemaVersion, 1);
@@ -93,7 +95,8 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
 
   const elements = new Map();
   const counters = new Map();
-  for (const entry of content.instances(deployment)) {
+  const instances = content.instances(deployment);
+  for (const entry of instances) {
     assert.match(entry.id, identifier);
     const traceId = id + ".instance." + entry.id;
     register(traceId);
@@ -127,7 +130,9 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
     const { silhouette, id: libraryId, schemaVersion, ...unit } = registry.get(typeId);
     return [libraryId, { ...unit, ...overrides[typeId] }];
   }));
-  const scenario = { manifest, deployment, balance, map, objectives, units, artwork, elements, counters };
+  const roles = resolveRoles(optional("units/roles.json"),
+    optional(scenarioDirectory + "deployment/roles.json"), id, instances, registry);
+  const scenario = { manifest, deployment, balance, map, objectives, units, artwork, elements, counters, roles };
   return { scenario, adapter };
 }
 

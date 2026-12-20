@@ -14,7 +14,7 @@ const { cookieName, createPolicy } = require("./authorization/policy.cjs");
 const { createEmailLimiter, createSupabaseAuth } = require("./authorization/supabase.cjs");
 const { createPayments } = require("./authorization/paypal.cjs");
 const { openInvitations } = require("./authorization/invitations.cjs");
-const { projectCounters } = require("./adapters/midway-1942/counters.cjs");
+const { projectCounters, projectClassifications } = require("./adapters/midway-1942/counters.cjs");
 const grouping = require("./adapters/midway-1942/operational-groups.cjs");
 const organization = require("./rooms/midway-organization.cjs");
 
@@ -437,8 +437,10 @@ function visibleState(room, side) {
   const friendlyBases = Object.values(s.bases).filter(b => b.side === side);
   const friendlyFlights = Object.values(s.flights).filter(g => g.side === side);
   const counters = projectCounters(scenario, friendlyBases, friendlyFlights);
+  const classifications = projectClassifications(scenario, friendlyBases, friendlyFlights);
   const bases = Object.fromEntries(friendlyBases.map(b =>
-    [b.id, { ...b, ...deckOccupancy(M, s, b), followTarget: target(b.followTarget), counter: counters.get(b.id) }]));
+    [b.id, { ...b, ...deckOccupancy(M, s, b), followTarget: target(b.followTarget),
+      counter: counters.get(b.id), classification: classifications.get(b.id) }]));
   if (side === "jp") {
     const b = s.bases.midway;
     // Midway is printed on the public map. Its damage is enemy intelligence.
@@ -450,6 +452,7 @@ function visibleState(room, side) {
       ...fields(g, ["id", "type", "name", "side", "base", "origin", "home", "count", "initial",
         "state", "until", "launchReadyAt", "spent", "armed", "sorties", "package", "opening", "firstLaunchAt", "searchPattern", "transferDestination", "lostPosition", "lostAt", "searchSorties"]),
       counter: counters.get(g.id),
+      classification: classifications.get(g.id),
       order: g.order && { ...fields(g.order, ["kind", "route", "pos", "escortPackage"]),
         target: target(g.order.target) },
       elements: g.elements.map(e => ({
@@ -511,7 +514,8 @@ function capture(room) {
 
 function replayCounters(scenario, frame) {
   const counters = projectCounters(scenario, frame.ships, frame.flights);
-  const withCounter = unit => ({ ...unit, counter: counters.get(unit.id) });
+  const classifications = projectClassifications(scenario, frame.ships, frame.flights);
+  const withCounter = unit => ({ ...unit, counter: counters.get(unit.id), classification: classifications.get(unit.id) });
   const sample = frame.activeWaves ? grouping.replay(frame, groupingEnabled) : frame;
   return { ...sample, ships: frame.ships.map(withCounter), flights: frame.flights.map(withCounter) };
 }

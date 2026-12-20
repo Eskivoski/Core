@@ -72,6 +72,27 @@ function copy(root, name) {
   return target;
 }
 
+test("runtime packages carry reviewed classification without changing the saved-room definition", () => {
+  const input = copy(source, "source with roles");
+  const catalogRoles = "Library/units/roles.json";
+  const scenarioRoles = "Library/scenarios/midway-1942/deployment/roles.json";
+  const newPin = edit(input, {
+    [catalogRoles]: { schemaVersion: 1, families: { air: ["torpedo-bomber", "reconnaissance"] },
+      models: { "ww2-pacific.kate": { family: "air", roles: ["torpedo-bomber", "reconnaissance"],
+        primaryRole: "torpedo-bomber" } },
+      modelAliases: { "ww2-pacific.kate-scout": "ww2-pacific.kate" } },
+    [scenarioRoles]: { schemaVersion: 1, scenarioId: "midway-1942",
+      instanceOverrides: { "akagi-katescout-1": { primaryRole: "reconnaissance" } } }
+  });
+  const output = local("runtime with roles");
+  const result = build(input, newPin, output);
+  assert.deepEqual(verify(output, result.manifestSha256), result);
+  for (const key of [catalogRoles, scenarioRoles]) assert.deepEqual(bytes(output, key), bytes(input, key));
+  const { format, scenario } = createCatalog({ library: path.join(output, "Library") }).main.current;
+  assert.equal(format.metadata.definition.sha256, midway);
+  assert.equal(scenario.roles.get("akagi-katescout-1").classification.primaryRole, "reconnaissance");
+});
+
 before(() => {
   assert.ok(reference && path.isAbsolute(reference), "Set L03_SOURCE to the audited wave 13 V05 directory");
   assert.equal(verify(reference, audited, null, "pilot-release").fileCount, 468);

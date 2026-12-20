@@ -29,8 +29,8 @@ const sources = {
   ],
   Library: [
     /^(scenarios|units)\/.+\.(md|svg|js|html)$/,
-    /^units\/(visual-profiles|(air|land|naval)\/[\w-]+)\.json$/,
-    /^scenarios\/(midway-1942|battle-of-britain-1940)\/(scenario|objectives|map|deployment\/(balance|units))\.json$/
+    /^units\/(roles|visual-profiles|(air|land|naval)\/[\w-]+)\.json$/,
+    /^scenarios\/(midway-1942|battle-of-britain-1940)\/(scenario|objectives|map|deployment\/(balance|roles|units))\.json$/
   ]
 };
 
