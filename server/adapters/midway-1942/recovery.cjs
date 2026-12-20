@@ -1,5 +1,8 @@
 "use strict";
 
+const { isDeepStrictEqual } = require("node:util");
+const { planFormationRoute } = require("../../../engine/modules/aeronaval/formation-route.js");
+
 const { definitionFor } = require("../../room-format.cjs");
 const { sides } = require("./content.cjs");
 const grouping = require("./operational-groups.cjs");
@@ -45,6 +48,46 @@ function validState(state, mode, { deployment, units }, retired) {
     isRecord(state.airContactNumbers) && sides.every(side =>
       isRecord(state.intel[side]) && Array.isArray(state.events[side]) && state.airContactNumbers[side] instanceof Map) &&
     Array.isArray(state.engagements) && Array.isArray(state.reports) && Array.isArray(state.audit);
+}
+
+function validAirWaves(state, engine, retired) {
+  const { flights, nextWave, time } = state;
+  const airWaves = Object.hasOwn(state, "airWaves") ? state.airWaves : new Map();
+  if (!(airWaves instanceof Map) || (state.phase === "setup" && airWaves.size) ||
+      airWaves.size > Object.keys(flights).length) return false;
+  const point = p => Number.isFinite(p?.x) && Number.isFinite(p?.y) && engine.inMap(p);
+  for (const [key, wave] of airWaves) {
+    if (!isRecord(wave) || !Number.isSafeInteger(wave.wave) || wave.wave < 1 ||
+        typeof wave.withdrawing !== "boolean" || !Array.isArray(wave.ids) || !wave.ids.length ||
+        wave.ids.length > 100 || new Set(wave.ids).size !== wave.ids.length ||
+        !Array.isArray(wave.route) || wave.route.length > 33 || ![...wave.route].every(point) ||
+        (Object.hasOwn(wave, "meeting") && !point(wave.meeting))) return false;
+    const side = sides.find(candidate => key === candidate + ":" + wave.wave);
+    if (!side || !Number.isSafeInteger(nextWave?.[side]) || wave.wave >= nextWave[side]) return false;
+    const roster = wave.ids.map(id => typeof id === "string" && (Object.hasOwn(flights, id) ? flights[id] : retired?.get(id)));
+    if (!roster.every(g => g?.side === side && engine.TYPES[g.type])) return false;
+    if (!Object.hasOwn(wave, "plan")) {
+      if (Object.hasOwn(wave, "startedAt")) return false;
+      continue;
+    }
+    const { plan, startedAt } = wave;
+    if (!isRecord(plan) || !Array.isArray(plan.approaches) || plan.approaches.length !== roster.length ||
+        !Number.isFinite(startedAt) || startedAt < 0 || startedAt > time) return false;
+    const members = roster.map((g, index) => {
+      const approach = plan.approaches[index];
+      return approach?.id === g.id && point(approach.origin)
+        ? { id: g.id, pos: approach.origin, speed: engine.TYPES[g.type].speed } : null;
+    });
+    if (members.includes(null)) return false;
+    const expected = planFormationRoute({ members, waypoints: wave.route, resolveLeg: () => [] });
+    if (!expected || !isDeepStrictEqual(plan, expected)) return false;
+  }
+  return Object.values(flights).every(g => {
+    const withdrawing = g.order?.kind === "return" && g.order.formation === true;
+    if (g.package == null || (!withdrawing && g.order?.kind !== "route")) return true;
+    const wave = airWaves.get(g.side + ":" + g.package);
+    return wave?.withdrawing === withdrawing && wave.ids.includes(g.id);
+  });
 }
 
 function validHistory(history, state, deployment, retired, engine) {
@@ -111,6 +154,7 @@ function createRecovery(scenario, engine, validateOrganization) {
         Object.hasOwn(room.state, "nextTaskForce"))) || !engine.taskForces.valid(room.state, sides)) {
       throw new Error("Invalid Midway task forces");
     }
+    if (!validAirWaves(room.state, engine, retired)) throw new Error("Invalid Midway air waves");
     if (!validHistory(room.history, room.state, scenario.deployment, retired, engine)) throw new Error("Invalid Midway replay history");
     engine.attachRandom(room.state);
   };

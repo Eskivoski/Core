@@ -1026,7 +1026,13 @@
         !navalUnlocked && !attackers.some(g => M.canAttackMidway(game, g))));
       if (selectedWaveMember()) commands.push(action("retarget", "retargetWave", mode === "retarget",
         !navalUnlocked && !attackers.some(g => M.canAttackMidway(game, g))));
-      if (selectedReturnWave() != null) commands.push(action("returnWave"));
+      const wave = selectedReturnWave();
+      if (wave != null) {
+        commands.push(action("returnWave"));
+        if (M.waveReturnGroups(game, game.human, wave).some(g => g.order?.kind === "route" && g.state === "air")) {
+          commands.push(action("withdrawalRoute"));
+        }
+      }
       if (groups.some(g => g.state === "air")) commands.push(action("return"));
       if (groups.some(g => g.state !== "lost" &&
         bases().some(b => M.validOrder(game, g, { kind: "transfer", target: b.id })))) {
@@ -1045,7 +1051,7 @@
       if (scouts.some(c => !ignoredScouts.has(groups[0].id + ":" + c.id))) commands.push(action("keepOrders", "maintainOrders"));
     }
     addSearchControls();
-    if (mode === "route" && draft.length) {
+    if ((mode === "route" || mode === "withdrawalRoute") && draft.length) {
       commands.push(action("confirm", riskConfirmed ? "confirmRisk" : "confirm"));
       commands.push(action("undo"));
     }
@@ -2161,7 +2167,7 @@
     for (const b of selectedShips()) if (!b.island && b.hp <= 0) paintLoss(t, b.pos, b.lostAt, unitName(b.name), true);
     for (const g of selectedGroups()) if (g.state === "lost") paintLoss(t, g.lostPosition, g.lostAt, groupName(g.name));
     paintContactLoss(t, game.intel[game.human][marked]);
-    if ((mode === "route" || searchMode()) && draft.length) {
+    if ((mode === "route" || mode === "withdrawalRoute" || searchMode()) && draft.length) {
       const b = game.bases[first()];
       const g = game.flights[first()];
       const origin = b?.pos || (g && (M.getPosition(g) || game.bases[g.base].pos));
@@ -2352,6 +2358,7 @@
     if (key === "undo") { draft.pop(); riskConfirmed = false; notice = null; }
     else if (key === "back") { mode = null; draft = []; notice = null; riskConfirmed = false; searchAim = null; }
     else if (key === "confirm") {
+      if (mode === "withdrawalRoute" && draft.length) return recallWave(draft.slice());
       if (!searchMode()) return course(draft);
       if (draft.length) return send({ kind: "search", route: draft.slice() });
     } else if (key === "stop") {
@@ -2359,17 +2366,8 @@
       mode = "route"; draft = [];
       return course(draft);
     } else if (key === "patrol" || key === "return") return send({ kind: key });
-    else if (key === "returnWave") {
-      const wave = selectedReturnWave();
-      const affected = M.waveReturnGroups(game, game.human, wave);
-      const blocked = affected.some(M.inCombat);
-      const returned = (await remote({ kind: "returnWave", wave }))?.accepted ?? [];
-      notice = returned.length ? message("waveReturning", wave) : message(blocked ? "engagedOrder" : "cannotOrder");
-      if (returned.length) {
-        clearAirSelectionAfterOrder();
-        describePartialOrder(affected, returned);
-      }
-    } else if (key === "cancel") {
+    else if (key === "returnWave") return recallWave();
+    else if (key === "cancel") {
       const affected = selectedGroups();
       const cancelled = (await remote({ kind: "cancel", ids: affected.map(g => g.id) }))?.accepted ?? [];
       notice = message(cancelled.length ? "missionCancelled" : "noPendingMission");
@@ -2384,6 +2382,19 @@
       draft = []; notice = null; riskConfirmed = false;
       if (["attack", "retarget", "intercept", "follow", "shadow"].includes(key)) showTab("contacts");
       if (key === "escort" || key === "transfer") showTab("units");
+    }
+    renderPanels();
+  }
+
+  async function recallWave(route = []) {
+    const wave = selectedReturnWave();
+    const affected = M.waveReturnGroups(game, game.human, wave);
+    const blocked = affected.some(M.inCombat);
+    const returned = (await remote({ kind: "returnWave", wave, route }))?.accepted ?? [];
+    notice = returned.length ? message("waveReturning", wave) : message(blocked ? "engagedOrder" : "cannotOrder");
+    if (returned.length) {
+      clearAirSelectionAfterOrder();
+      describePartialOrder(affected, returned);
     }
     renderPanels();
   }
@@ -2733,7 +2744,7 @@
       return;
     }
     if (game.phase !== "play") return;
-    if (mode === "route" && M.inMap(world)) {
+    if ((mode === "route" || mode === "withdrawalRoute") && M.inMap(world)) {
       if (!draft.length || M.distance(draft.at(-1), world) > .1) draft.push(world);
       notice = null; riskConfirmed = false; renderPanels(); return;
     }

@@ -266,7 +266,7 @@ function tickUntil(game, predicate, limit = 100) {
   assert.ok(predicate(), "Expected condition before the simulation deadline");
 }
 
-test("Air wave continues through the last marked point and disbands there after a Zero detaches", () => {
+test("Air wave follows independent withdrawal waypoints and disbands after a Zero detaches", () => {
   const game = wave(pair);
   const [zero, , wingman] = zeros;
   const ids = [pair[0], zero, wingman];
@@ -278,14 +278,15 @@ test("Air wave continues through the last marked point and disbands there after 
   assert.equal(number(game, pair[0]), waveId);
   tickUntil(game, () => position(game, zero)?.x > start.x + 10);
   assert.ok(togetherAt(game, ids, position(game, pair[0])));
-  assert.deepEqual(engine.returnWave(game, "jp", waveId).toSorted(), ids.toSorted());
+  const withdrawal = [20, 45, 70].map(offset => ({ x: start.x + offset, y: start.y + 20 }));
+  assert.deepEqual(engine.returnWave(game, "jp", waveId, withdrawal).toSorted(), ids.toSorted());
 
   assert.deepEqual(engine.order(game, "jp", [zero], { kind: "return" }), [zero]);
   assert.equal(number(game, zero), null);
   const remaining = [pair[0], wingman];
   assert.ok(remaining.every(id => number(game, id) === waveId));
   tickUntil(game, () => number(game, wingman) === null);
-  assert.ok(togetherAt(game, remaining, points.at(-1)));
+  assert.ok(togetherAt(game, remaining, withdrawal.at(-1)));
   assert.equal(number(game, pair[0]), null);
 });
 
@@ -301,7 +302,7 @@ test("Air wave cruises at the new minimum speed when the slowest member leaves",
   engine.tick(game);
   const slow = position(game, zeros[0]).x - before;
   const waveId = number(game, zeros[0]);
-  engine.returnWave(game, "jp", waveId);
+  engine.returnWave(game, "jp", waveId, [{ x: start.x + 75, y: start.y }]);
   assert.deepEqual(engine.order(game, "jp", [pair[0]], { kind: "return" }), [pair[0]]);
   const next = position(game, zeros[0]).x;
   engine.tick(game);
@@ -318,36 +319,32 @@ test("Air wave with no remaining route uses a moving carrier or the last meeting
     const home = game.bases.akagi;
     const points = [8, 24].map(offset => ({ x: home.pos.x + offset, y: home.pos.y }));
     assert.deepEqual(engine.order(game, "jp", ids, route(ids, points).order), ids);
-    tickUntil(game, () => togetherAt(game, ids, points.at(-1)));
-    const type = engine.TYPES[game.flights[ids[0]].type];
-    const carrierOperations = type.carrierOperations;
+    tickUntil(game, () => position(game, ids[0])?.x > points[0].x + 2);
+    assert.ok(position(game, ids[0]).x < points.at(-1).x);
     if (available) {
       assert.ok(engine.setCourses(game, "jp", ["akagi"], [{ x: home.pos.x, y: home.pos.y + 35 }]));
     } else {
-      for (const carrier of Object.values(game.bases).filter(b => b.side === "jp" && b.kind === "carrier")) {
-        carrier.hp = 0;
-      }
-      // Keep another hull in play while removing aircraft compatibility.
-      game.bases.hiryu.hp = 100;
-      type.carrierOperations = false;
+      home.deck = 0;
+      assert.ok(engine.facility(game, game.bases.kaga));
+      assert.ok(engine.facility(game, game.bases.enterprise));
     }
-    try {
-      assert.deepEqual(engine.returnWave(game, "jp", number(game, ids[0])), ids);
-      tickUntil(game, () => number(game, ids[0]) === null);
-      assert.ok(togetherAt(game, ids, available ? home.pos : points[0]));
-      assert.equal(game.flights[ids[0]].order.kind, available ? "return" : "orbit");
-    } finally {
-      if (!available) type.carrierOperations = carrierOperations;
-    }
+    assert.deepEqual(engine.returnWave(game, "jp", number(game, ids[0])), ids);
+    tickUntil(game, () => number(game, ids[0]) === null);
+    assert.ok(togetherAt(game, ids, available ? home.pos : points[0]));
+    assert.equal(game.flights[ids[0]].order.kind, available ? "return" : "orbit");
+    if (available) assert.equal(game.flights[ids[0]].elements[0].recoveryBase, home.id);
   }
 });
 
 test("Air wave HTTP reforms with another airborne Zero and preserves withdrawal across restart", async t => {
-  const { jp, us, view, act, advance, resume, restart, replay, read } = await openRoom(t);
+  const { jp, us, view, act, advance, resume, restart, replay, read, file, server } = await openRoom(t);
   const [zero, replacement, wingman] = zeros;
   const ids = [zero, wingman];
   const { game: opening } = await view();
   const home = opening.bases.akagi.pos;
+  const force = await act(jp, { kind: "taskForce", action: "create", ids: ["tone", "chikuma"],
+    route: [{ x: 65, y: 120 }, { x: 75, y: 120 }] });
+  assert.equal(force.game.taskForces.length, 1);
   const points = [8, 40, 100].map(offset => ({ x: home.x + offset, y: home.y }));
   assert.deepEqual((await act(jp, route(ids, points))).accepted, ids);
   const other = { x: home.x - 8, y: home.y + 20 };
@@ -368,23 +365,50 @@ test("Air wave HTTP reforms with another airborne Zero and preserves withdrawal 
   assert.equal(number(ordered.game, replacement), newWave);
   for (const id of joined) assert.deepEqual(position(ordered.game, id), position(before, id));
   assert.notDeepEqual(position(ordered.game, wingman), position(ordered.game, replacement));
-  assert.equal((await view(us)).game.flights[replacement], undefined);
+  const opponent = (await view(us)).game;
+  assert.equal(opponent.flights[replacement], undefined);
+  assert.deepEqual(opponent.taskForces, []);
   const { game: cruising } = await advance(35);
   const expected = { side: "jp", memberIds: joined.toSorted() };
   assert.ok(cruising.operationalGroups.some(g => g.memberIds.join() === expected.memberIds.join()));
   assert.ok(cruising.flights[wingman].elements[0].pos.x < next.at(-1).x);
   await resume();
-  assert.deepEqual((await act(jp, { kind: "returnWave", wave: newWave })).accepted, joined);
-  const saved = (await view()).game;
+  const withdrawal = [{ x: home.x + 71, y: home.y + 30 }, { x: home.x + 85, y: home.y + 37 }];
+  await act(jp, { kind: "returnWave", wave: newWave, route: [{ x: -1, y: 0 }] }, 422);
+  assert.deepEqual((await act(jp, { kind: "returnWave", wave: newWave, route: withdrawal })).accepted, joined);
+  const { game: saved } = await advance(37);
   const schedule = read().state.airWaves;
+  assert.ok(schedule.get("jp:" + newWave).plan);
+  assert.deepEqual(saved.flights[wingman].elements[0].route, withdrawal);
   await restart();
   assert.deepEqual((await view()).game, saved);
   assert.deepEqual(read().state.airWaves, schedule);
-  const { game: end } = await advance(80);
+  await server.stop();
+  const valid = fs.readFileSync(file);
+  for (const corrupt of [
+    (s, w) => { w.ids[0] = "enterprise-sbd-1"; },
+    (s, w) => { w.plan.shared.stops[0].pos.x++; },
+    (s, w) => { w.startedAt = s.time + 1; },
+    s => { s.airWaves = {}; },
+    s => { delete s.airWaves; }
+  ]) {
+    const room = v8.deserialize(valid);
+    corrupt(room.state, room.state.airWaves.get("jp:" + newWave));
+    const bytes = v8.serialize(room);
+    fs.writeFileSync(file, bytes);
+    await restart();
+    assert.equal((await view(jp, 409)).error, "incompatible_room");
+    await server.stop();
+    assert.deepEqual(fs.readFileSync(file), bytes);
+  }
+  fs.writeFileSync(file, valid);
+  await restart();
+  const { game: end } = await advance(75);
   assert.ok(joined.every(id => number(end, id) === null));
   await advance();
   const result = await replay();
-  assert.ok(result.frames.some(f => f.operationalGroups?.some(g => g.memberIds.join() === expected.memberIds.join())));
+  assert.ok(result.frames.some(f => f.taskForces?.length &&
+    f.operationalGroups?.some(g => g.memberIds.join() === expected.memberIds.join())));
   assert.ok(result.frames.every(f => !Object.hasOwn(f, "activeAirRoutes")));
 });
 

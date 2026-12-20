@@ -414,6 +414,7 @@ const MidwayText = (() => {
     "mapShadow": ["Selecciona un contacto naval que el crucero tenga a la vista", "Select a naval contact within the cruiser’s sight", "Wähle einen Schiffskontakt im Sichtbereich des Kreuzers", "选择巡洋舰能目视的海上目标", "Selecione um contato naval à vista do cruzador"],
     "cannotShadow": ["El crucero debe tener el blanco a la vista.", "The cruiser must have the target in sight.", "Der Kreuzer muss das Ziel in Sicht haben.", "巡洋舰必须能目视目标。", "O cruzador precisa ter o alvo à vista."],
     "shadowLost": ["{0} pierde el contacto visual y mantiene su rumbo.", "{0} loses visual contact and holds course.", "{0} verliert den Sichtkontakt und bleibt auf Kurs.", "{0}失去目视接触，保持原航向。", "{0} perde o contato visual e mantém o rumo."],
+    "withdrawalRoute": ["Ruta de retirada", "Withdrawal route", "Rückzugsroute", "撤退路线", "Rota de retirada"],
     "returnWave": ["Regresar toda la oleada", "Recall entire wave", "Ganze Angriffswelle zurückrufen", "召回整支攻击波", "Recolher toda a onda"],
     "waveReturning": ["Oleada {0}: orden de regresar.", "Wave {0}: recall ordered.", "Welle {0}: Rückkehr befohlen.", "已下令召回第{0}攻击波。", "Onda {0}: retorno ordenado."],
     "interceptTarget": ["Interceptando a {0}", "Intercepting {0}", "Fängt {0} ab", "正在拦截{0}", "Interceptando {0}"],

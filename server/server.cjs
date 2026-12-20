@@ -620,7 +620,10 @@ function action(room, side, cmd) {
       M.setOpeningPatrol(s, s.flights[cmd.id], cmd.field, cmd.pos);
     if (cmd.kind === "cancel") return ids(cmd.ids).filter(flight).filter(id => M.cancelOrder(s.flights[id]));
     if (cmd.kind === "course") return route(cmd.route) && M.setCourses(s, side, ids(cmd.ids), cmd.route);
-    if (cmd.kind === "returnWave") return Number.isSafeInteger(cmd.wave) && M.returnWave(s, side, cmd.wave);
+    if (cmd.kind === "returnWave") {
+      return Number.isSafeInteger(cmd.wave) && (cmd.route === undefined || route(cmd.route)) &&
+        M.returnWave(s, side, cmd.wave, cmd.route);
+    }
     if (cmd.kind === "shadow") return ship(cmd.id) && M.shadow(s, side, cmd.id, contact(cmd.target));
     if (cmd.kind !== "order" || !cmd.order) return false;
 
