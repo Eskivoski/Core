@@ -272,6 +272,7 @@ test("G03 inspects authentic Midway stacks in a private room and recovered repla
     await room.restart(true);
     assertLivePair(await room.view(), groups);
 
+    await room.resume();
     await room.act(room.jp, attack([pair[0]]));
     await t.test("distinct orders yield separate counters at the same live position", () =>
       visit(browser, room, screens[0], room.jp, async view => {
