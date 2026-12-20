@@ -156,6 +156,79 @@ const EskivoskiInterface = (() => {
     };
   }
 
+  // Partition the active Midway view in world coordinates before map layout.
+  // Sightings may describe an estimate or a formation. Their markers stay
+  // separate from identified units and never contribute to a unit count.
+  function midwayVisualGroups(state, {
+    projection, width, height, perspective = state.human,
+    scaleBar = mapScaleBar(projection), radiusPercent = 45, representedIds = new Set()
+  }) {
+    const replay = Array.isArray(state.ships);
+    if ((perspective !== "us" && perspective !== "jp" && !(replay && perspective === "all")) ||
+        (!replay && perspective !== state.human)) return [];
+    if (!Number.isFinite(radiusPercent) || radiusPercent < 0) throw new RangeError("Invalid group radius percentage");
+
+    const radius = scaleBar.miles * radiusPercent / 100;
+    const partitions = new Map();
+    const seen = new Set();
+    function add(unit, family, pos) {
+      const { id, side } = unit;
+      if ((side !== "us" && side !== "jp") || (perspective !== "all" && side !== perspective) ||
+          typeof id !== "string" || !id || seen.has(id) || representedIds.has(id) ||
+          !Number.isFinite(pos?.x) || !Number.isFinite(pos?.y)) return;
+      const { x, y } = projection.to(pos);
+      if (!(x >= 0 && x < width && y >= 0 && y < height)) return;
+
+      seen.add(id);
+      const key = side + ":" + family;
+      const partition = partitions.get(key) ?? { side, family, units: new Map() };
+      partition.units.set(id, pos);
+      partitions.set(key, partition);
+    }
+
+    for (const ship of replay ? state.ships : Object.values(state.bases)) {
+      if (!ship.island && ship.hp > 0) add(ship, "naval", ship.pos);
+    }
+    for (const flight of Object.values(state.flights)) {
+      if (flight.state === "air" && (perspective === "all" || flight.side === perspective)) {
+        add(flight, "air", replay ? flight.pos : Midway.getPosition(flight));
+      }
+    }
+
+    const groups = [];
+    for (const key of [...partitions.keys()].sort()) {
+      const { side, family, units } = partitions.get(key);
+      const ids = [...units.keys()].sort();
+      const neighbors = new Map(ids.map(id => [id, new Set()]));
+      for (const [i, id] of ids.entries()) {
+        for (const other of ids.slice(i + 1)) {
+          if (distance(units.get(id), units.get(other)) <= radius) {
+            neighbors.get(id).add(other);
+            neighbors.get(other).add(id);
+          }
+        }
+      }
+
+      while (neighbors.size) {
+        let centerId, nearest;
+        // The map is in instance ID order, so equal counts keep the first ID.
+        for (const [id, nearby] of neighbors) {
+          if (!nearest || nearby.size > nearest.size) {
+            centerId = id;
+            nearest = nearby;
+          }
+        }
+        const memberIds = [centerId, ...nearest].sort();
+        groups.push({ side, family, centerId, memberIds });
+        for (const id of memberIds) {
+          for (const other of neighbors.get(id)) neighbors.get(other).delete(id);
+          neighbors.delete(id);
+        }
+      }
+    }
+    return groups;
+  }
+
   function paintMeasure(measure, t, { line, caption, label, language }) {
     if (!measure) return;
     const [start, end] = measure;
@@ -166,7 +239,7 @@ const EskivoskiInterface = (() => {
     caption(label(amount), { x: mid.x + 6, y: mid.y - 8 }, "#704725", 13);
   }
 
-  return { createMapViewport, mapScaleBar, mapSymbolMetrics, paintMeasure };
+  return { createMapViewport, mapScaleBar, mapSymbolMetrics, midwayVisualGroups, paintMeasure };
 })();
 
 // Optional, validated presentation layers from the room's map. The common
