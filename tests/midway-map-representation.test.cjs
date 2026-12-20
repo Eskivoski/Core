@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { setTimeout: delay } = require("node:timers/promises");
 const v8 = require("node:v8");
+const vm = require("node:vm");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
 const { copyMidwayContent, fixture, library, localServer, midway, temporary } = require("./scenario-fixture.cjs");
 const { observeChart } = require("./fixtures/g03/chart.cjs");
@@ -24,6 +25,37 @@ const synthetic = representation({
 });
 const published = representation({
   naval: [range(1, 9, "counter")], land: [range(1, 9, "icon")], air: [range(1, 9, "icon")]
+});
+
+test("Map symbol metrics use the bar span and the resolved family at each zoom level", t => {
+  const source = fs.readFileSync(path.join(__dirname, "../interface/web/interface.js"), "utf8");
+  const { mapScaleBar, mapSymbolMetrics } = vm.runInNewContext(source + "\nEskivoskiInterface");
+  const bar = mapScaleBar({ scale: .93 });
+  assert.equal(bar.width, 93);
+
+  const root = copyMidwayContent(path.join(temporary(t), "library"));
+  const file = path.join(root, scenarioPath, filename);
+  const load = () => createCatalog({ library: root }).main.current.scenario.mapRepresentation;
+  write(file, { ...synthetic, families: { ...synthetic.families, orbital: [range(6, 9, "counter")] } });
+  const configured = load();
+  for (let level = 1; level <= 9; level++) {
+    const metrics = mapSymbolMetrics(bar, { representation: configured, level, legacyCounter: true });
+    assert.equal(metrics.modeFor("naval"), level <= 5 ? "icon" : "counter");
+    assert.equal(metrics.modeFor("land"), level <= 5 ? "counter" : "icon");
+    assert.equal(metrics.modeFor("air"), level <= 5 ? "icon" : "counter");
+    assert.equal(metrics.modeFor("orbital"), level <= 5 ? "icon" : "counter");
+    assert.equal(metrics.modeFor("other"), "icon");
+    assert.equal(metrics.silhouetteExtent, 18.6);
+    assert.equal(metrics.tokenWidth, 43.71);
+  }
+  const smallerIcon = mapSymbolMetrics(bar, { level: 1, silhouetteScaleBarPercent: 10 });
+  assert.equal(smallerIcon.silhouetteExtent, 9.3);
+  assert.equal(smallerIcon.tokenWidth, 43.71);
+  assert.equal(smallerIcon.modeFor("air"), "icon");
+  const smallerToken = mapSymbolMetrics(bar, { level: 9, tokenScaleBarPercent: 30, legacyCounter: true });
+  assert.equal(smallerToken.silhouetteExtent, 18.6);
+  assert.equal(smallerToken.tokenWidth, 27.9);
+  assert.equal(smallerToken.modeFor("air"), "counter");
 });
 
 test("Map representation loads independently of the exact simulation definition", t => {

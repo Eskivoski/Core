@@ -100,11 +100,14 @@ function instrument(source) {
     finally { delete ctx.fillText; delete ctx.fill; }
   }
   function drawCounter(sprite, box, layout) {`)
-    .replace("  function paintOperationalMarkers(furniture) {", "$&\n    window.furniture = furniture;")
+    .replace("  function paintOperationalMarkers(furniture, symbolMetrics) {",
+      "$&\n    window.furniture = furniture;\n    window.symbolMetrics = symbolMetrics;")
     .replace("    const scaleLabel = tr(\"mapScale\", scaleBar.miles);",
-      "$&\n    window.scaleBar = { miles: scaleBar.miles, width: endX - 18, label: scaleLabel };")
+      `    const scaleLabel = window.scaleLabelOverride ?? tr("mapScale", scaleBar.miles);
+    window.scaleBar = { miles: scaleBar.miles, width: endX - 18, label: scaleLabel };`)
     .replace("\n  localizePage();", `
   window.zoomTo = target => viewport.zoomWithButton(target / camera.zoom, resetZoom, renderMap);
+  window.setScaleLabel = label => { window.scaleLabelOverride = label; renderMap(); };
   window.cameraAt = cursor => ({
     ...camera, anchor: mapPosition(cursor ? cursorPosition(cursor) : { x: canvas.width / 2, y: canvas.height / 2 })
   });
@@ -116,6 +119,8 @@ function instrument(source) {
     const barEnd = { ...barStart, x: barStart.x + window.scaleBar.width };
     return {
       ...window.scaleBar, canvasWidth: canvas.width,
+      silhouetteExtent: window.symbolMetrics.silhouetteExtent,
+      tokenWidth: window.symbolMetrics.tokenWidth,
       fiftyPixels: end.x - start.x, fiftyMiles: mapPosition(end).x - mapPosition(start).x,
       barMiles: mapPosition(barEnd).x - mapPosition(barStart).x
     };
@@ -186,6 +191,8 @@ async function checkZoomControls(page, touch) {
     assert(Math.abs(bar.fiftyMiles - 50) < 1e-8);
     assert(Math.abs(bar.barMiles - bar.miles) < 1e-8);
     assert(Math.abs(bar.width - bar.fiftyPixels * bar.miles / 50) < 1e-8);
+    assert(Math.abs(bar.silhouetteExtent - bar.width * .20) < 1e-8);
+    assert(Math.abs(bar.tokenWidth - bar.width * .47) < 1e-8);
     assert.equal(bar.label, bar.miles + " mn");
     const round = [1, 2, 5, 10, 20, 50, 100, 200];
     assert(round.includes(bar.miles));
@@ -194,7 +201,11 @@ async function checkZoomControls(page, touch) {
     }
     return bar;
   }
-  await checkScale(0);
+  const initialBar = await checkScale(0);
+  const longLabel = "Nautical miles along the current chart scale";
+  await page.evaluate(label => window.setScaleLabel(label), longLabel);
+  assert.deepEqual(await page.evaluate(() => window.readScale()), { ...initialBar, label: longLabel });
+  await page.evaluate(() => window.setScaleLabel(undefined));
   for (const mode of touch ? ["touch"] : ["buttons", "wheel", "mixed"]) {
     let index = 0, wheel = mode === "wheel";
     for (const direction of [1, -1]) {

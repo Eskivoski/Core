@@ -115,7 +115,7 @@ function instrument(source) {
       window.mapDraw.icons.push({ ...box, x: box.x + p.x, y: box.y + p.y });
     }`)
     .replace("function renderMap() {", "$&\n    window.mapDraw = { icons: [], labels: [], cards: [] };")
-    .replace("function paintOperationalMarkers(furniture) {", "$&\n    window.mapDraw.furniture = [...furniture];")
+    .replace("function paintOperationalMarkers(furniture, symbolMetrics) {", "$&\n    window.mapDraw.furniture = [...furniture];")
     .replace("  localizePage();\n  connect();", `  window.iconBoxes = {};
   window.measureIcon = (silhouette, heading, scale, scout) => {
     const probe = new OffscreenCanvas(80, 80).getContext("2d", { willReadFrequently: true });

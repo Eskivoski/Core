@@ -1605,12 +1605,10 @@
     ctx.restore();
   }
 
-  function paintOperationalMarkers(furniture) {
+  function paintOperationalMarkers(furniture, symbolMetrics) {
     const detailed = camera.zoom >= (narrowMap() ? 7 : 6);
     const representation = MidwayUnitConfiguration.mapRepresentation;
-    const levelIndex = viewport.zoomLevel() - 1;
-    const useCounter = family => representation
-      ? representation[family]?.[levelIndex] === "counter" : camera.zoom >= counterZoom;
+    const useCounter = family => symbolMetrics.modeFor(family) === "counter";
     const airCounters = useCounter("air");
     // Anchor a selected ground operation at its base. Only its counter can be
     // placed there, so overflow cannot make a parked flight appear airborne.
@@ -2018,7 +2016,8 @@
   function renderMap() {
     viewport.syncCanvasSize();
     canvas.classList.toggle("zoomed", camera.zoom > 1);
-    const zoomLabel = tr("mapZoomLevel", viewport.zoomLevel());
+    const level = viewport.zoomLevel();
+    const zoomLabel = tr("mapZoomLevel", level);
     if ($("map-zoom-level").textContent !== zoomLabel) $("map-zoom-level").textContent = zoomLabel;
     const width = canvas.width, height = canvas.height;
     const t = projection();
@@ -2059,7 +2058,7 @@
         !furniture.some(other => overlaps(box, other)));
       const label = layer ? layer.nameBox : chart && paintChart(t);
       if (label) furniture.splice(1, 0, label);
-      const markers = paintOperationalMarkers(furniture);
+      const markers = paintOperationalMarkers(furniture, symbolMetrics);
       updateMapNavigation();
       const hover = hoverLabel(markers.occupied);
       const coordinates = layer?.draw(box => markers.blocked(box) || traces.some(crossesLabel => crossesLabel(box)),
@@ -2093,6 +2092,11 @@
     overlays.push(paintCompass);
     const scaleY = height - 24;
     const scaleBar = EskivoskiInterface.mapScaleBar(t);
+    const symbolMetrics = EskivoskiInterface.mapSymbolMetrics(scaleBar, {
+      representation: MidwayUnitConfiguration.mapRepresentation,
+      level,
+      legacyCounter: camera.zoom >= counterZoom
+    });
     const endX = 18 + scaleBar.width;
     const scaleLabel = tr("mapScale", scaleBar.miles);
     furniture.push({ x: 16, y: scaleY - 5, width: Math.max(endX - 14, captionWidth(scaleLabel, 11)), height: 24 });
