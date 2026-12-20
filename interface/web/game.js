@@ -85,6 +85,7 @@
   const ignoredScouts = new Set();
   let finalFrame = null;
   const replayFrame = () => finalFrame ?? (replayIndex === null ? null : history[replayIndex]);
+  const routeMode = () => mode === "route" || mode === "withdrawalRoute";
   const searchMode = () => (game.phase === "play" || game.phase === "setup") && mode === "search";
 
   const profiles = {
@@ -314,6 +315,7 @@
     replayContactKeys.clear();
     fleetOrder = bases().map(b => b.id);
     draggedBase = null;
+    measure = measurePointer = null;
     ignoredScouts.clear();
     finalFrame = null;
     replayIndex = replayCursor = null;
@@ -413,6 +415,12 @@
     if (held) {
       const replacement = [...node.querySelectorAll("button")].find(button => button.dataset.key === held);
       if (replacement) replacement.focus({ preventScroll: true });
+      else if (node.id === "actions" && held === "undo") {
+        node.querySelector('[data-key="waypoint-coordinates"]')?.focus({ preventScroll: true });
+      } else if (node.id === "actions" && held === "back") {
+        const route = node.querySelector('[data-key="route"],[data-key="bearing"],[data-key="withdrawalRoute"]');
+        if (route && !route.disabled) route.focus({ preventScroll: true });
+      }
       // Another tab can reunite the part currently focused in the fleet.
       else if (node === fleet) $("tab-units").focus();
     }
@@ -481,7 +489,7 @@
     let fleetMarkup = "";
     const mapReturn = id => selection.size === 1 && selection.has(id)
       ? '<button type="button" class="map-return" data-key="return-map" aria-controls="map">' + esc(tr("backToMap")) + '</button>' : "";
-    for (const b of ships) {
+    for (const [index, b] of ships.entries()) {
       const list = active.filter(g => g.base === b.id);
       const stateTime = replay?.time ?? game.time;
       const unavailable = !M.facility(replay || game, b);
@@ -495,7 +503,15 @@
       fleetMarkup += mapReturn(b.id);
       const rosterLabel = list.length + (show ? " −" : " +");
       fleetMarkup += '<button type="button" data-key="expand-' + esc(b.id) + '" class="base-toggle" aria-expanded="' + show +
-        '" aria-label="' + esc(rosterLabel + " · " + tr(show ? "collapseGroups" : "expandGroups", b.name)) + '">' + rosterLabel + '</button></div>';
+        '" aria-label="' + esc(rosterLabel + " · " + tr(show ? "collapseGroups" : "expandGroups", b.name)) + '">' + rosterLabel + '</button>';
+      if (!replay && selection.size === 1 && selection.has(b.id) && ships.length > 1) {
+        const move = (direction, key, limit) => '<button type="button" data-key="reorder-' + (direction < 0 ? "up" : "down") +
+          '" aria-disabled="' + limit + '" aria-label="' + esc(tr(key, unitName(b.name))) + '">' +
+          (direction < 0 ? "↑" : "↓") + '</button>';
+        fleetMarkup += '<div class="base-order">' + move(-1, "baseMoveUp", index === 0) +
+          move(1, "baseMoveDown", index === ships.length - 1) + '</div>';
+      }
+      fleetMarkup += '</div>';
       if (!show) continue;
       for (const g of list) {
         const state = replay ? tr(g.state === "air" ? "airborne" : g.state === "lost" ? "lostUnit" : g.serviceBlocked ? "serviceBlocked" : g.state === "service" ? "rearming" : "replayOnBase", rearmTimer(g.until - replay.time)) : status(g);
@@ -610,6 +626,8 @@
     const feedback = notice ? notice() : "";
     if ($("feedback").textContent !== feedback) $("feedback").textContent = feedback;
     actions();
+    checkChartPoint();
+    updateMeasurement();
     // The invalidated dialog may have lost its return button in this render.
     if (organizing && notice && document.activeElement === document.body) $("feedback").focus();
   }
@@ -976,6 +994,7 @@
     const commands = [];
     const addSearchControls = () => {
       if (!searchMode()) return;
+      commands.push(action("waypoint-coordinates", "waypointCoordinates"));
       if (draft.length) commands.push(action("undo"), action("confirm"));
     };
     let title = tr("ordersPane"), detail = tr("selectUnit");
@@ -986,6 +1005,7 @@
         title = groupName(g.name);
         detail = tr("patrolDetail", g.count, compass(g.opening.heading), timer(M.patrolStart(g).fuel));
         commands.push(action("bearing"), action("heading"));
+        if (mode === "bearing" || mode === "heading") commands.push(action("patrol-coordinates", "chartCoordinates"));
       } else if (g?.firstLaunchAt) {
         title = unitName("Tone") + " · " + groupName(g.name);
         detail = tr("firstLaunch", time(g.firstLaunchAt)) + " · " + tr(g.order ? "searchQueued" : "noLaunchOrder");
@@ -994,6 +1014,7 @@
       } else {
         title = g ? groupName(g.name) : unitName(selected?.name) || tr("deployment");
         detail = tr(game.human === "us" ? "sectorEast" : "sectorWest", zone.inner, zone.outer);
+        if (canDeploy(selected)) commands.push(action("deploy-coordinates", "deployCoordinates"));
       }
       addSearchControls();
       if (mode) commands.push(action("back"));
@@ -1068,7 +1089,8 @@
       if (scouts.some(c => !ignoredScouts.has(groups[0].id + ":" + c.id))) commands.push(action("keepOrders", "maintainOrders"));
     }
     addSearchControls();
-    if ((mode === "route" || mode === "withdrawalRoute") && draft.length) {
+    if (routeMode()) commands.push(action("waypoint-coordinates", "waypointCoordinates"));
+    if (routeMode() && draft.length) {
       commands.push(action("confirm", riskConfirmed ? "confirmRisk" : "confirm"));
       commands.push(action("undo"));
     }
@@ -2191,7 +2213,7 @@
     for (const b of selectedShips()) if (!b.island && b.hp <= 0) paintLoss(t, b.pos, b.lostAt, unitName(b.name), true);
     for (const g of selectedGroups()) if (g.state === "lost") paintLoss(t, g.lostPosition, g.lostAt, groupName(g.name));
     paintContactLoss(t, game.intel[game.human][marked]);
-    if ((mode === "route" || mode === "withdrawalRoute" || searchMode()) && draft.length) {
+    if ((routeMode() || searchMode()) && draft.length) {
       const b = game.bases[first()];
       const g = game.flights[first()];
       const origin = b?.pos || (g && (M.getPosition(g) || game.bases[g.base].pos));
@@ -2358,7 +2380,10 @@
     return true;
   }
 
-  async function action(key) {
+  async function action(key, trigger) {
+    if (key === "waypoint-coordinates" && (routeMode() || searchMode())) return openChartPoint("waypoint", trigger);
+    if (key === "deploy-coordinates") return openChartPoint("deploy", trigger);
+    if (key === "patrol-coordinates") return openChartPoint(mode, trigger);
     if (key === "organization") return openOrganization();
     if (key === "noteLoss") {
       const ship = game.bases[first()];
@@ -2382,9 +2407,18 @@
     if (key === "undo") { draft.pop(); riskConfirmed = false; notice = null; }
     else if (key === "back") { mode = null; draft = []; notice = null; riskConfirmed = false; searchAim = null; }
     else if (key === "confirm") {
-      if (mode === "withdrawalRoute" && draft.length) return recallWave(draft.slice());
-      if (!searchMode()) return course(draft);
-      if (draft.length) return send({ kind: "search", route: draft.slice() });
+      if (!draft.length) return;
+      const hadFocus = trigger && document.activeElement === trigger;
+      const route = draft.slice();
+      let accepted;
+      if (mode === "withdrawalRoute") accepted = await recallWave(route);
+      else if (searchMode()) accepted = await send({ kind: "search", route });
+      else accepted = await course(route);
+      if (hadFocus && document.activeElement === document.body && !leaving) {
+        const target = accepted ? $("feedback") : $("actions").querySelector('[data-key="confirm"]');
+        if (target?.getClientRects().length && !target.closest("[inert]")) target.focus();
+      }
+      return accepted;
     } else if (key === "stop") {
       if (mode !== "route" || draft.length) riskConfirmed = false;
       mode = "route"; draft = [];
@@ -2419,8 +2453,12 @@
     if (returned.length) {
       clearAirSelectionAfterOrder();
       describePartialOrder(affected, returned);
+      if (mode === "withdrawalRoute") {
+        mode = null; draft = []; riskConfirmed = false;
+      }
     }
     renderPanels();
+    return returned.length > 0;
   }
 
   // The description is available on focus. Only a settled navigation action
@@ -2593,10 +2631,172 @@
     if (viewport.zoomWithWheel(event, resetZoom, renderMap)) confirmMap(null, { wheel: true });
   }, { passive: false });
 
+  function addWaypoint(point, announce = false) {
+    const search = searchMode();
+    const added = M.inMap(point) && (!draft.length || M.distance(draft.at(-1), point) > .1);
+    if (added) draft.push(point);
+    if (search) searchAim = point;
+    else {
+      notice = null;
+      riskConfirmed = false;
+    }
+    if (announce) notice = message(added ? "waypointAdded" : "waypointDuplicate", draft.length);
+    renderPanels();
+  }
+
+  const chartPoint = $("chart-point");
+  const pointForm = $("chart-point-form");
+  const pointFields = pointForm.elements;
+  const pointStart = $("chart-point-start");
+  const pointError = $("chart-point-error");
+  const pointSubmit = $("chart-point-submit");
+  const measureButton = $("chart-measure");
+  const measureClear = $("chart-measure-clear");
+  let pointRequest = null;
+
+  function updateMeasurement() {
+    measureClear.hidden = !measure;
+    const label = measure && measurePointer === null
+      ? tr("mapScale", M.distance(...measure).toLocaleString(getLanguage(), {
+        minimumFractionDigits: 1, maximumFractionDigits: 1
+      })) : "";
+    const result = $("chart-measure-result");
+    if (result.textContent !== label) result.textContent = label;
+  }
+
+  function clearMeasurement() {
+    if (document.activeElement === measureClear) measureButton.focus();
+    measure = measurePointer = null;
+    updateMeasurement();
+    renderMap();
+  }
+
+  function openChartPoint(kind, trigger) {
+    if (!game || chartPoint.open) return;
+    const measuring = kind === "measure";
+    const title = { measure: "controlsMeasureHeading", waypoint: "waypointCoordinates", deploy: "deployCoordinates",
+      bearing: "bearing", heading: "heading" }[kind];
+    const unit = game.bases[first()] ?? game.flights[first()];
+    const center = mapPosition({ x: canvas.width / 2, y: canvas.height / 2 });
+    const patrol = unit?.opening && M.patrolStart(unit);
+    const projected = selectedAnchor();
+    const anchor = (measuring && measure?.[0]) || patrol?.pos || unit?.pos ||
+      (projected && mapPosition(projected)) || center;
+    const point = measuring ? measure?.[1] ?? center : kind === "heading" ? patrol.aim :
+      kind === "waypoint" ? draft.at(-1) ?? anchor : anchor;
+    pointRequest = { kind, phase: game.phase, roomId, epoch: room?.epoch, mode,
+      selection: [...selection], trigger: trigger?.dataset.key };
+    $("chart-point-title").textContent = tr(title);
+    $("chart-point-hint").textContent = tr("chartCoordinateHint", M.MAP.width, M.MAP.height);
+    $("chart-point-end-label").textContent = tr(measuring ? "measurementEnd" : "chartPoint");
+    pointSubmit.textContent = tr(measuring ? "measureApply" : kind === "waypoint" ? "waypointAdd" : "applyCoordinates");
+    pointStart.hidden = pointStart.disabled = !measuring;
+    for (const [field, value, max] of [
+      [pointFields.startX, anchor.x, M.MAP.width], [pointFields.startY, anchor.y, M.MAP.height],
+      [pointFields.x, point.x, M.MAP.width], [pointFields.y, point.y, M.MAP.height]
+    ]) {
+      field.max = max;
+      field.required = true;
+      field.value = Math.max(0, Math.min(max, Number(value.toFixed(3))));
+    }
+    // Deployment and patrol changes require a deliberately chosen point.
+    if (!measuring && kind !== "waypoint") pointFields.x.value = pointFields.y.value = "";
+    pointError.textContent = "";
+    pointSubmit.disabled = false;
+    $("chart-point-cancel").disabled = false;
+    chartPoint.showModal();
+    (measuring ? pointFields.startX : pointFields.x).focus();
+  }
+
+  function closeChartPoint(restore = true) {
+    if (!chartPoint.open) return;
+    const request = pointRequest;
+    pointRequest = null;
+    chartPoint.close();
+    if (!restore || leaving) return;
+    const trigger = request.kind === "measure" ? measureButton :
+      [...$("actions").querySelectorAll("button")].find(button => button.dataset.key === request.trigger);
+    if (trigger?.getClientRects().length && !trigger.closest("[inert]") && !trigger.disabled) trigger.focus();
+    else if (!$("game-area").hidden) canvas.focus();
+  }
+
+  function checkChartPoint() {
+    const request = pointRequest;
+    if (!request || request.kind === "measure") return;
+    if (!connected || room?.playSession?.status === "warning" || replayFrame() || request.phase !== game.phase || request.roomId !== roomId || request.epoch !== room?.epoch ||
+        request.mode !== mode || request.selection.length !== selection.size ||
+        request.selection.some(id => !selection.has(id)) || $("actions").inert && !busy) closeChartPoint();
+  }
+
+  measureButton.addEventListener("click", () => openChartPoint("measure"));
+  measureClear.addEventListener("click", clearMeasurement);
+  $("chart-point-cancel").addEventListener("click", () => closeChartPoint());
+  chartPoint.addEventListener("cancel", event => {
+    event.preventDefault();
+    if (!pointSubmit.disabled) closeChartPoint();
+  });
+  chartPoint.addEventListener("keydown", event => {
+    if (event.key === "Enter" && (event.repeat || event.target.matches("input"))) event.preventDefault();
+  });
+  pointForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    checkChartPoint();
+    const request = pointRequest;
+    if (!request || pointSubmit.disabled) return;
+    const point = { x: pointFields.x.valueAsNumber, y: pointFields.y.valueAsNumber };
+    if (!M.inMap(point)) return;
+    const { kind } = request;
+    if (kind === "measure") {
+      const start = { x: pointFields.startX.valueAsNumber, y: pointFields.startY.valueAsNumber };
+      if (!M.inMap(start)) return;
+      measurePointer = null;
+      measure = [start, point];
+      closeChartPoint();
+      updateMeasurement();
+      renderMap();
+      return;
+    }
+    if (kind === "waypoint") {
+      closeChartPoint();
+      addWaypoint(point, true);
+      return;
+    }
+    const deploy = kind === "deploy";
+    const unit = deploy ? game.bases[first()] : game.flights[first()];
+    const valid = deploy ? canDeploy(unit) && M.inZone(unit.side, point) :
+      unit?.opening && M.setOpeningPatrol(game, { ...unit, opening: { ...unit.opening } }, kind, point);
+    if (!valid) {
+      pointError.textContent = tr(deploy ? "deployWithinZone" : "chartInvalidPatrol");
+      return;
+    }
+    pointSubmit.disabled = $("chart-point-cancel").disabled = true;
+    const accepted = await remote(deploy ? { kind: "deploy", id: unit.id, pos: point } :
+      { kind: "patrolSetup", id: unit.id, field: kind, pos: point });
+    if (pointRequest !== request) return;
+    pointSubmit.disabled = $("chart-point-cancel").disabled = false;
+    if (!accepted) {
+      pointError.textContent = tr("onlineRetry");
+      pointSubmit.focus();
+      return;
+    }
+    closeChartPoint();
+    if (!deploy) mode = null;
+    notice = deploy ? message("shipDeployed", unit.name) :
+      message(kind === "bearing" ? "patrolPositionSet" : "patrolHeadingSet");
+    renderPanels();
+    if (!deploy && document.activeElement === document.body) {
+      $("actions").querySelector('[data-key="' + kind + '"]')?.focus();
+    }
+  });
+
+  function canDeploy(unit) {
+    return unit?.side === game.human && unit.kind && !unit.island;
+  }
+
   function deploymentUnitAt(cursor) {
     for (const sprite of spritesAt(cursor)) {
       const unit = game.bases[sprite.id] ?? game.flights[sprite.id];
-      if (unit?.side === game.human && (unit.opening || (unit.kind && !unit.island))) return unit;
+      if (canDeploy(unit) || (unit?.side === game.human && unit.opening)) return unit;
     }
   }
 
@@ -2713,6 +2913,7 @@
       if (measurePointer === event.pointerId) {
         if (type === "pointerup" && measure) measure[1] = mapPosition(cursorPosition(event));
         measurePointer = null;
+        updateMeasurement();
         renderMap();
       }
       stopPan(event);
@@ -2738,14 +2939,7 @@
     // A moved or dissolved stack must not turn a tap into a map order.
     if (pressed && pressed !== stack?.key) return;
     if (stack) return openStack(stack.key);
-    if (searchMode()) {
-      if (M.inMap(world) && (!draft.length || M.distance(draft.at(-1), world) > .1)) {
-        draft.push(world);
-      }
-      searchAim = world;
-      renderPanels();
-      return;
-    }
+    if (searchMode()) return addWaypoint(world);
     if (game.phase === "setup") {
       if (mode === "bearing" || mode === "heading") {
         const g = game.flights[first()];
@@ -2768,10 +2962,7 @@
       return;
     }
     if (game.phase !== "play") return;
-    if ((mode === "route" || mode === "withdrawalRoute") && M.inMap(world)) {
-      if (!draft.length || M.distance(draft.at(-1), world) > .1) draft.push(world);
-      notice = null; riskConfirmed = false; renderPanels(); return;
-    }
+    if (routeMode() && M.inMap(world)) return addWaypoint(world);
     const hits = spritesAt(click);
     const attackMode = ["attack", "retarget", "intercept", "follow", "shadow"].includes(mode);
     const hit = attackMode ? hits.find(i => i.kind === "enemy") :
@@ -2851,6 +3042,16 @@
       centerUnit(true);
       canvas.focus({ preventScroll: true });
       canvas.scrollIntoView({ block: "center" });
+    } else if (key === "reorder-up" || key === "reorder-down") {
+      const row = b.closest(".base-row");
+      const index = fleetOrder.indexOf(row.dataset.base);
+      const target = index + (key === "reorder-up" ? -1 : 1);
+      if (replayFrame() || draggedBase || b.ariaDisabled === "true" || index < 0 || !fleetOrder[target]) return;
+      [fleetOrder[index], fleetOrder[target]] = [fleetOrder[target], fleetOrder[index]];
+      renderPanels();
+      $("fleet-order-status").textContent = tr("baseMoved", unitName(game.bases[row.dataset.base].name),
+        target + 1, fleetOrder.length);
+      document.activeElement?.scrollIntoView({ block: "nearest" });
     } else if (key.startsWith("expand-")) {
       const id = key.slice(7);
       if (expanded.has(id)) expanded.delete(id);
@@ -2873,7 +3074,7 @@
   });
   $("actions").addEventListener("click", event => {
     const b = event.target.closest("button[data-key]");
-    if (b) action(b.dataset.key);
+    if (b) action(b.dataset.key, b);
   });
   $("start").addEventListener("click", async () => {
     const start = $("start");
@@ -2888,11 +3089,7 @@
   document.addEventListener("keydown", event => {
     if (!game || event.key !== "Escape" || event.defaultPrevented || event.target.closest?.("dialog[open]")) return;
     if (mapNotes.cancelPlacement() || mapNotes.dismiss()) return;
-    if (measure) {
-      measure = null;
-      measurePointer = null;
-      renderMap();
-    }
+    if (measure) clearMeasurement();
   });
 
   function downloadJson(data, filename, replacer) {
@@ -3520,6 +3717,7 @@
     connected = false;
     showPlayWarning(null);
     if (organizationDialog.open) organizationDialog.close();
+    closeChartPoint(false);
     if (switchDialog.open && !switching) switchDialog.close();
     controlRevision = payload.transfer;
     transferControl.hidden = Boolean(room) || !controlRevision;
@@ -3575,6 +3773,7 @@
       $("play-session-time").textContent = Math.floor(remaining / 60) + ":" + String(remaining % 60).padStart(2, "0");
     }
     if (!playWarning.open) {
+      closeChartPoint(false);
       $("play-session-status").textContent = "";
       playWarning.showModal();
       warningTimer = setInterval(countdown, 250);
@@ -3943,6 +4142,7 @@
     leaving = true;
     syncStackControls([]);
     if (organizationDialog.open) organizationDialog.close();
+    closeChartPoint(false);
     clearMapStatus();
     mapView.textContent = "";
     connected = false;
