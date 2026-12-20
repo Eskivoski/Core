@@ -195,7 +195,9 @@ async function exercise(t, browser, width, entry, numbers, evidence) {
   const confirmations = [];
   const directory = temporary(t);
   const content = copyMidwayContent(path.join(directory, "legacy-presentation"), process.env.M04_LIBRARY_DIR || undefined);
-  const { server, links } = createLab(directory, callback => { confirmations.push(callback); }, content);
+  const saves = path.join(directory, "saves");
+  fs.mkdirSync(saves);
+  const { server, links } = createLab(saves, callback => { confirmations.push(callback); }, content);
   server.listen(0, host);
   await once(server, "listening");
   t.after(() => server.close());
