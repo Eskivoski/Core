@@ -190,3 +190,75 @@ test("Midway coordinate actions and base ordering work with keyboard and touch i
       }
     });
   });
+
+test("Midway withdrawal waypoints stay in a localized draft until explicit confirmation",
+  { skip: !process.env.CHROME_BIN, timeout: 180000 }, async t => {
+    const { chromium } = require("playwright");
+    const { openRoom } = require("./fixtures/g01/midway.cjs");
+    const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+    t.after(() => browser.close());
+    const withdrawalLabels = ["Ruta de retirada", "Withdrawal route", "Rückzugsroute", "撤退路线", "Rota de retirada"];
+    for (const touch of [false, true]) {
+      for (const [index, [locale, , , , waypoint]] of locales.entries()) {
+        await t.test(locale + (touch ? " emulated touch" : " keyboard"), async t => {
+          const { server, jp, id, view, act, advance, resume } = await openRoom(t);
+          const ids = ["akagi-zero-1", "akagi-zero-2"];
+          const { game: opening } = await view();
+          const home = opening.bases.akagi.pos;
+          const point = offset => ({ x: Math.round(home.x + offset), y: Math.round(home.y + 12) });
+          const outbound = [point(20), point(70)];
+          const result = await act(jp, { kind: "order", ids, order: { kind: "route", route: outbound } });
+          assert.deepEqual(result.accepted, ids);
+          const { game } = await advance(15);
+          await resume();
+          assert.equal(game.flights[ids[0]].state, "air");
+          const wave = game.flights[ids[0]].package;
+          assert.equal(game.flights[ids[1]].package, wave);
+          assert(Number.isInteger(wave));
+          const context = await browser.newContext({ isMobile: touch, hasTouch: touch, locale,
+            viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 } });
+          t.after(() => context.close());
+          const [name, value] = jp.split("=");
+          await context.addCookies([{ name, value, url: server.origin }]);
+          await context.route("**/*", route => new URL(route.request().url()).origin === server.origin
+            ? route.continue() : route.abort());
+          const page = await context.newPage();
+          page.setDefaultTimeout(7500);
+          const orders = [];
+          page.on("request", request => {
+            if (request.method() === "POST" && request.url().includes("/orden?")) orders.push(request.postDataJSON().cmd);
+          });
+          await page.goto(server.origin + "/pilot/partida/" + id + "?scenarioId=" + midway);
+          await page.locator("#game-area").waitFor();
+          await page.locator("#language").selectOption(locale);
+          await activate(page, row(ids[0]), touch);
+          assert.equal(await page.getByRole("button", { name: withdrawalLabels[index], exact: true }).count(), 1);
+          await activate(page, control("withdrawalRoute"), touch);
+          await activate(page, control("waypoint-coordinates"), touch);
+          await page.getByRole("dialog", { name: waypoint, exact: true }).waitFor();
+          await focus(page, field("x"));
+          const first = point(31), last = point(42);
+          await coordinates(page, touch, first);
+          await focus(page, control("waypoint-coordinates"));
+          await activate(page, control("undo"), touch);
+          await page.locator(control("confirm")).waitFor({ state: "hidden" });
+          if (!touch) await focus(page, control("waypoint-coordinates"));
+          for (const waypoint of [first, last]) {
+            await activate(page, control("waypoint-coordinates"), touch);
+            await coordinates(page, touch, waypoint);
+          }
+          assert.deepEqual(orders, []);
+          const before = (await view()).game.flights[ids[0]];
+          assert.equal(before.order.kind, "route");
+          assert.deepEqual(before.order.route, outbound);
+          const withdrawn = await command(page, "returnWave", () => activate(page, control("confirm"), touch));
+          assert.deepEqual(withdrawn, { kind: "returnWave", wave, route: [first, last] });
+          await page.locator(control("confirm")).waitFor({ state: "hidden" });
+          if (!touch) await focus(page, "#feedback");
+          assert.deepEqual(orders, [withdrawn]);
+          const after = (await view()).game.flights[ids[0]];
+          assert.deepEqual(after.elements[0].route, [first, last]);
+        });
+      }
+    }
+  });
