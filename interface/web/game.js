@@ -1953,6 +1953,8 @@
   function renderMap() {
     viewport.syncCanvasSize();
     canvas.classList.toggle("zoomed", camera.zoom > 1);
+    const zoomLabel = tr("mapZoomLevel", viewport.zoomLevel());
+    if ($("map-zoom-level").textContent !== zoomLabel) $("map-zoom-level").textContent = zoomLabel;
     const width = canvas.width, height = canvas.height;
     const t = projection();
     const marker = Math.min(1.2, Math.max(.83, width / 900));
@@ -2025,9 +2027,9 @@
     paintSearchPreview(route);
     overlays.push(paintCompass);
     const scaleY = height - 24;
-    const scaleMiles = t.scale > 8 ? 5 : t.scale > 4 ? 10 : 20;
-    const endX = 18 + scaleMiles * t.scale;
-    const scaleLabel = tr("mapScale", scaleMiles);
+    const scaleBar = EskivoskiInterface.mapScaleBar(t);
+    const endX = 18 + scaleBar.width;
+    const scaleLabel = tr("mapScale", scaleBar.miles);
     furniture.push({ x: 16, y: scaleY - 5, width: Math.max(endX - 14, captionWidth(scaleLabel, 11)), height: 24 });
     overlays.push(() => {
       line([{ x: 18, y: scaleY }, { x: endX, y: scaleY }], screen, mapInk);

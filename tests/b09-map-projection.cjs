@@ -310,7 +310,7 @@ async function navalView(browser, server, metrics, { cookie, id, sea, ships, sid
     } else if (step === "zoom") await press(page.locator("#zoom-in"));
     const view = await sample(canvas, key + "-" + step, metrics);
     const metric = metrics.at(-1);
-    const to = checkScale(view, sea, 1.35 ** (step === "zoom" ? 6 : 5), metric);
+    const to = checkScale(view, sea, 8.58 ** ((step === "zoom" ? 6 : 5) / 8), metric);
     checkCard(view, ship, to(ship.pos), metric);
     assert.equal(await row.getAttribute("aria-pressed"), "true");
     if (step === "resize") {

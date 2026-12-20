@@ -101,11 +101,25 @@ function instrument(source) {
   }
   function drawCounter(sprite, box, layout) {`)
     .replace("  function paintOperationalMarkers(furniture) {", "$&\n    window.furniture = furniture;")
+    .replace("    const scaleLabel = tr(\"mapScale\", scaleBar.miles);",
+      "$&\n    window.scaleBar = { miles: scaleBar.miles, width: endX - 18, label: scaleLabel };")
     .replace("\n  localizePage();", `
   window.zoomTo = target => viewport.zoomWithButton(target / camera.zoom, resetZoom, renderMap);
   window.cameraAt = cursor => ({
     ...camera, anchor: mapPosition(cursor ? cursorPosition(cursor) : { x: canvas.width / 2, y: canvas.height / 2 })
   });
+  window.readScale = () => {
+    const t = projection();
+    const start = t.to({ x: 100, y: 80 });
+    const end = t.to({ x: 150, y: 80 });
+    const barStart = { x: 18, y: canvas.height - 24 };
+    const barEnd = { ...barStart, x: barStart.x + window.scaleBar.width };
+    return {
+      ...window.scaleBar, canvasWidth: canvas.width,
+      fiftyPixels: end.x - start.x, fiftyMiles: mapPosition(end).x - mapPosition(start).x,
+      barMiles: mapPosition(barEnd).x - mapPosition(barStart).x
+    };
+  };
   window.showTestPlayWarning = () => showPlayWarning({ status: "warning", now: 0, closesAt: 754000 });
   window.selectedOrder = () => game.flights[first()]?.order?.kind ?? null;
   window.snapshot = () => ({
@@ -156,18 +170,32 @@ async function zoom(page, target) {
   return view;
 }
 
-async function checkZoomControls(page) {
+async function checkZoomControls(page, touch) {
   const map = page.locator("#map");
   await map.scrollIntoViewIfNeeded();
   const box = await map.boundingBox();
   const cursor = { clientX: Math.round(box.x + box.width * .35), clientY: Math.round(box.y + box.height * .6) };
-  const levels = [1];
-  for (let i = 0; i < 7; i++) levels.push(levels.at(-1) * 1.35);
-  levels.push(5 * Math.exp(.54));
+  const levels = Array.from({ length: 9 }, (_, i) => 8.58 ** (i / 8));
   const camera = point => page.evaluate(point => window.cameraAt(point), point);
   const initial = await camera();
   assert.equal(initial.zoom, 1);
-  for (const mode of ["buttons", "wheel", "mixed"]) {
+  const size = page.viewportSize();
+  async function checkScale(index) {
+    assert.equal(await page.locator("#map-zoom-level").textContent(), `Zoom ${index + 1}/9`);
+    const bar = await page.evaluate(() => window.readScale());
+    assert(Math.abs(bar.fiftyMiles - 50) < 1e-8);
+    assert(Math.abs(bar.barMiles - bar.miles) < 1e-8);
+    assert(Math.abs(bar.width - bar.fiftyPixels * bar.miles / 50) < 1e-8);
+    assert.equal(bar.label, bar.miles + " mn");
+    const round = [1, 2, 5, 10, 20, 50, 100, 200];
+    assert(round.includes(bar.miles));
+    for (const miles of round) {
+      assert(Math.abs(bar.width - 93) <= Math.abs(bar.fiftyPixels * miles / 50 - 93) + 1e-8);
+    }
+    return bar;
+  }
+  await checkScale(0);
+  for (const mode of touch ? ["touch"] : ["buttons", "wheel", "mixed"]) {
     let index = 0, wheel = mode === "wheel";
     for (const direction of [1, -1]) {
       // Include a redundant input at both limits, then reverse immediately.
@@ -184,7 +212,9 @@ async function checkZoomControls(page) {
           await page.mouse.wheel(0, -100 * direction);
           await page.waitForFunction(() => window.wheeled);
         } else {
-          await page.locator(direction > 0 ? "#zoom-in" : "#zoom-out").click();
+          const button = page.locator(direction > 0 ? "#zoom-in" : "#zoom-out");
+          if (touch) await button.tap();
+          else await button.click();
         }
         index = Math.max(0, Math.min(levels.length - 1, index + direction));
         const after = await camera(point);
@@ -192,9 +222,36 @@ async function checkZoomControls(page) {
         if (index === 0) assert.deepEqual(await camera(), initial);
         else assert(Math.hypot(after.anchor.x - before.anchor.x, after.anchor.y - before.anchor.y) < 1e-8,
           wheel ? "wheel preserves pointer" : "buttons preserve center");
+        const bar = await checkScale(index);
+        if (mode === "buttons" || mode === "touch") {
+          await page.setViewportSize({ width: size.width + 90, height: size.height + 70 });
+          await page.waitForFunction(width => window.readScale().canvasWidth !== width, bar.canvasWidth);
+          await checkScale(index);
+          await page.setViewportSize(size);
+          await page.waitForFunction(width => window.readScale().canvasWidth === width, bar.canvasWidth);
+        }
       }
     }
   }
+  await page.locator("#zoom-in")[touch ? "tap" : "click"]();
+  const before = await camera();
+  for (const modifier of ["ctrlKey", "metaKey"]) {
+    assert(await map.evaluate((el, key) => el.dispatchEvent(new WheelEvent("wheel",
+      { deltaY: -120, cancelable: true, [key]: true })), modifier));
+    assert.deepEqual(await camera(), before);
+  }
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.5 });
+    await page.waitForFunction(() => window.visualViewport.scale > 1);
+    assert.deepEqual(await camera(), before);
+    await checkScale(1);
+  } finally {
+    await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+    await cdp.detach();
+  }
+  await page.locator("#zoom-reset")[touch ? "tap" : "click"]();
+  assert.deepEqual(await camera(), initial);
 }
 
 async function select(page, id) {
@@ -246,7 +303,7 @@ test("Midway zoom keeps projected counters and simulation deadlines legible in p
           await page.locator("#replay-controls").waitFor();
           await page.locator("#replay-view").selectOption("us");
         }
-        if (!touch) await checkZoomControls(page);
+        await checkZoomControls(page, touch);
         await select(page, "yorktown");
         await checkMissionDeadline();
         for (const target of [2.99, 3.01, near - .01, near + .01]) {

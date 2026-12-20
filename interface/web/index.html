@@ -237,7 +237,7 @@ canvas.placing-note{cursor:crosshair}
 #replay-controls{display:flex;align-items:center;gap:.6rem;padding:.5rem .7rem;background:var(--panel)}
 #map.panning{cursor:grabbing}
 #map-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-#map.zoomed{touch-action:none}
+#map.zoomed{touch-action:pinch-zoom}
 .sunk-contact .state{color:var(--red)}
 #replay-position{flex:1;min-width:0;accent-color:var(--teal)}
 #replay-time{font-variant-numeric:tabular-nums;min-width:3.1rem;text-align:right}
@@ -443,6 +443,7 @@ canvas.placing-note{cursor:crosshair}
       <button id="map-center" type="button" aria-label="Center selected unit" data-i18n-label="centerUnit" data-i18n-title="centerUnit">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg>
       </button>
+      <span class="small" id="map-zoom-level">Zoom 1/9</span>
       <div class="map-zoom">
         <button id="zoom-out" type="button" aria-label="Zoom out" data-i18n-label="zoomOut" data-i18n-title="zoomOut">−</button>
         <button id="zoom-in" type="button" aria-label="Zoom in" data-i18n-label="zoomIn" data-i18n-title="zoomIn">+</button>
