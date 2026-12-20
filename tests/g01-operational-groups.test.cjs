@@ -251,3 +251,149 @@ test("G01 validates saved membership against its frame before retention even wit
   await restart(true);
   assert.deepEqual((await view()).game, live.game);
 });
+
+test("TF HTTP keeps separate seat rosters and advances the number after dissolution and recovery", async t => {
+  const { jp, us, act, view, read, restart, resume, advance, replay } = await openRoom(t);
+  const numberList = result => result.game.taskForces.map(force => force.number);
+  const create = (ids, route = [{ x: 65, y: 120 }, { x: 75, y: 120 }]) =>
+    ({ kind: "taskForce", action: "create", ids, route });
+  const dissolve = (number, stop) => ({ kind: "taskForce", action: "dissolve", number, stop });
+  await act(jp, create(["akagi", "enterprise"]), 422);
+  await act(jp, create(["akagi", "kaga"], [{ x: -1, y: 120 }]), 422);
+  assert.deepEqual(numberList(await act(jp, create(["akagi", "kaga"]))), [1]);
+  assert.deepEqual(numberList(await act(jp, create(["soryu", "hiryu"]))), [1, 2]);
+  assert.deepEqual(numberList(await act(jp, create(["tone", "chikuma"]))), [1, 2, 3]);
+  assert.deepEqual((await view(us)).game.taskForces, []);
+  await act(us, dissolve(2, true), 422);
+  const oldCourse = (await view()).game.bases.soryu.route;
+  const kept = await act(jp, dissolve(2));
+  assert.deepEqual(numberList(kept), [1, 3]);
+  assert.ok(oldCourse.length);
+  assert.deepEqual(kept.game.bases.soryu.route, oldCourse);
+
+  await advance(3);
+  assert.notDeepEqual((await view()).game.bases.soryu.pos, kept.game.bases.soryu.pos);
+  await restart();
+  assert.deepEqual(numberList(await view()), [1, 3]);
+  await act(jp, create(["soryu", "hiryu"]), 422);
+  await resume();
+  assert.deepEqual(numberList(await act(jp, create(["soryu", "hiryu"]))), [1, 3, 4]);
+  const stopped = await act(jp, dissolve(4, true));
+  assert.deepEqual(numberList(stopped), [1, 3]);
+  assert.deepEqual(stopped.game.bases.soryu.route, []);
+  assert.deepEqual(stopped.game.bases.hiryu.route, []);
+  assert.equal(read().state.nextTaskForce.jp, 5);
+  await advance();
+  assert.deepEqual((await view()).game.bases.soryu.pos, stopped.game.bases.soryu.pos);
+  const frames = (await replay()).frames;
+  assert.ok(frames.some(frame => frame.taskForces?.some(force => force.number === 4)));
+});
+
+test("TF coordinates arrivals, recalculates after separation, and incorporates from current positions", () => {
+  const game = engine.create({ human: "jp", computerSide: null });
+  assert.ok(engine.start(game));
+  const [a, b, c] = ["akagi", "kaga", "tone"].map(id => game.bases[id]);
+  Object.assign(a, { speed: 60, pos: { x: 10, y: 10 } });
+  Object.assign(b, { speed: 30, pos: { x: 5, y: 10 } });
+  Object.assign(c, { speed: 45, pos: { x: 20, y: 12 } });
+  const orders = engine.taskForces;
+  const issue = cmd => orders.command(game, "jp", cmd);
+  const tickTo = time => { while (game.time < time) engine.tick(game); };
+  const meeting = { x: 15, y: 10 };
+  const end = { x: 25, y: 10 };
+  assert.ok(issue({ action: "create", ids: [a.id, b.id], route: [meeting, end] }));
+  tickTo(10);
+  assert.deepEqual(a.pos, { x: 10, y: 10 });
+  assert.deepEqual(b.pos, { x: 10, y: 10 });
+  tickTo(20);
+  assert.deepEqual(a.pos, meeting);
+  assert.deepEqual(b.pos, meeting);
+  tickTo(22);
+  assert.deepEqual(a.pos, { x: 16, y: 10 });
+  assert.deepEqual(b.pos, a.pos);
+  assert.ok(engine.setCourses(game, "jp", [b.id], [{ x: 16, y: 20 }]));
+  assert.deepEqual(orders.view(game, "jp")[0].memberIds, [a.id]);
+  assert.equal(orders.view(game, "jp")[0].cruiseSpeed, 60);
+  tickTo(24);
+  assert.deepEqual(a.pos, { x: 18, y: 10 });
+  assert.deepEqual(b.pos, { x: 16, y: 11 });
+  assert.deepEqual(a.route, [end]);
+  const positions = [a, c].map(ship => ({ ...ship.pos }));
+  const newMeeting = { x: 20, y: 10 };
+  assert.ok(issue({ action: "join", number: 1, ids: [c.id], route: [newMeeting, end] }));
+  assert.deepEqual(game.taskForces.jp[0].plan.approaches.map(track => track.origin), positions);
+  assert.equal(orders.view(game, "jp")[0].number, 1);
+  assert.equal(orders.view(game, "jp")[0].cruiseSpeed, 45);
+  tickTo(27);
+  assert.deepEqual(a.pos, c.pos);
+  assert.ok(a.pos.x > newMeeting.x);
+  const nextMeeting = { ...a.pos };
+  assert.ok(issue({ action: "course", number: 1, route: [nextMeeting, { x: 26, y: 10 }] }));
+  assert.equal(orders.view(game, "jp")[0].number, 1);
+  assert.deepEqual(orders.view(game, "jp")[0].meeting, nextMeeting);
+});
+
+test("TF follows a resolved navigable approach and rejects a blocked replacement atomically", () => {
+  const { createTaskForces } = require("../engine/modules/aeronaval/naval-task-forces.js");
+  const inMap = ({ x, y }) => x >= 0 && x <= 100 && y >= 0 && y <= 100;
+  const a = { id: "a", side: "jp", hp: 100, speed: 60, pos: { x: 2, y: 3 } };
+  const b = { id: "b", side: "jp", hp: 100, speed: 60, pos: { x: 6, y: 6 } };
+  const game = { phase: "play", time: 0, bases: { a, b } };
+  const orders = createTaskForces({
+    inMap,
+    resolveLeg({ phase, memberIds, to }) {
+      if (to.x > 50) return null;
+      return phase === "approach" && memberIds.includes("a") ? [{ x: 2, y: 6 }] : [];
+    }
+  });
+  assert.ok(orders.command(game, "jp", {
+    action: "create", ids: ["a", "b"], route: [{ x: 7, y: 6 }, { x: 15, y: 6 }]
+  }));
+  game.time = 3;
+  orders.advance(game);
+  assert.deepEqual(a.pos, { x: 2, y: 6 });
+  const snapshot = structuredClone(game);
+  assert.equal(orders.command(game, "jp", {
+    action: "course", number: 1, route: [{ x: 7, y: 6 }, { x: 60, y: 6 }]
+  }), false);
+  assert.deepEqual(game, snapshot);
+  assert.ok(orders.valid(game, ["jp", "us"]));
+  const recovered = v8.deserialize(v8.serialize(game));
+  recovered.taskForces.jp[0].plan.approaches[0].departAt++;
+  assert.equal(orders.valid(recovered, ["jp", "us"]), false);
+});
+
+test("TF withdraws together and dissolves at the explicit endpoint, return port or last meeting", () => {
+  const { createTaskForces } = require("../engine/modules/aeronaval/naval-task-forces.js");
+  const meeting = { x: 10, y: 10 };
+  const port = { x: 20, y: 15 };
+  const end = { x: 25, y: 12 };
+  for (const [returnPoints, route, destination] of [
+    [{ jp: port }, [{ x: 18, y: 12 }, end], end],
+    [{ jp: port }, [], port],
+    [{}, undefined, meeting]
+  ]) {
+    const orders = createTaskForces({ inMap: () => true, returnPoints });
+    const ship = id => ({ id, side: "jp", hp: 100, speed: 60, pos: meeting });
+    const game = { phase: "play", time: 0, bases: { a: ship("a"), b: ship("b") } };
+    assert.ok(orders.command(game, "jp", {
+      action: "create", ids: ["a", "b"], route: [meeting, { x: 20, y: 10 }]
+    }));
+    game.time = 5;
+    orders.advance(game);
+    assert.ok(orders.command(game, "jp", { action: "withdraw", number: 1, route }));
+    const plan = game.taskForces.jp[0].plan;
+    const arrival = game.time + plan.rendezvousAt + plan.shared.duration;
+    game.time = arrival - 0.01;
+    orders.advance(game);
+    assert.equal(orders.view(game, "jp")[0].phase, "withdrawing");
+    assert.deepEqual(game.bases.a.pos, game.bases.b.pos);
+    assert.notDeepEqual(game.bases.a.pos, destination);
+    game.time = arrival + 0.01;
+    orders.advance(game);
+    assert.deepEqual(orders.view(game, "jp"), []);
+    assert.deepEqual(game.bases.a.pos, destination);
+    assert.deepEqual(game.bases.b.pos, destination);
+    assert.deepEqual(game.bases.a.route, []);
+  }
+});

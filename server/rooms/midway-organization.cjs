@@ -93,7 +93,7 @@ function recover(context, room, id, enabled) {
 
 // Keep requests private to the seat. A request can be retried after recovery,
 // even if its source was retired or the ordinary 32-command window has moved.
-function submit(context, room, side, input, epoch, capture, persist, waitingForResume) {
+function submit(context, room, side, input, epoch, capture, persist, waitingForResume, allowTaskForces = false) {
   const seat = room.seats[side];
   const { id, revision, cmd } = input;
   const fields = Object.keys(cmd).sort().map(key => [key, cmd[key]]);
@@ -111,13 +111,27 @@ function submit(context, room, side, input, epoch, capture, persist, waitingForR
     ...room, seats: { ...room.seats, [side]: nextSeat }, lastOrganizationAt: Date.now(),
     state: context.engine.attachRandom(structuredClone(state)), history: room.history.slice()
   };
-  const accepted = organization.apply(context, next, side, cmd);
-  if (accepted) capture(next);
+  const naval = cmd.kind === "taskForce";
+  const accepted = naval
+    ? allowTaskForces && taskForceCommand(context.engine, next.state, side, cmd)
+    : organization.apply(context, next, side, cmd);
+  if (accepted) {
+    capture(next);
+    if (naval) next.version++;
+  }
   const status = accepted ? 200 : 422;
-  nextSeat.organization.set(id, { digest, status });
+  nextSeat.organization.set(id, { digest, status, ...(naval ? { kind: "taskForce" } : {}) });
   persist(next);
   Object.assign(room, next);
   return status;
+}
+
+function taskForceCommand(engine, state, side, cmd) {
+  if (cmd.number !== undefined && (!Number.isSafeInteger(cmd.number) || cmd.number < 1)) return false;
+  if (cmd.ids !== undefined && (!Array.isArray(cmd.ids) || cmd.ids.length > 100 ||
+      !cmd.ids.every(id => typeof id === "string"))) return false;
+  if (cmd.route !== undefined && (!Array.isArray(cmd.route) || cmd.route.length > 32)) return false;
+  return engine.taskForces.command(state, side, cmd);
 }
 
 // An effective transfer can occur between regular replay samples.
