@@ -57,7 +57,7 @@ function projections({ seats }) {
 // Observe placement and the count separately from T06F's face/ink probe.
 function observe(source) {
   return instrument(source)
-    .replace("function drawMarkers(furniture, placed, ordered, guides, visible) {", `$&
+    .replace("function drawMarkers(furniture, placed, ordered, guides, visible, coordinates) {", `$&
       window.g02 = { version: room.version, frame: replayIndex, mode, furniture, placed, badges: [],
         guides: guides.map(({ p, at, sprite }) => ({ p, at, id: sprite.id, world: mapPosition(p) })),
         marks: visible.map(({ id, p, bounds, stack }) => ({ id, p, bounds, ids: stack?.members.map(m => m.id) }))

@@ -274,8 +274,6 @@ const MidwayChart = (() => {
     return Math.floor(value / 60) + "°" + (remainder ? String(remainder).padStart(2, "0") + "′" : "") + " " + hemisphere;
   }
 
-  const margins = [0, 6, 12, 18, 24, 30, 36, 42, 48].flatMap(inset => [{ inset, far: false }, { inset, far: true }]);
-
   function paintCoordinates(ctx, t, lines, bounds, language, blocked, colors) {
     const { left, right, top, bottom } = bounds;
     const placed = [];
@@ -294,7 +292,14 @@ const MidwayChart = (() => {
       const halfWidth = latitude ? 0 : ctx.measureText(label).width / 2;
       // Recompute each crossing on the clipped curve. Opposite endpoints
       // need not share a screen coordinate, especially after a pan.
-      for (const { inset, far } of margins) {
+      // Move whole-degree labels farther along their grid line when their
+      // margins are occupied. Keep the usual edge positions first.
+      const span = latitude ? right - left : bottom - top;
+      const maxInset = minutes % 60 === 0 ? Math.max(48, span / 2 - 16) : 48;
+      const lanes = 2 * (Math.floor(maxInset / 6) + 1);
+      for (let lane = 0; lane < lanes; lane++) {
+        const inset = Math.floor(lane / 2) * 6;
+        const far = lane % 2 !== 0;
         const edgeX = far ? right - inset : left + inset;
         const edgeY = far ? bottom - inset : top + inset;
         const x = latitude ? edgeX + (far ? -6 : 6) : crossing(t, points, "y", edgeY);

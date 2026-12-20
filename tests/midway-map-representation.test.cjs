@@ -265,16 +265,21 @@ test("The Library modes paint selectable naval counters and air icons for both s
           await page.locator("#replay-position").press("End");
         }
         const { shipId, flightId } = mapUnits[side];
-        const read = () => page.evaluate(() => window.t06f());
+        // Selection changes marker priority on the next map paint.
+        const read = () => page.evaluate(() => new Promise(resolve =>
+          requestAnimationFrame(() => resolve(window.t06f()))));
         const map = page.locator("#map");
         for (let level = 1; level <= 9; level++) {
           const view = await read();
           assert.ok(view.cards.some(card => card.id === shipId), "Expected naval counter at level " + level);
           assert.ok(!view.cards.some(card => card.id === flightId), "Air counters are disabled");
           for (const unitId of [shipId, flightId]) {
-            const bounds = (await read()).marks.find(mark => mark.id === unitId)?.bounds;
+            const painted = await read();
+            const bounds = painted.marks.find(mark => mark.id === unitId)?.bounds;
             assert.ok(bounds, "Expected visible map marker for " + unitId);
-            await map.click({ position: { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 } });
+            const rect = await map.boundingBox();
+            await map.click({ position: { x: (bounds.x + bounds.width / 2) * rect.width / painted.width,
+              y: (bounds.y + bounds.height / 2) * rect.height / painted.height } });
             assert.deepEqual((await read()).selected, [unitId]);
           }
           if (level < 9) await page.locator("#zoom-in").press("Enter");
