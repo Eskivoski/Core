@@ -43,7 +43,7 @@ function serverOperations() {
     persist: compile(block("function persist(room) {") + "\nreturn persist(room);", ["room", "dataDir", "fs", "v8", "path"]),
     load: compile(block("function pauseForDisconnect(room) {") + "\n" +
       block('for (const name of fs.readdirSync(dataDir).filter(name => /^[a-f0-9]{24}\\.bin$/.test(name))) {'),
-    ["dataDir", "fs", "v8", "path", "catalog", "rooms", "unavailable", "lifetime", "console"]),
+    ["dataDir", "fs", "v8", "path", "catalog", "rooms", "unavailable", "lifetime", "console", "installed"]),
     replay: compile(block("function replayCounters(scenario, frame) {") + "\n" + response[0],
       ["room", "context", "projectCounters", "projectClassifications", "roomMetadata", "json", "res"])
   };
@@ -122,7 +122,10 @@ function recoverRooms(ops, catalog, dataDir, times) {
   try {
     // The production expiry branch must never run for the newly written fixtures.
     const lifetime = 7 * 24 * 3600_000;
-    measure(times, "startupRecoveryMs", () => ops.load(dataDir, disk, codec, path, recovery, rooms, unavailable, lifetime, errors));
+    // Match the standalone server entry point used by A10B.
+    const installed = false;
+    measure(times, "startupRecoveryMs", () =>
+      ops.load(dataDir, disk, codec, path, recovery, rooms, unavailable, lifetime, errors, installed));
   } finally {
     engine.attachRandom = attachRandom;
   }

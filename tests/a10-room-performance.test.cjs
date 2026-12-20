@@ -60,6 +60,26 @@ test("A10 smoke runs round-trip all fixtures and give repeatable sizes and repla
   }
 });
 
+test("A10 offline recovery preserves invitations in standalone mode and clears them in installed mode", t => {
+  const saves = directory(t);
+  const catalog = createCatalog({ library });
+  const ops = serverOperations();
+  const room = makeRoom(catalog, ops.capture(catalog.context), 1642, 0, 2, Date.now(), {});
+  room.invitation = "a4".repeat(24);
+  writeRoom(ops, saves, room, {});
+
+  for (const installed of [false, true]) {
+    const rooms = new Map(), unavailable = new Map();
+    const errors = { error: (...args) => assert.fail(args.join(" ")) };
+    ops.load(saves, fs, v8, path, catalog, rooms, unavailable, 7 * 24 * 3600_000, errors, installed);
+    assert.equal(unavailable.size, 0);
+    const recovered = rooms.get(room.id);
+    assert.ok(recovered);
+    assert.equal(recovered.invitation, installed ? null : room.invitation);
+    assert.equal(recovered.pauseReason, "disconnect");
+  }
+});
+
 test("the unmodified server recovers A10 files and serves exactly the finished replay", async t => {
   const root = directory(t);
   const saves = path.join(root, "saves");
