@@ -456,7 +456,7 @@
       $("replay-play").textContent = tr(replayCursor === null ? "replayPlay" : "pause");
     }
     const instructions = {
-      route: "mapRoute", search: "mapSearchRoute", bearing: "mapBearing", heading: "mapHeading", retarget: "mapAttack",
+      route: "mapRoute", withdrawalRoute: "mapRoute", search: "mapSearchRoute", bearing: "mapBearing", heading: "mapHeading", retarget: "mapAttack",
       attack: "mapAttack", intercept: "mapIntercept", escort: "mapEscort", transfer: "mapTransfer", follow: "mapFollow", shadow: "mapShadow"
     };
     const selectedName = unitName(game.bases[first()]?.name) || groupName(game.flights[first()]?.name) || tr(game.human);
