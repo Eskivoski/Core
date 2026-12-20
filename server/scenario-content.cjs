@@ -11,6 +11,31 @@ const profilePath = "units/visual-profiles.json";
 const counterColor = /^#[0-9a-f]{6}$/i;
 const counterLabel = /^[^\s\p{C}](?:[^\p{C}]{0,22}[^\s\p{C}])?$/u;
 
+function resolveMapRepresentation(data, id) {
+  const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
+  assert.ok(record(data) && Object.keys(data).length === 3, "Invalid map representation");
+  assert.equal(data.schemaVersion, 1, "Unsupported map representation schema");
+  assert.equal(data.scenarioId, id, "Map representation scenario ID does not match manifest");
+  assert.ok(record(data.families), "Invalid map representation families");
+  return Object.fromEntries(Object.entries(data.families).map(([family, ranges]) => {
+    assert.match(family, identifier, "Invalid map representation family");
+    assert.ok(Array.isArray(ranges), "Invalid map representation ranges: " + family);
+    const levels = Array(9).fill(null);
+    for (const range of ranges) {
+      assert.ok(record(range) && Object.keys(range).length === 3, "Invalid map representation range: " + family);
+      const { from, through, mode } = range;
+      assert.ok(Number.isInteger(from) && Number.isInteger(through) && from >= 1 && through <= 9 && from <= through,
+        "Invalid map representation endpoints: " + family);
+      assert.ok(mode === "icon" || mode === "counter", "Invalid map representation mode: " + family);
+      for (let level = from - 1; level < through; level++) {
+        assert.equal(levels[level], null, "Overlapping map representation ranges: " + family);
+        levels[level] = mode;
+      }
+    }
+    return [family, levels.map(mode => mode ?? "icon")];
+  }));
+}
+
 // Default for existing single-scenario callers. A content adapter supplies the
 // deployment layout, configurable fields and rendering assets, never file paths to open directly.
 function loadScenario(library, id, content = require("./adapters/midway-1942/content.cjs")) {
@@ -31,7 +56,7 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
     return fs.readFileSync(file, "utf8");
   }
   const parse = file => JSON.parse(read(file));
-  const optional = file => fs.existsSync(path.join(root, file)) ? parse(file) : undefined;
+  const optional = file => fs.lstatSync(path.join(root, file), { throwIfNoEntry: false }) ? parse(file) : undefined;
   const manifest = parse(scenarioDirectory + "scenario.json");
   assert.equal(manifest.id, id);
   assert.equal(manifest.schemaVersion, 1);
@@ -60,6 +85,10 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
   const map = loadAsset(manifest.map);
   if (Object.hasOwn(map, "chart")) validateChart(map);
   const objectives = loadAsset(manifest.objectives);
+  // This presentation resource belongs to the loaded catalog, independently
+  // of the simulation definition used to look up saved games.
+  const representation = optional(scenarioDirectory + "map-representation.json");
+  const mapRepresentation = representation === undefined ? undefined : resolveMapRepresentation(representation, id);
 
   const registry = new Map();
   for (const category of fs.readdirSync(path.join(root, "units"), { withFileTypes: true })) {
@@ -133,6 +162,7 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
   const roles = resolveRoles(optional("units/roles.json"),
     optional(scenarioDirectory + "deployment/roles.json"), id, instances, registry);
   const scenario = { manifest, deployment, balance, map, objectives, units, artwork, elements, counters, roles };
+  if (mapRepresentation !== undefined) scenario.mapRepresentation = mapRepresentation;
   return { scenario, adapter };
 }
 

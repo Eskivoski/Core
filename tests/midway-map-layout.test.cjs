@@ -17,7 +17,7 @@ const childId = parentId + "d1";
 const sizes = [[320, 740], [390, 844], [1440, 900]];
 
 async function denseRooms(t) {
-  const server = await fixture(t);
+  const server = await fixture(t, { legacyPresentation: true });
   const cookie = await server.login("host");
   async function create() {
     const { data: { id } } = await server.request("/pilot/api/partidas", cookie,

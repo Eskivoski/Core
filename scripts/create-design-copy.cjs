@@ -57,7 +57,9 @@ function designFiles(root, entries, ids) {
     const manifest = JSON.parse(utf8(bytes, key));
     if (manifest.id !== id) throw new Error("Expected scenario " + id);
     manifests.set(key, bytes);
-    if (entries.has(prefix + "deployment/roles.json")) include(prefix + "deployment/roles.json");
+    for (const asset of ["deployment/roles.json", "map-representation.json"]) {
+      if (entries.has(prefix + asset)) include(prefix + asset);
+    }
     for (const field of ["deployment", "balance", "map", "objectives"]) {
       const file = manifest[field]?.file;
       if (typeof file !== "string" || !/^(?:[a-z0-9-]+\/)*[a-z0-9-]+\.json$/.test(file)) {

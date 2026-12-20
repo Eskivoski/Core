@@ -62,9 +62,10 @@ function legacyLibrary(t) {
   return copy;
 }
 
-function catalog(root, current, previousLibraries = [], legacyRoot = library) {
+function catalog(root, current, previousLibraries = [], legacyRoot = library, midwayLibrary = library) {
   const file = path.join(root, "catalog.json");
-  write(file, [{ id: midway, launchBase: "./", previousLibraries: legacyRoot === library ? [] : [legacyRoot] },
+  write(file, [{ id: midway, launchBase: "./", ...(midwayLibrary === library ? {} : { libraryDir: midwayLibrary }),
+    previousLibraries: legacyRoot === library ? [] : [legacyRoot] },
     { id: synthetic, launchBase: "test/", libraryDir: current, previousLibraries }]);
   return file;
 }
@@ -75,10 +76,22 @@ function temporary(t) {
   return root;
 }
 
-function fixture(t, { website, payments, pilot, legacy } = {}) {
+// Copy only the Midway content needed by the loader. The caller can select
+// which presentation resource, if any, to install in the disposable catalog.
+function copyMidwayContent(root, source = library) {
+  const scenarioDirectory = "scenarios/" + midway;
+  fs.cpSync(path.join(source, "units"), path.join(root, "units"), { recursive: true });
+  for (const file of ["scenario.json", "map.json", "objectives.json", "deployment"]) {
+    fs.cpSync(path.join(source, scenarioDirectory, file), path.join(root, scenarioDirectory, file), { recursive: true });
+  }
+  return root;
+}
+
+function fixture(t, { website, payments, pilot, legacy, legacyPresentation } = {}) {
   return localServer(t, { payments, pilot, legacy, prepare({ root }) {
     const original = variant(root, "old", 2, 2);
-    const catalogFile = catalog(root, original, [], legacy ? legacyLibrary(t) : library);
+    const midwayLibrary = legacyPresentation ? copyMidwayContent(path.join(root, "legacy-presentation")) : library;
+    const catalogFile = catalog(root, original, [], legacy ? legacyLibrary(t) : library, midwayLibrary);
     return { original, catalogFile, website };
   } });
 }
@@ -190,4 +203,5 @@ async function localServer(t, { prepare, payments = false, pilot = false, legacy
     get origin() { return origin; } };
 }
 
-module.exports = { library, legacyLibrary, midway, synthetic, bases, variant, catalog, temporary, fixture, localServer };
+module.exports = { library, legacyLibrary, midway, synthetic, bases, variant, catalog, temporary, fixture, localServer,
+  copyMidwayContent };

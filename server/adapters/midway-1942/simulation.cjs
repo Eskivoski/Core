@@ -115,6 +115,7 @@ function createSimulation(scenario) {
   // Only the client gets the validated presentation layers. Keep the engine
   // map and the original definition (including an absent chart) intact.
   if (map.chart) clientConfig.map = { ...clientConfig.map, chart: map.chart };
+  if (scenario.mapRepresentation !== undefined) clientConfig.mapRepresentation = scenario.mapRepresentation;
 
   return {
     engine,
