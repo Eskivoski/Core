@@ -1,6 +1,6 @@
 "use strict";
 
-function createMidwayEngine({ computerFactory, flightOperations, configuration, units, deployment }) {
+function createMidwayEngine({ computerFactory, flightOperations, formationRoute, configuration, units, deployment }) {
   const { types: TYPES, surface, airCombat, patrol } = configuration;
   const { carrierCapacity: CARRIER_CAPACITY, shipVisualRange: visualShip, cruiserVisualRange, cruiserAA, landBase } = surface;
   const { initialInstallations, damagePerHit, runways, runwayDamage, runwayThreshold, runwayRepairDelay,
@@ -706,6 +706,17 @@ function createMidwayEngine({ computerFactory, flightOperations, configuration, 
       }
       assigned.push(g.id);
     }
+    if (o.kind === "route" && assigned.length > 1) {
+      const members = assigned.map(id => s.flights[id]).filter(g =>
+        waitingToLaunch(g) || (g.elements.length === 1 && g.elements[0].status === "air"));
+      if (members.length > 1) {
+        const wave = s.nextWave[side]++;
+        for (const g of members) g.package = wave;
+        (s.airWaves ??= new Map()).set(waveKey(side, wave), {
+          wave, ids: members.map(g => g.id), route: o.route.map(copy), withdrawing: false
+        });
+      }
+    }
     if (o.kind === "attack" && assigned.length) {
       const fighters = [...new Set(ids)].map(id => s.flights[id]).filter(g =>
         g?.side === side && g.count > 0 && TYPES[g.type].fighter &&
@@ -764,6 +775,16 @@ function createMidwayEngine({ computerFactory, flightOperations, configuration, 
     if (s.phase !== "play") return [];
     const groups = waveReturnGroups(s, side, wave);
     if (groups.some(inCombat)) return [];
+    const formation = s.airWaves?.get(waveKey(side, wave));
+    if (formation && !formation.withdrawing) {
+      formation.withdrawing = true;
+      return groups.filter(g => {
+        if (g.state !== "air") return cancelOrder(g);
+        if (!apply(s, g, { kind: "return" })) return false;
+        g.order = { kind: "return", formation: true };
+        return true;
+      }).map(g => g.id);
+    }
     return groups.filter(g => {
       if (g.state !== "air") return cancelOrder(g);
       if (!apply(s, g, { kind: "return" })) return false;
@@ -772,6 +793,133 @@ function createMidwayEngine({ computerFactory, flightOperations, configuration, 
       g.package = wave;
       return true;
     }).map(g => g.id);
+  }
+
+  const waveKey = (side, wave) => side + ":" + wave;
+
+  function releaseAirWave(g, carrier, hold) {
+    const [e] = g.elements;
+    g.package = null;
+    if (hold) {
+      beginOrbit(e);
+      e.returning = false;
+      g.order = { kind: "orbit", pos: copy(e.pos) };
+    } else {
+      if (carrier) e.recoveryBase = carrier.id;
+      Object.assign(e, { kind: "return", route: [], returning: true });
+      g.order = { kind: "return" };
+    }
+  }
+
+  function waveCarrier(s, flights) {
+    const preferred = flights.map(g => s.bases[assignedHome(g, g.elements[0])]);
+    return [...preferred, ...Object.values(s.bases)].find(b => b.kind === "carrier" && b.hp > 0 &&
+      flights.every(g => compatibleLandingBase(s, g, b)));
+  }
+
+  function airWaveMember(s, wave, g) {
+    if (g?.package !== wave.wave || !g.count) return false;
+    if (!wave.withdrawing && waitingToLaunch(g) && g.order?.kind === "route") return true;
+    const [e] = g.elements;
+    const kind = wave.withdrawing ? "return" : "route";
+    if (g.state !== "air" || g.elements.length !== 1 || e.status !== "air" ||
+        e.engagement || g.order?.kind !== kind || e.kind !== kind || e.returning !== wave.withdrawing) {
+      g.package = null;
+      return false;
+    }
+    const recovery = !wave.withdrawing && reachable(s, g, e);
+    if (recovery && e.fuel <= recovery.eta + RESERVE) {
+      releaseAirWave(g);
+      return false;
+    }
+    return true;
+  }
+
+  function advanceAirWaves(s) {
+    const positions = new Map();
+    const completed = [];
+    for (const [key, wave] of s.airWaves ?? []) {
+      const active = wave.ids.map(id => s.flights[id]).filter(g => airWaveMember(s, wave, g));
+      if (!active.length) {
+        s.airWaves.delete(key);
+        continue;
+      }
+
+      const elapsed = wave.plan ? s.time - STEP - wave.startedAt : 0;
+      if (wave.plan && elapsed >= wave.plan.rendezvousAt) wave.meeting ??= wave.plan.shared.origin;
+      if (wave.plan && active.length !== wave.ids.length) {
+        wave.route = flightOperations.remainingWaveRoute(wave.plan, elapsed);
+        if (wave.route.length && active.length > 1 && elapsed >= wave.plan.rendezvousAt) {
+          wave.route.unshift(copy(active[0].elements[0].pos));
+        }
+        delete wave.plan;
+      }
+      wave.ids = active.map(g => g.id);
+      // Launch windows and moving decks supply the actual start positions.
+      if (active.some(g => g.state !== "air")) {
+        for (const g of active) {
+          if (g.state === "air") positions.set(g.id, g.elements[0].pos);
+        }
+        continue;
+      }
+
+      if (!wave.plan && wave.route.length && active.length > 1) {
+        wave.plan = formationRoute.planFormationRoute({
+          members: active.map(g => ({ id: g.id, pos: g.elements[0].pos, speed: TYPES[g.type].speed })),
+          waypoints: wave.route,
+          resolveLeg: () => []
+        });
+        wave.startedAt = s.time - STEP;
+      }
+      if (wave.plan) {
+        const time = s.time - wave.startedAt;
+        const end = wave.plan.rendezvousAt + wave.plan.shared.duration;
+        if (time - STEP < end) {
+          const remaining = flightOperations.remainingWaveRoute(wave.plan, time);
+          for (const { id, pos } of formationRoute.formationPositions(wave.plan, time)) {
+            s.flights[id].elements[0].route = remaining;
+            positions.set(id, pos);
+          }
+          if (wave.withdrawing && time >= end) completed.push({ key, active });
+          continue;
+        }
+        wave.meeting ??= wave.plan.shared.origin;
+        wave.route = [];
+        delete wave.plan;
+      }
+
+      const first = active[0];
+      const origin = first.elements[0].pos;
+      // A lone survivor keeps following the order at its own speed.
+      if (wave.route.length) {
+        const next = wave.route[0];
+        const pos = outward(origin, next, TYPES[first.type].speed * STEP / 60);
+        positions.set(first.id, pos);
+        if (distance(pos, next) === 0) {
+          wave.meeting ??= copy(next);
+          wave.route.shift();
+          if (wave.withdrawing && !wave.route.length) completed.push({ key, active });
+        }
+        first.elements[0].route = wave.route.slice();
+        continue;
+      }
+      if (!wave.withdrawing) {
+        for (const g of active) positions.set(g.id, g.elements[0].pos);
+        continue;
+      }
+
+      const speed = Math.min(...active.map(g => TYPES[g.type].speed));
+      const carrier = waveCarrier(s, active);
+      const target = carrier?.pos ?? wave.meeting ?? origin;
+      const amount = speed * STEP / 60;
+      const arrived = active.every(g => distance(g.elements[0].pos, target) <= amount);
+      for (const g of active) {
+        g.elements[0].route = [copy(target)];
+        positions.set(g.id, outward(g.elements[0].pos, target, amount));
+      }
+      if (arrived) completed.push({ key, active, carrier, hold: !carrier });
+    }
+    return { positions, completed };
   }
 
   function element(g, b) {
@@ -1642,7 +1790,7 @@ function createMidwayEngine({ computerFactory, flightOperations, configuration, 
     }
   }
 
-  function advanceAir(s, g) {
+  function advanceAir(s, g, wavePosition) {
     if (g.state !== "air") return;
     for (const e of g.elements) {
       if (e.status === "landed" && s.bases[e.landing].island && s.bases[e.landing].installations > 0) {
@@ -1654,6 +1802,8 @@ function createMidwayEngine({ computerFactory, flightOperations, configuration, 
       const previous = e.pos;
       if (e.engagement) {
         e.pos = { x: e.pos.x + e.engagement.velocity.x * STEP, y: e.pos.y + e.engagement.velocity.y * STEP };
+      } else if (wavePosition) {
+        e.pos = copy(wavePosition);
       } else {
         const next = destination(s, g, e);
         if (next && !e.engagement) e.pos = outward(e.pos, next, airSpeed(s, g, e) * STEP / 60);
@@ -1757,7 +1907,14 @@ function createMidwayEngine({ computerFactory, flightOperations, configuration, 
     const groups = Object.values(s.flights);
     scheduleMidwayLaunches(s, groups);
     for (const g of groups) launch(s, g);
-    for (const g of groups) advanceAir(s, g);
+    const waves = advanceAirWaves(s);
+    for (const g of groups) advanceAir(s, g, waves.positions.get(g.id));
+    for (const { key, active, carrier, hold } of waves.completed) {
+      for (const g of active) {
+        if (g.state === "air" && g.elements[0].status === "air") releaseAirWave(g, carrier, hold);
+      }
+      s.airWaves.delete(key);
+    }
     const carriers = Object.values(s.bases).filter(b => b.kind === "carrier");
     const allSunk = side => carriers.filter(b => b.side === side).every(b => b.hp <= 0);
     const usVictory = allSunk("jp");

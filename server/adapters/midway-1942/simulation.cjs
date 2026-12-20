@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const createMidwayEngine = require("../../../engine/modules/aeronaval/midway-engine.js");
 const flightOperations = require("../../../engine/modules/aeronaval/flight-operations.js");
+const formationRoute = require("../../../engine/modules/aeronaval/formation-route.js");
 const computerFactory = require("./computer.cjs");
 const { sides, validateDefinition } = require("./content.cjs");
 const { createRecovery } = require("./recovery.cjs");
@@ -109,7 +110,7 @@ function createSimulation(scenario) {
     types: clientTypes,
     surface: { carrierCapacity, shipVisualRange, cruiserVisualRange, landBase: { initialInstallations, runwayThreshold } }
   };
-  const engine = createMidwayEngine({ units, deployment, computerFactory, flightOperations,
+  const engine = createMidwayEngine({ units, deployment, computerFactory, flightOperations, formationRoute,
     configuration: { map: clientConfig.map, objectives, types: serverTypes,
       surface: balance.surface, airCombat: balance.airCombat, patrol } });
   // Only the client gets the validated presentation layers. Keep the engine

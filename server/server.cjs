@@ -512,7 +512,7 @@ function capture(room) {
 function replayCounters(scenario, frame) {
   const counters = projectCounters(scenario, frame.ships, frame.flights);
   const withCounter = unit => ({ ...unit, counter: counters.get(unit.id) });
-  const sample = frame.activeWaves ? grouping.replay(frame, groupingEnabled) : frame;
+  const sample = frame.activeWaves || frame.activeAirRoutes ? grouping.replay(frame, groupingEnabled) : frame;
   return { ...sample, ships: frame.ships.map(withCounter), flights: frame.flights.map(withCounter) };
 }
 

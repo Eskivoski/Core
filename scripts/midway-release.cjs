@@ -21,6 +21,7 @@ const fail = message => { throw new Error(message); };
 // inherits permission from an existing file.
 const allowed = {
   Core: new Set([
+    "engine/modules/aeronaval/formation-route.js",
     "engine/modules/aeronaval/flight-operations.js", "engine/modules/aeronaval/midway-engine.js",
     "interface/web/engine.js", "interface/web/favicon.ico", "interface/web/game.js",
     "interface/web/index.html", "interface/web/interface.js", "interface/web/text.js",
@@ -132,6 +133,12 @@ function checkComponents(root, files, origins) {
     "Core/engine/modules/aeronaval/midway-engine.js", "Core/engine/modules/aeronaval/flight-operations.js",
     "Website/index.html", "Website/site.js", "Website/styles.css"]) {
     if (!paths.includes(key)) fail("Missing runtime entry: " + key);
+  }
+  const simulation = "Core/server/adapters/midway-1942/simulation.cjs";
+  const formationRoute = "Core/engine/modules/aeronaval/formation-route.js";
+  if (paths.includes(simulation) && !paths.includes(formationRoute) &&
+      read(root, files, origins?.get(simulation) ?? simulation).includes("formation-route.js")) {
+    fail("Missing runtime entry: " + formationRoute);
   }
   if (!paths.includes(installedSettings) && read(root, files, "Website/site.js").includes("pilot-settings.js")) {
     fail("Missing runtime settings for Website/site.js");

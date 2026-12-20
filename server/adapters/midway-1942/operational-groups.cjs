@@ -2,16 +2,21 @@
 
 function eligible(engine, flight, pos) {
   return flight.state === "air" && Number.isSafeInteger(flight.count) && flight.count > 0 &&
-    engine.TYPES[flight.type]?.strike && Number.isFinite(pos?.x) && Number.isFinite(pos.y) && engine.inMap(pos);
+    engine.TYPES[flight.type] && Number.isFinite(pos?.x) && Number.isFinite(pos.y) && engine.inMap(pos);
 }
 
-// The engine can keep a wave number on the return leg. Only active
-// membership qualifies. A centroid can hide separate element positions.
+function routed(flight, element) {
+  return (flight.order?.kind === "route" && element.kind === "route" && !element.returning) ||
+    (flight.order?.formation === true && flight.order.kind === "return" &&
+      element.kind === "return" && element.returning);
+}
+
 function activeWave(engine, flight) {
   if (flight.elements.length !== 1) return;
   const [element] = flight.elements;
   if (eligible(engine, flight, element?.pos) && element.group === flight.id && element.status === "air" &&
-      element.returning === false && element.count === flight.count && !element.engagement && engine.isWaveMember(flight)) {
+      element.count === flight.count && !element.engagement &&
+      (routed(flight, element) || (!element.returning && engine.TYPES[flight.type].strike && engine.isWaveMember(flight)))) {
     return flight.package;
   }
 }
@@ -52,34 +57,46 @@ function withGroups(capture, contextOf) {
     const { flights } = room.state;
     const groups = live(contextOf(room).engine, Object.values(flights));
     if (groups.length) {
-      frame.activeWaves = new Map(groups.flatMap(group => group.memberIds.map(id => [id, flights[id].package])));
+      for (const { memberIds } of groups) {
+        for (const id of memberIds) {
+          const flight = flights[id];
+          const field = routed(flight, flight.elements[0]) ? "activeAirRoutes" : "activeWaves";
+          (frame[field] ??= new Map()).set(id, flight.package);
+        }
+      }
     }
   };
 }
 
-function frameGroups({ flights, activeWaves }) {
-  return groupAtPosition(flights, g => activeWaves.get(g.id), g => g.pos);
+function frameGroups({ flights, activeWaves, activeAirRoutes }) {
+  return groupAtPosition(flights, g => activeWaves?.get(g.id) ?? activeAirRoutes?.get(g.id), g => g.pos);
 }
 
 function validFrame(frame, engine, organized) {
   if (Object.hasOwn(frame, "operationalGroups")) return false;
-  if (!Object.hasOwn(frame, "activeWaves")) return true;
-  const { activeWaves, flights } = frame;
-  if (!organized || !(activeWaves instanceof Map) || activeWaves.size < 2 || activeWaves.size > flights.length) return false;
-  for (const flight of flights) {
-    if (!activeWaves.has(flight.id)) continue;
-    if (!eligible(engine, flight, flight.pos) || !Array.isArray(flight.airborne) || flight.airborne.length !== 1) return false;
-    const [element] = flight.airborne;
-    if (element?.count !== flight.count || element.engaged !== false || !["attack", "orbit"].includes(element.kind) ||
-        element.pos?.x !== flight.pos?.x || element.pos?.y !== flight.pos?.y) return false;
+  const { activeWaves, activeAirRoutes, flights } = frame;
+  const evidence = [["activeWaves", activeWaves], ["activeAirRoutes", activeAirRoutes]];
+  let size = 0;
+  for (const [field, members] of evidence) {
+    if (!Object.hasOwn(frame, field)) continue;
+    if (!organized || !(members instanceof Map) || members.size < 2 || members.size > flights.length) return false;
+    size += members.size;
+    const kinds = field === "activeWaves" ? ["attack", "orbit"] : ["route", "return"];
+    for (const flight of flights) {
+      if (!members.has(flight.id)) continue;
+      if (!eligible(engine, flight, flight.pos) || !Array.isArray(flight.airborne) || flight.airborne.length !== 1 ||
+          (field === "activeWaves" && !engine.TYPES[flight.type].strike)) return false;
+      const [element] = flight.airborne;
+      if (element?.count !== flight.count || element.engaged !== false || !kinds.includes(element.kind) ||
+          element.pos?.x !== flight.pos?.x || element.pos?.y !== flight.pos?.y) return false;
+    }
   }
-  // The roster already has unique IDs. Every reference must resolve to a
-  // qualifying group in this exact frame, including same-time captures.
-  return frameGroups(frame).reduce((sum, group) => sum + group.memberIds.length, 0) === activeWaves.size;
+  // A missing, duplicate or ungrouped reference cannot account for evidence.
+  return frameGroups(frame).reduce((sum, group) => sum + group.memberIds.length, 0) === size;
 }
 
 function replay(frame, enabled) {
-  const { activeWaves, ...sample } = frame;
+  const { activeWaves, activeAirRoutes, ...sample } = frame;
   if (enabled) sample.operationalGroups = frameGroups(frame);
   return sample;
 }
