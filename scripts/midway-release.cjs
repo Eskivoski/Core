@@ -21,7 +21,8 @@ const fail = message => { throw new Error(message); };
 // inherits permission from an existing file.
 const allowed = {
   Core: new Set([
-    "engine/modules/aeronaval/flight-operations.js", "engine/modules/aeronaval/midway-engine.js",
+    "engine/modules/aeronaval/flight-operations.js", "engine/modules/aeronaval/formation-route.js",
+    "engine/modules/aeronaval/midway-engine.js", "engine/modules/aeronaval/naval-task-forces.js",
     "interface/web/engine.js", "interface/web/favicon.ico", "interface/web/game.js",
     "interface/web/index.html", "interface/web/interface.js", "interface/web/text.js",
     ...["computer", "content", "counters", "operational-groups", "organization", "organization-recovery",

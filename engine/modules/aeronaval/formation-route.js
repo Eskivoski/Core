@@ -25,8 +25,8 @@ function appendLeg(track, from, to, speed, via) {
  * allowsPlan, for example when a wait or the shared cruise exceeds endurance.
  * Both callbacks are pure queries. Callers commit only a non-null result.
  */
-function planFormationRoute({ members, waypoints, resolveLeg, allowsPlan = () => true }) {
-  if (!Array.isArray(members) || members.length < 2 ||
+function planFormationRoute({ members, waypoints, resolveLeg, allowsPlan = () => true, allowSingleMember = false }) {
+  if (!Array.isArray(members) || members.length < (allowSingleMember ? 1 : 2) ||
       !Array.isArray(waypoints) || !waypoints.length || ![...waypoints].every(isPoint)) return null;
   const memberIds = new Set();
   const [meeting, ...sharedWaypoints] = waypoints.map(copy);

@@ -476,6 +476,7 @@ function visibleState(room, side) {
     time: s.time, phase: s.phase, human: side, bases, flights,
     ...(room.organization ? { organization: { units: organization.available(contextOf(room), room, side) } } : {}),
     ...(room.organization && groupingEnabled ? { operationalGroups: grouping.live(M, friendlyFlights) } : {}),
+    ...(room.organization && groupingEnabled && s.taskForces ? { taskForces: M.taskForces.view(s, side) } : {}),
     intel: { [side]: Object.fromEntries(contacts) }, midwayIntel: side === "jp" ? s.midwayIntel : null,
     events: { [side]: s.events[side] },
     results: s.phase === "end" ? s.results : null,
@@ -508,6 +509,7 @@ function capture(room) {
     .filter(c => c.kind === "naval" || c.sunk || c.eliminated || game.time - c.seen < M.MEMORY)
     .map(c => ({ ...c, pos: { ...c.pos } }))]));
   const frame = { time: game.time, ships, flights, contacts, midwayIntel: { ...game.midwayIntel } };
+  if (game.taskForces) frame.taskForces = sides.flatMap(side => M.taskForces.view(game, side));
   room.history.push(frame);
   return frame;
 }
@@ -516,7 +518,8 @@ function replayCounters(scenario, frame) {
   const counters = projectCounters(scenario, frame.ships, frame.flights);
   const classifications = projectClassifications(scenario, frame.ships, frame.flights);
   const withCounter = unit => ({ ...unit, counter: counters.get(unit.id), classification: classifications.get(unit.id) });
-  const sample = frame.activeWaves ? grouping.replay(frame, groupingEnabled) : frame;
+  const { taskForces, ...sample } = frame.activeWaves ? grouping.replay(frame, groupingEnabled) : frame;
+  if (groupingEnabled && taskForces) sample.taskForces = taskForces;
   return { ...sample, ships: frame.ships.map(withCounter), flights: frame.flights.map(withCounter) };
 }
 
@@ -1333,9 +1336,9 @@ async function dispatch(req, res) {
     if (!input?.cmd || typeof input.id !== "string" || !/^[a-f0-9-]{36}$/.test(input.id) || !Number.isSafeInteger(input.revision))
       return json(res, 400, { error: "invalid" });
     const entry = room.seats[side];
-    if (room.organization && (input.cmd.kind === "organization" || entry.organization?.has(input.id))) {
+    if (room.organization && (["organization", "taskForce"].includes(input.cmd.kind) || entry.organization?.has(input.id))) {
       const status = organization.submit(context, room, side, input, epochFor(room, side), recordFrame, persist,
-        waitingForResume(room));
+        waitingForResume(room), groupingEnabled);
       return json(res, status, snapshot(room, side));
     }
     if (installed && input.epoch !== epochFor(room, side)) return json(res, 409, snapshot(room, side));
@@ -1343,7 +1346,9 @@ async function dispatch(req, res) {
     if (previous) return json(res, previous.ok ? 200 : 422, { ...snapshot(room, side), accepted: previous.accepted });
     if (input.epoch !== epochFor(room, side) || entry.revision !== input.revision) return json(res, 409, snapshot(room, side));
     if (waitingForResume(room) && input.cmd.kind !== "pause") return json(res, 422, snapshot(room, side));
+    const previousForces = room.state.taskForces?.[side];
     const result = action(room, side, input.cmd);
+    if (previousForces !== room.state.taskForces?.[side]) recordFrame(room);
     const accepted = Array.isArray(result) ? result : undefined;
     const ok = accepted ? accepted.length > 0 : Boolean(result);
     entry.recent = [...entry.recent.slice(-31), { id: input.id, ok, accepted }];
