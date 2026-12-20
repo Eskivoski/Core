@@ -100,7 +100,7 @@ function observe() {
 
 function instrument(source) {
   return source.replace("function renderMap() {", "$& window.ink = []; window.background = null;")
-    .replace("function paintOperationalMarkers(furniture) {", "$& window.furniture = furniture;")
+    .replace("function paintOperationalMarkers(furniture, symbolMetrics) {", "$& window.furniture = furniture;")
     .replace("\n  localizePage();", `
   window.zoomTo = target => viewport.zoomWithButton(target / camera.zoom, resetZoom, renderMap);
   window.sample = () => {

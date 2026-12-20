@@ -143,6 +143,19 @@ const EskivoskiInterface = (() => {
     return { miles, width: miles * projection.scale };
   }
 
+  function mapSymbolMetrics(scaleBar, {
+    representation, level, legacyCounter = false,
+    silhouetteScaleBarPercent = 20, tokenScaleBarPercent = 47
+  }) {
+    const legacyMode = legacyCounter ? "counter" : "icon";
+    return {
+      // The target measures visible ink on the longest side of the silhouette.
+      silhouetteExtent: scaleBar.width * silhouetteScaleBarPercent / 100,
+      tokenWidth: scaleBar.width * tokenScaleBarPercent / 100,
+      modeFor: family => representation ? representation[family]?.[level - 1] ?? "icon" : legacyMode
+    };
+  }
+
   function paintMeasure(measure, t, { line, caption, label, language }) {
     if (!measure) return;
     const [start, end] = measure;
@@ -153,7 +166,7 @@ const EskivoskiInterface = (() => {
     caption(label(amount), { x: mid.x + 6, y: mid.y - 8 }, "#704725", 13);
   }
 
-  return { createMapViewport, mapScaleBar, paintMeasure };
+  return { createMapViewport, mapScaleBar, mapSymbolMetrics, paintMeasure };
 })();
 
 // Optional, validated presentation layers from the room's map. The common
