@@ -70,7 +70,7 @@ function validateOrganization(context, room) {
       const expected = flights[g.id];
       assert.ok(g.side === expected.side && g.type === expected.type && g.origin === expected.origin &&
         (context.engine.draftMissions || g.base === g.home) && state.bases[g.base]?.side === g.side &&
-        state.bases[g.base]?.side === g.side);
+        state.bases[g.home]?.side === g.side);
       assert.deepEqual(g.lineage, expected.lineage);
       assert.deepEqual(g.name, expected.name);
       assert.ok(g.initial === expected.initial && g.initial > 0 && Number.isSafeInteger(g.count) &&

@@ -63,7 +63,7 @@ test("Midway owns the original map, time limit, mode and rules checks", () => {
     [s => delete s.map.zones.jp, /deployment sides/],
     [s => s.objectives.demoMinutes = 500, /time limits/],
     [s => s.manifest.modes = ["ai"], /scenario modes/],
-    [s => s.manifest.rulesVersion = 3, /Unsupported ruleset/]
+    [s => s.manifest.rulesVersion = 999, /Unsupported ruleset/]
   ]) {
     const copy = structuredClone(scenario);
     change(copy);

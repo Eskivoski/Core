@@ -315,7 +315,7 @@ test("Air wave cruises at the new minimum speed when the slowest member leaves",
   assert.ok(togetherAt(game, [zeros[0], zeros[2]], position(game, zeros[0])));
 });
 
-test("Air wave with no remaining route uses a moving carrier or the last meeting", () => {
+test("Air wave without a withdrawal route follows the scenario's rally and recovery rules", () => {
   for (const available of [true, false]) {
     const game = wave(pair);
     const ids = [zeros[0], zeros[2]];
@@ -330,12 +330,31 @@ test("Air wave with no remaining route uses a moving carrier or the last meeting
       home.deck = 0;
       assert.ok(engine.facility(game, game.bases.kaga));
       assert.ok(engine.facility(game, game.bases.enterprise));
+      if (engine.draftMissions) {
+        game.bases.kaga.pos = { x: points[0].x + 3, y: points[0].y };
+      }
     }
     assert.deepEqual(engine.returnWave(game, "jp", number(game, ids[0])), ids);
     tickUntil(game, () => number(game, ids[0]) === null);
-    assert.ok(togetherAt(game, ids, available ? home.pos : points[0]));
-    assert.equal(game.flights[ids[0]].order.kind, available ? "return" : "orbit");
-    if (available) assert.equal(game.flights[ids[0]].elements[0].recoveryBase, home.id);
+    if (!engine.draftMissions) {
+      assert.ok(togetherAt(game, ids, available ? home.pos : points[0]));
+      assert.equal(game.flights[ids[0]].order.kind, available ? "return" : "orbit");
+      if (available) assert.equal(game.flights[ids[0]].elements[0].recoveryBase, home.id);
+      continue;
+    }
+
+    assert.ok(togetherAt(game, ids, points[0]));
+    const members = ids.map(id => game.flights[id]);
+    for (const g of members) {
+      assert.equal(g.package, null);
+      assert.equal(g.order.kind, "return");
+      assert.equal(g.elements[0].returning, true);
+    }
+    tickUntil(game, () => members.every(g => g.state === "service" || g.state === "ready"));
+    for (const g of members) {
+      assert.equal(g.base, available ? home.id : "kaga");
+      assert.equal(g.home, home.id);
+    }
   }
 });
 
