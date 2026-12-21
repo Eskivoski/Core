@@ -22,7 +22,7 @@ const MidwayText = (() => {
     "flightMeetingEta": ["Reunión estimada en {0}", "Estimated rendezvous in {0}", "Voraussichtlicher Treffpunkt in {0}", "预计{0}后会合", "Reunião estimada em {0}"],
     "flightEta": ["Llegada estimada en {0}", "Estimated arrival in {0}", "Geschätzte Ankunft in {0}", "预计{0}后到达", "Chegada estimada em {0}"],
     "flightFuelWarning": ["La previsión indica combustible insuficiente para el regreso.", "Estimated fuel is insufficient for the return.", "Der geschätzte Treibstoff reicht für den Rückflug nicht aus.", "预计燃油不足以返航。", "O combustível estimado é insuficiente para o regresso."],
-    "pageTitle": ["Midway · Escenario completo · Midway IC 004", "Midway · Full scenario · Midway IC 004", "Midway · Vollszenario · Midway IC 004", "中途岛 · 完整剧本 · Midway IC 004", "Midway · Cenário completo · Midway IC 004"],
+    "pageTitle": ["Midway 1942", "Midway 1942", "Midway 1942", "中途岛 1942", "Midway 1942"],
     "onlineRivalOffline": ["Conexión del rival interrumpida. La partida está en pausa.", "Opponent disconnected. The game is paused.", "Verbindung zum Gegner unterbrochen. Die Partie ist pausiert.", "对手已断开连接，对局已暂停。", "O adversário perdeu a conexão. A partida está pausada."],
     "onlineRestored": ["Partida en pausa. Ambos jugadores pueden acordar la reanudación.", "Game paused. Both players can agree to resume.", "Partie pausiert. Beide Spieler können der Fortsetzung zustimmen.", "对局已暂停，双方同意后可继续。", "Partida pausada. Os dois jogadores podem concordar em retomar."],
     "onlinePaused": ["Partida en pausa.", "Game paused.", "Partie pausiert.", "对局已暂停。", "Partida pausada."],
@@ -140,7 +140,8 @@ const MidwayText = (() => {
     "mapReturnHelp": ["Pulsa «Volver al mapa» bajo la unidad seleccionada para enfocar el mapa y centrar su marcador cuando sea posible.", "Use Back to map below a selected unit to focus the map and center its marker where possible.", "Wähle unter der ausgewählten Einheit „Zurück zur Karte“, um den Fokus auf die Karte zu setzen und die Markierung nach Möglichkeit zu zentrieren.", "选择所选单位下方的“返回地图”，将焦点移回地图，并在可能时将该单位的标记居中。", "Use “Voltar ao mapa” abaixo da unidade selecionada para colocar o foco no mapa e centralizar o marcador quando possível."],
     "zoomIn": ["Acercar", "Zoom in", "Vergrößern", "放大", "Aproximar"],
     "zoomOut": ["Alejar", "Zoom out", "Verkleinern", "缩小", "Afastar"],
-    "edition": ["Midway · IC 004", "Midway · IC 004", "Midway · IC 004", "Midway · IC 004", "Midway · IC 004"],
+    "edition": ["Escenario", "Scenario", "Szenario", "剧本", "Cenário"],
+    "editionOne": ["Edición 1", "Edition 1", "Ausgabe 1", "第 1 版", "Edição 1"],
     "chatTitle": ["Chat", "Chat", "Chat", "聊天", "Chat"],
     "chatDemo": ["Chat de prueba", "Test chat", "Testchat", "测试聊天", "Chat de teste"],
     "chatSimulate": ["Simular mensaje", "Simulate message", "Nachricht simulieren", "模拟消息", "Simular mensagem"],
@@ -548,7 +549,7 @@ const MidwayText = (() => {
     "helpNotesPopup": ["Pulsa Notas a la derecha del mapa para abrir o cerrar el panel. Abre una nota desde la lista o su marcador numerado. Para cerrar la ficha, pulsa Esc o haz clic en un punto vacío del mapa.", "Click Notes to the right of the map to open or close the panel. Open a note from the list or its numbered marker. Press Esc or click an empty spot on the map to close the note card.", "Klicke rechts neben der Karte auf Notizen, um die Leiste zu öffnen oder zu schließen. Öffne eine Notiz über die Liste oder ihre Nummer auf der Karte. Schließe sie mit Esc oder einem Klick auf eine freie Stelle.", "点击地图右侧的笔记打开或关闭面板。从列表或编号标记打开笔记。按 Esc 或点击地图空白处关闭笔记卡片。", "Clique em Notas à direita do mapa para abrir ou fechar o painel. Abra uma nota pela lista ou pelo marcador numerado. Pressione Esc ou clique em um ponto vazio do mapa para fechar a ficha."],
     "exportReplay": ["Guardar repetición", "Save replay", "Wiedergabe speichern", "保存回放", "Salvar repetição"],
     "importReplay": ["Abrir repetición", "Open replay", "Wiederholung öffnen", "打开回放", "Abrir repetição"],
-    "badReplay": ["El archivo no es una repetición compatible de Midway IC 004.", "This file is not a compatible Midway IC 004 replay.", "Keine kompatible Midway IC 004 Wiederholung.", "文件不是兼容的中途岛 AI 014 回放。", "O arquivo não é uma repetição compatível de Midway IC 004."],
+    "badReplay": ["Esta repetición es incompatible con la edición de Midway 1942 en uso.", "This replay is incompatible with the current edition of Midway 1942.", "Diese Wiederholung ist mit der aktuellen Ausgabe von Midway 1942 nicht kompatibel.", "此回放与当前版本的《中途岛 1942》不兼容。", "Esta repetição é incompatível com a edição atual de Midway 1942."],
     "replayView": ["Perspectiva", "Perspective", "Perspektive", "视角", "Perspectiva"],
     "fullReplay": ["Vista omnisciente", "Omniscient view", "Allwissende Ansicht", "全知视角", "Visão onisciente"],
     "helpMidwayService": ["En Midway, al 50 % de instalaciones el rearme y repostaje tardan un 50 % más. Al 20 % tardan el doble. Al 0 % se destruye la base y todas sus pistas quedan cerradas definitivamente.", "At Midway, rearming and refueling take 50% longer at 50% facilities and twice as long at 20%. At 0% the base is destroyed and all runways close permanently.", "Auf Midway dauern Aufmunitionieren und Betanken bei 50 % Anlagenzustand 50 % länger und bei 20 % doppelt so lange. Bei 0 % ist der Stützpunkt zerstört und alle Start- und Landebahnen bleiben dauerhaft geschlossen.", "中途岛设施为50%时，重新装弹和加油多用50%的时间；为20%时用时翻倍；为0%时，基地被摧毁，所有跑道永久关闭。", "Em Midway, com 50% das instalações, rearmar e reabastecer demora mais 50%. Com 20%, demora o dobro. Com 0%, a base é destruída e todas as pistas fecham definitivamente."],
@@ -557,7 +558,7 @@ const MidwayText = (() => {
     "interceptScout": ["Interceptar {0}", "Intercept {0}", "{0} abfangen", "拦截{0}", "Interceptar {0}"],
     "lastKnownAt": ["Última posición conocida · {0}", "Last known position · {0}", "Letzte bekannte Position · {0}", "最后已知位置 · {0}", "Última posição conhecida · {0}"],
     "lossAt": ["Eliminada a las {0}", "Lost at {0}", "Verloren um {0}", "{0} 损失", "Perdida às {0}"],
-    "headingTitle": ["Midway", "Midway", "Midway", "中途岛", "Midway"],
+    "headingTitle": ["Midway 1942", "Midway 1942", "Midway 1942", "中途岛 1942", "Midway 1942"],
     "minutesSeconds": ["{0} min {1} s", "{0} min {1} s", "{0} Min. {1} Sek.", "{0} 分 {1} 秒", "{0} min {1} s"],
     "minutes": ["{0} min", "{0} min", "{0} min", "{0} 分钟", "{0} min"],
     "hours": ["{0} h", "{0} h", "{0} h", "{0} 小时", "{0} h"],
@@ -629,6 +630,14 @@ const MidwayText = (() => {
   }
 
   function tr(key, ...args) {
+    // The configuration loads after this script. Older rooms keep a neutral label.
+    if ((key === "pageTitle" || key === "edition") && typeof MidwayIdentity !== "undefined") {
+      const scenario = MidwayIdentity?.scenario;
+      if (scenario?.id === "midway-1942" && scenario.version === 4 && scenario.rulesVersion === 3) {
+        const label = catalog.editionOne[index];
+        return key === "edition" ? label : catalog.headingTitle[index] + " · " + label;
+      }
+    }
     return catalog[key][index].replace(/\{(\d+)\}/g, (_, position) => {
       const arg = args[Number(position)];
       return arg?.airContact || arg?.kind === "naval" ? contactName(arg) : typeof arg === "object" ? groupName(arg) : String(unitName(arg));
