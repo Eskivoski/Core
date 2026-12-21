@@ -455,7 +455,8 @@ test("Midway counters preserve separate Wildcat IDs and assignments through land
     // Let the engine close a dispersed group after its elements recover at two bases.
     second.state = "air";
     second.elements = ["yorktown", "enterprise"].map(landing => ({
-      status: "landed", count: second.count / 2, landing, serviceRemaining: 25, landedAt: game.time
+      status: "landed", count: second.count / 2, landing, serviceRemaining: 25, landedAt: game.time,
+      ...(engine.draftMissions ? { ammo: engine.fighterAmmo } : {})
     }));
     engine.tick(game);
     const detached = Object.values(game.flights).find(group => group.name.diverted);
@@ -464,7 +465,8 @@ test("Midway counters preserve separate Wildcat IDs and assignments through land
     assert.equal(parts.get(detached.id).part, undefined);
     assert.equal(parts.get(detached.id).entryId, second.id);
     assert.equal(parts.get(detached.id).originId, "yorktown");
-    assert.equal(parts.get(detached.id).assignmentId, "enterprise");
+    assert.equal(detached.base, "enterprise");
+    assert.equal(parts.get(detached.id).assignmentId, engine.draftMissions ? "yorktown" : "enterprise");
     assert.equal(parts.get(detached.id).profile.id, original.profile.id);
     assert.equal(parts.get(first.id).part, undefined);
   });

@@ -95,8 +95,18 @@ function createSimulation(scenario) {
     ? { type: units[openingPatrol.typeId].key, elapsed: deployment.openingPatrolMinutes }
     : { type: null, elapsed: 0 };
   assert.ok(Number.isFinite(patrol.elapsed) && patrol.elapsed >= 0, "Invalid opening patrol time");
+  const { rulesVersion } = scenario.manifest;
+  const { airCombat } = balance;
+  if (rulesVersion === 3) {
+    assert.ok(Number.isInteger(airCombat?.fighterAmmoMinutes) && airCombat.fighterAmmoMinutes > 0,
+      "Midway mission rules require positive fighter ammunition");
+    const factor = airCombat.scoutMatchups?.zero?.pby;
+    const cap = airCombat.scoutLossCaps?.zero?.pby;
+    assert.ok([factor, cap].every(value => Number.isFinite(value) && value >= 0 && value <= 1),
+      "Midway mission rules require a valid Zero versus Catalina factor and cap");
+  }
   const clientConfig = {
-    ...(scenario.manifest.rulesVersion === 2 ? { rulesVersion: 2 } : {}),
+    ...(rulesVersion > 1 ? { rulesVersion } : {}),
     objectives: { fullMinutes: objectives.fullMinutes, demoMinutes: objectives.demoMinutes },
     map: {
       dimensions: { width: map.width, height: map.height },

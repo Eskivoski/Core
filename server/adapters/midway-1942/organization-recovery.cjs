@@ -69,12 +69,13 @@ function validateOrganization(context, room) {
     for (const g of roster) {
       const expected = flights[g.id];
       assert.ok(g.side === expected.side && g.type === expected.type && g.origin === expected.origin &&
-        g.base === g.home && state.bases[g.home]?.side === g.side);
+        (context.engine.draftMissions || g.base === g.home) && state.bases[g.base]?.side === g.side &&
+        state.bases[g.base]?.side === g.side);
       assert.deepEqual(g.lineage, expected.lineage);
       assert.deepEqual(g.name, expected.name);
       assert.ok(g.initial === expected.initial && g.initial > 0 && Number.isSafeInteger(g.count) &&
         g.count >= 0 && g.count <= expected.count && (time > previousTime || g.count === expected.count));
-      assert.ok(g.home === expected.home || (g.state === "service" && time > previousTime));
+      assert.ok(g.home === expected.home || (g.base === g.home && g.state === "service" && time > previousTime));
       expected.count = g.count;
       expected.home = g.home;
     }
