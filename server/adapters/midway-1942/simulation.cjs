@@ -96,6 +96,7 @@ function createSimulation(scenario) {
     : { type: null, elapsed: 0 };
   assert.ok(Number.isFinite(patrol.elapsed) && patrol.elapsed >= 0, "Invalid opening patrol time");
   const clientConfig = {
+    ...(scenario.manifest.rulesVersion === 2 ? { rulesVersion: 2 } : {}),
     objectives: { fullMinutes: objectives.fullMinutes, demoMinutes: objectives.demoMinutes },
     map: {
       dimensions: { width: map.width, height: map.height },
@@ -119,7 +120,7 @@ function createSimulation(scenario) {
     "Invalid naval return point for " + side);
   }
   const engine = createMidwayEngine({ units, deployment, computerFactory, flightOperations, createTaskForces, formationRoute,
-    configuration: { map: clientConfig.map, navalReturnPoints, objectives, types: serverTypes,
+    configuration: { rulesVersion: scenario.manifest.rulesVersion, map: clientConfig.map, navalReturnPoints, objectives, types: serverTypes,
       surface: balance.surface, airCombat: balance.airCombat, patrol } });
   // Only the client gets the validated presentation layers. Keep the engine
   // map and the original definition (including an absent chart) intact.

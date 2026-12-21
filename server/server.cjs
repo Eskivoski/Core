@@ -496,12 +496,15 @@ function capture(room) {
     ...(g.lineage ? { lineage: g.lineage } : {}),
     ...(room.organization && g.transferDestination ? { transferDestination: g.transferDestination } : {}),
     count: g.count, initial: g.initial, state: g.state,
+    ...(M.draftFlight ? { flightLevel: g.flightLevel ?? 0, maxSpeed: Boolean(g.maxSpeed) } : {}),
     pos: g.state === "air" ? M.getPosition(g) : null,
     lostAt: g.lostAt, lostPosition: g.lostPosition,
     serviceBlocked: g.state === "service" && game.bases[g.base].island && !game.bases[g.base].installations,
     until: g.until,
     airborne: g.elements.filter(e => e.status === "air").map(e => ({
-      pos: { ...e.pos }, heading: e.heading, fuel: e.fuel, count: e.count, kind: e.kind, engaged: Boolean(e.engagement)
+      pos: { ...e.pos }, heading: e.heading, fuel: e.fuel, count: e.count, kind: e.kind, engaged: Boolean(e.engagement),
+      ...(M.draftFlight ? { level: e.level, levelTarget: e.levelTarget, levelChangeAt: e.levelChangeAt,
+        maxSpeed: Boolean(g.maxSpeed) } : {})
     })),
     heading: g.elements.find(e => e.status === "air")?.heading ?? 0
   }));

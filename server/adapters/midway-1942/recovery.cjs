@@ -50,6 +50,18 @@ function validState(state, mode, { deployment, units }, retired) {
     Array.isArray(state.engagements) && Array.isArray(state.reports) && Array.isArray(state.audit);
 }
 
+function validFlightProfiles({ flights, time }) {
+  const validLevel = level => Number.isInteger(level) && level >= 0 && level <= 2;
+  return Object.values(flights).every(g =>
+    (!Object.hasOwn(g, "flightLevel") || validLevel(g.flightLevel)) &&
+    (!Object.hasOwn(g, "maxSpeed") || typeof g.maxSpeed === "boolean") &&
+    g.elements.every(e => isRecord(e) && validLevel(e.level) && validLevel(e.levelTarget) &&
+      Number.isFinite(e.fuel) && e.fuel >= 0 &&
+      (e.levelChangeAt === null ? e.level === e.levelTarget :
+        e.level !== e.levelTarget && Number.isFinite(e.levelChangeAt) &&
+        (e.status !== "air" || e.engagement || e.levelChangeAt >= time) && e.levelChangeAt <= time + 3)));
+}
+
 function validAirWaves(state, engine, retired) {
   const { flights, nextWave, time } = state;
   const airWaves = Object.hasOwn(state, "airWaves") ? state.airWaves : new Map();
@@ -75,8 +87,13 @@ function validAirWaves(state, engine, retired) {
         !Number.isFinite(startedAt) || startedAt < 0 || startedAt > time) return false;
     const members = roster.map((g, index) => {
       const approach = plan.approaches[index];
-      return approach?.id === g.id && point(approach.origin)
-        ? { id: g.id, pos: approach.origin, speed: engine.TYPES[g.type].speed } : null;
+      const legalSpeeds = [engine.flightPerformance({ type: g.type }).speed];
+      if (engine.draftFlight) {
+        legalSpeeds.push(engine.flightPerformance({ type: g.type, maxSpeed: true }, 0, true).speed,
+          engine.flightPerformance({ type: g.type, maxSpeed: true }).speed);
+      }
+      return approach?.id === g.id && point(approach.origin) && legalSpeeds.includes(approach.speed)
+        ? { id: g.id, pos: approach.origin, speed: approach.speed } : null;
     });
     if (members.includes(null)) return false;
     const expected = planFormationRoute({ members, waypoints: wave.route, resolveLeg: () => [] });
@@ -154,6 +171,7 @@ function createRecovery(scenario, engine, validateOrganization) {
         Object.hasOwn(room.state, "nextTaskForce"))) || !engine.taskForces.valid(room.state, sides)) {
       throw new Error("Invalid Midway task forces");
     }
+    if (engine.draftFlight && !validFlightProfiles(room.state)) throw new Error("Invalid Midway flight profiles");
     if (!validAirWaves(room.state, engine, retired)) throw new Error("Invalid Midway air waves");
     if (!validHistory(room.history, room.state, scenario.deployment, retired, engine)) throw new Error("Invalid Midway replay history");
     engine.attachRandom(room.state);

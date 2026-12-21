@@ -27,7 +27,7 @@ function loadArtwork(types, read) {
 
 function validateDefinition({ manifest, map, objectives }) {
   const { ruleset, rulesVersion, modes } = manifest;
-  assert.ok(ruleset === "aeronaval.midway" && rulesVersion === 1,
+  assert.ok(ruleset === "aeronaval.midway" && [1, 2].includes(rulesVersion),
     "Unsupported ruleset or version: " + ruleset + " v" + rulesVersion);
   assert.ok(Array.isArray(modes) && modes.includes("demo") && new Set(modes).size === modes.length &&
     modes.every(mode => ["demo", "ai", "pvp"].includes(mode)), "Invalid scenario modes");

@@ -34,7 +34,7 @@ function selectAdapter({ id, ruleset, rulesVersion }, pilots = {}) {
         createSimulation: require("./adapters/historical-air/simulation.cjs").createSimulation
       };
     }
-  } else if (ruleset === "aeronaval.midway" && rulesVersion === 1) {
+  } else if (ruleset === "aeronaval.midway" && [1, 2].includes(rulesVersion)) {
     return midwayAdapter;
   }
   throw new Error("Unsupported ruleset or version: " + ruleset + " v" + rulesVersion + " for " + id);

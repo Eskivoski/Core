@@ -62,7 +62,7 @@ function readCapabilities(context) {
   const { scenario, modes } = context;
   const { ruleset, rulesVersion } = scenario.manifest;
   const variants = [];
-  if (ruleset === "aeronaval.midway" && rulesVersion === 1) {
+  if (ruleset === "aeronaval.midway" && [1, 2].includes(rulesVersion)) {
     const full = modes.filter(mode => mode === "ai" || mode === "pvp");
     if (full.length) variants.push(aeronaval(context, false, full));
     if (modes.includes("demo")) variants.push(aeronaval(context, true, ["demo"]));

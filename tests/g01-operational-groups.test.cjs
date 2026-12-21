@@ -173,13 +173,15 @@ test("G01 HTTP keeps both seats private and replays separate decisions at one ti
 
 test("G01 HTTP resolves simultaneous groups from both seats and only releases both on completion", async t => {
   const { jp, us, view, act, resume, advance, replay } = await openRoom(t);
-  await advance(29);
+  const contactAt = engine.draftFlight ? 51 : 29;
+  const bothAirborneAt = contactAt + 7;
+  await advance(contactAt);
   const contact = Object.values((await view(us)).game.intel.us).find(c => c.kind === "naval");
   assert.ok(contact);
   await resume();
   const order = await act(us, { kind: "order", ids: usGroup.memberIds, order: { kind: "attack", target: contact.id } });
   assert.deepEqual(order.accepted, usGroup.memberIds);
-  await advance(36);
+  await advance(bothAirborneAt);
   for (const [seat, own, other] of [[jp, jpGroup, usGroup], [us, usGroup, jpGroup]]) {
     const { game } = await view(seat);
     assert.deepEqual(game.operationalGroups, [own]);
@@ -188,7 +190,7 @@ test("G01 HTTP resolves simultaneous groups from both seats and only releases bo
     await replay(seat, 403);
   }
   await advance();
-  const frame = (await replay()).frames.find(f => f.time === 36);
+  const frame = (await replay()).frames.find(f => f.time === bothAirborneAt);
   assert.deepEqual(frame.operationalGroups, [jpGroup, usGroup]);
   assert.ok(frame.operationalGroups.every(group => group.memberIds.every(id =>
     frame.flights.some(g => g.side === group.side && g.counter.instanceId === id))));
@@ -308,7 +310,8 @@ test("Air wave cruises at the new minimum speed when the slowest member leaves",
   engine.tick(game);
   const fast = position(game, zeros[0]).x - next;
   assert.ok(fast > slow);
-  assert.ok(Math.abs(fast - engine.TYPES[game.flights[zeros[0]].type].speed / 240) < 1e-8);
+  const cruiseFactor = engine.draftFlight ? .75 : 1;
+  assert.ok(Math.abs(fast - engine.TYPES[game.flights[zeros[0]].type].speed * cruiseFactor / 240) < 1e-8);
   assert.ok(togetherAt(game, [zeros[0], zeros[2]], position(game, zeros[0])));
 });
 
