@@ -10,7 +10,7 @@ const { definition, service } = require("./fixtures/l05/service.cjs");
 
 const hash = data => createHash("sha256").update(data).digest("hex");
 
-test("Runtime rehearsal rejects bad paths and altered bytes before booting Core", async t => {
+test("Runtime rehearsal rejects bad paths, the wrong definition and altered bytes before booting Core", async t => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "l05-checks-"));
   const runtime = path.join(temp, "runtime");
   const scratch = path.join(temp, "scratch");
@@ -45,6 +45,13 @@ test("Runtime rehearsal rejects bad paths and altered bytes before booting Core"
   await reject(runtime, runtime, /outside the installation/);
   process.env.MIDWAY_RUNTIME_SHA256 = hash("wrong");
   await reject(runtime, scratch, /Unexpected runtime manifest digest/);
+  const wrongDefinition = JSON.parse(manifest);
+  wrongDefinition.scenario.definition.sha256 = hash(definition);
+  const wrongManifest = JSON.stringify(wrongDefinition);
+  fs.writeFileSync(path.join(runtime, "manifest.json"), wrongManifest);
+  process.env.MIDWAY_RUNTIME_SHA256 = hash(wrongManifest);
+  await reject(runtime, scratch, /Unexpected Midway definition/);
+  fs.writeFileSync(path.join(runtime, "manifest.json"), manifest);
   process.env.MIDWAY_RUNTIME_SHA256 = hash(manifest);
   fs.appendFileSync(path.join(runtime, entry), "\n");
   await reject(runtime, scratch, /Unexpected runtime files or bytes/);

@@ -11,10 +11,14 @@ const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { inventory } = require("../../../scripts/design-copy-files.cjs");
+const { definitionFor } = require("../../../server/room-format.cjs");
+const { loadScenario } = require("../../../server/scenario-content.cjs");
 
 const host = "127.0.0.1";
 const prefix = "/play/midway";
-const definition = "b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de";
+const definition = process.env.L05_DEFINITION_SHA256 ??
+  "b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de";
+assert.match(definition, /^[a-f0-9]{64}$/, "L05_DEFINITION_SHA256 must be a lowercase SHA-256 digest");
 const checkout = path.resolve(__dirname, "../../..");
 const secret = () => randomBytes(32).toString("hex");
 
@@ -46,7 +50,7 @@ function prepare({ runtime, source }, scratch) {
     }
     const manifest = JSON.parse(bytes);
     assert.equal(manifest.format, "eskivoski.midway.runtime.v1");
-    assert.equal(manifest.scenario.definition.sha256, definition);
+    assert.equal(manifest.scenario.definition.sha256, definition, "Unexpected Midway definition");
     const files = Object.fromEntries([...before].filter(([key, hash]) => hash && key !== "manifest.json"));
     assert.deepEqual(files, manifest.files, "Unexpected runtime files or bytes");
     assert.ok(files["Core/server/midway-service.cjs"]);
@@ -67,6 +71,8 @@ function prepare({ runtime, source }, scratch) {
     // Reject links before editing settings or letting the service read the copy.
     inventory(target);
   }
+  const scenario = loadScenario(path.join(root, "Library"), "midway-1942");
+  assert.equal(definitionFor(scenario).sha256, definition, "Unexpected Midway definition");
   // Match the release builder's settings selection in the disposable copy.
   fs.copyFileSync(path.join(root, "Website/midway-settings.js"), path.join(root, "Website/pilot-settings.js"));
   return { root, entry: "midway-service.cjs" };
@@ -194,12 +200,12 @@ async function service(run) {
     await exited;
   }
   try {
+    app = prepare(paths, scratch);
     const tls = certificates(scratch);
     mail = provider(tls);
     await listen(mail.server);
     web = proxy(tls, config);
     config.origin = "https://" + host + ":" + await listen(web);
-    app = prepare(paths, scratch);
     config.site = path.join(app.root, "Website");
     config.assets = inventory(config.site);
     const env = environment(scratch, app, config, mail, tls);
