@@ -753,7 +753,9 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     const target = order.target === "midway" ? s.bases.midway.pos : contactFor(s, g.side, order.target)?.pos;
     const escorted = order.kind === "escort" && (s.flights[order.target] ??
       waveGroups(s, g.side, order.escortPackage)[0]);
-    const waypoints = order.route ?? [order.pos ?? target ?? (escorted && getPosition(escorted))].filter(Boolean);
+    const escortPosition = escorted ? getPosition(escorted) ?? s.bases[escorted.base].pos : null;
+    const patrol = order.kind === "patrol" ? s.bases[g.home].pos : null;
+    const waypoints = order.route ?? [order.pos ?? target ?? escortPosition ?? patrol].filter(Boolean);
     if (!waypoints.length) return null;
     const airborne = g.elements.filter(e => e.status === "air" && !e.engagement && !e.returning);
     if (g.state === "air" && !airborne.length) return null;
@@ -1309,8 +1311,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
 
   function setLaunchPriority(s, side, id) {
     const g = Object.hasOwn(s.flights, id) && s.flights[id];
-    if (!draftMissions || s.phase !== "play" || g?.side !== side || !g.order ||
-        !waitingToLaunch(g) || s.bases[g.base].kind !== "carrier") return false;
+    if (!canPrioritizeLaunch(s, side, g)) return false;
     for (const unit of Object.values(s.flights)) {
       if (unit.base === g.base) delete unit.launchPriority;
     }
@@ -1885,6 +1886,11 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
 
   const onStrike = e => e.status === "air" && e.kind === "attack" && !e.returning;
   const waitingToLaunch = g => ["ready", "launching", "service"].includes(g.state);
+
+  function canPrioritizeLaunch(s, side, g) {
+    return Boolean(draftMissions && s.phase === "play" && g?.side === side && g.order &&
+      waitingToLaunch(g) && s.bases[g.base].kind === "carrier");
+  }
 
   const holdingStrike = e => e.status === "air" && e.kind === "orbit" && !e.returning;
   const pendingStrike = e => onStrike(e) || holdingStrike(e);
@@ -2501,6 +2507,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     waveReturnGroups, patrolStart, setOpeningPatrol, facility, reachable, rendezvous, getPosition, coursePlan,
     validCourses, routeRisk, strikeNeedsContact, navalStrikeUnlocked, canAttackMidway, validOrder, canFollow, inCombat,
     known, searchPreview, draftFlight, draftMissions, fighterAmmo, serviceBlocked, flightLevel, flightPerformance, navalDetectionRadius, flightRendezvous, flightEstimate, legFuel, withReserve, isWaveMember, waveGroups, returningFromStrike, isFloatplane,
+    canPrioritizeLaunch,
     scoutSeesContact: (g, e, c) => Boolean(c?.live && !e.engagement && searchCanSee({ e, g }, c.pos)) };
 
   // BEGIN SERVER SIMULATION
