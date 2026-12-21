@@ -276,7 +276,10 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       g.state = "air";
       g.order = { kind: "search", pos: aim };
       g.elements = [{ ...element(g, s.bases[g.base]), pos, heading, fuel }];
-      scouting(s, g, g.order, g.elements, { alreadyDispersed: !draftFlight });
+      scouting(s, g, g.order, g.elements, { alreadyDispersed: true });
+      if (draftFlight) {
+        for (const e of g.elements) requestLevel(e, g.flightLevel ?? 0, s.time);
+      }
     }
     s.phase = "play";
     for (const side of ["us", "jp"]) log(s, side, "evStart");

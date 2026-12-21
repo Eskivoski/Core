@@ -52,13 +52,22 @@ test("Scenario 3 changes the opening patrol, while the catalog recovers scenario
   for (const side of ["us", "jp"]) {
     const current = start(engine, side);
     const previous = start(historical.engine, side);
-    const patrol = Object.values(current.flights).find(g => g.opening);
-    const oldPatrol = previous.flights[patrol.id];
-    near(engine.distance(current.bases.midway.pos, engine.patrolStart(patrol).pos), 19.6875);
-    near(historical.engine.distance(previous.bases.midway.pos, historical.engine.patrolStart(oldPatrol).pos), 26.25);
-    for (const e of patrol.elements) {
-      near(engine.distance(current.bases.midway.pos, e.pos), 19.6875);
-      near(e.fuel, engine.TYPES.pby.fuel - 16.5);
+    for (const id of ["midway-pby-1", "midway-pby-2"]) {
+      const patrol = current.flights[id];
+      const { pos: center, heading } = engine.patrolStart(patrol);
+      const oldCenter = historical.engine.patrolStart(previous.flights[id]).pos;
+      near(engine.distance(current.bases.midway.pos, center), 19.6875);
+      near(historical.engine.distance(previous.bases.midway.pos, oldCenter), 26.25);
+      assert.equal(patrol.elements.length, 3);
+      for (const [index, e] of patrol.elements.entries()) {
+        const track = patrol.searchPattern.tracks[index];
+        const expected = index === 1 ? center : track[0];
+        near(engine.distance(e.pos, expected), 0);
+        near(engine.distance(center, e.pos), index === 1 ? 0 : 10);
+        assert.deepEqual(e.route, [track.at(-1)]);
+        near(e.heading, heading);
+        near(e.fuel, engine.TYPES.pby.fuel - 16.5);
+      }
     }
     const room = { id: "flight-v1-" + side, hostSide: side, mode: "pvp", seats: { [side]: {} },
       activeAt: Date.now(), ...historical.format.metadata, state: previous, history: [] };
@@ -73,6 +82,42 @@ test("Scenario 3 changes the opening patrol, while the catalog recovers scenario
     tickTo(recovered.state, 12, model);
     assert.deepEqual(savedState(recovered.state), savedState(previous));
   }
+});
+
+test("Opening Catalina pairs use the selected bearings and start climbing at time zero", () => {
+  const game = engine.create({ human: "us", computerSide: null });
+  const base = game.bases.midway.pos;
+  const patrols = [game.flights["midway-pby-1"], game.flights["midway-pby-2"]];
+  for (const [index, patrol] of patrols.entries()) {
+    const sign = index === 0 ? 1 : -1;
+    assert.ok(engine.setOpeningPatrol(game, patrol, "bearing", offset(base, 0, sign * 20)));
+    const { pos } = engine.patrolStart(patrol);
+    near(pos.x, base.x);
+    near(pos.y, base.y + sign * 19.6875);
+    assert.ok(engine.setOpeningPatrol(game, patrol, "heading", offset(pos, sign * 20)));
+    assert.deepEqual(engine.setFlightProfile(game, "us", [patrol.id], { level: index + 1 }), [patrol.id]);
+  }
+  assert.ok(engine.start(game));
+  for (const [index, patrol] of patrols.entries()) {
+    const sign = index === 0 ? 1 : -1;
+    const { pos } = engine.patrolStart(patrol);
+    for (const [pair, e] of patrol.elements.entries()) {
+      near(e.pos.x, pos.x);
+      near(e.pos.y, pos.y + sign * (pair - 1) * 10);
+      near(e.route[0].y, e.pos.y);
+      assert.ok((e.route[0].x - e.pos.x) * sign > 0);
+      assert.equal(e.level, 0);
+      assert.equal(e.levelTarget, index + 1);
+      assert.equal(e.levelChangeAt, 3);
+      near(e.fuel, engine.TYPES.pby.fuel - 16.5);
+    }
+  }
+  tickTo(game, 3);
+  assert.ok(patrols.every(patrol => patrol.elements.every(e => e.level === 1)));
+  assert.ok(patrols[0].elements.every(e => e.levelChangeAt === null));
+  assert.ok(patrols[1].elements.every(e => e.levelChangeAt === 6));
+  tickTo(game, 6);
+  assert.ok(patrols[1].elements.every(e => e.level === 2 && e.levelChangeAt === null));
 });
 
 for (const side of ["us", "jp"]) {
