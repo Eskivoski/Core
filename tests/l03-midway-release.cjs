@@ -290,6 +290,37 @@ test("re-pinned data still needs the actual Midway references, room format and c
   build(dir, edit(dir, {}, m => { m.scenarios["midway-1942"] = alternate; }), out, /Unexpected Midway definition/);
 });
 
+test("Draft v17 accepts the reviewed missions and rejects a re-pinned balance change", {
+  skip: !process.env.L03_V17_SOURCE && !process.env.L03_V17_SHA256
+}, () => {
+  const { L03_V17_SOURCE: root, L03_V17_SHA256: digest } = process.env;
+  assert.ok(root && path.isAbsolute(root));
+  assert.match(digest, /^[a-f0-9]{64}$/);
+  const out = local("v17 runtime");
+  const result = build(root, digest, out);
+  assert.deepEqual(verify(out, result.manifestSha256), result);
+  const output = read(out);
+  const expected = read(root).scenarios["midway-1942"];
+  assert.deepEqual(output.scenario, expected);
+  assert.equal(expected.scenario.version, 4);
+  assert.equal(expected.scenario.rulesVersion, 3);
+  assert.equal(expected.definition.sha256, "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279");
+
+  // Both headers and file digests agree with this unreviewed simulation.
+  // Only the trusted release policy should prevent its distribution.
+  const dir = copy(root, "modified v17");
+  const balance = "Library/scenarios/midway-1942/deployment/balance.json";
+  const data = read(dir, balance);
+  data.airCombat.fighterAmmoMinutes++;
+  edit(dir, { [balance]: data });
+  const other = createCatalog({ library: path.join(dir, "Library") }).main.current.format.metadata;
+  assert.notEqual(other.definition.sha256, expected.definition.sha256);
+  const changed = edit(dir, {}, m => { m.scenarios["midway-1942"] = other; });
+  build(dir, changed, local("unreviewed missions"), /Unexpected Midway definition or format/);
+  const altered = edit(out, { [balance]: data }, m => { m.scenario = other; });
+  verify(out, altered, /Unexpected Midway definition or format/);
+});
+
 test("verification detects altered, missing, additional and re-pinned unrelated files", () => {
   const root = local("verify");
   const { manifestSha256: digest } = build(source, pin, root);
