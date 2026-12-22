@@ -553,7 +553,7 @@ function create(context, side, speed, mode, accountId, req) {
     pauseVote: null, paused: false, pauseReason: null, speed, version: 0, clock: 0, activeAt: Date.now(),
     seen: installed ? {} : { [side]: presence(req) }, history: [], state: M.create({ human: side, computerSide, demo: mode === "demo" })
   };
-  if (organizationPolicy.supports(room)) organization.initialize(context, room, recordFrame);
+  organizationPolicy.initialize(context, room, recordFrame);
   persist(room);
   rooms.set(room.id, room);
   openPlaySession(room, side);
