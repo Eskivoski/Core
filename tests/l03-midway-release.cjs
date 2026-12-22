@@ -176,7 +176,8 @@ test("L03 packages reviewed map representation, roles and naval priorities while
     instanceOverrides: { "akagi-katescout-1": { primaryRole: "reconnaissance" } } };
   const sourceOnly = [
     ...[24, 28, 29, 30, 31].map(version =>
-      "Library/scenarios/Battle of Britain v.2/La-Batalla-de-Inglaterra-v." + version + ".html")
+      "Library/scenarios/Battle of Britain v.2/La-Batalla-de-Inglaterra-v." + version + ".html"),
+    "Library/scenarios/Battle of Britain v.2/Battle-over-Britain-test-3.html"
   ];
   const digest = edit(dir, {
     ...Object.fromEntries(sourceOnly.map(key => [key, "<!doctype html>"])),
