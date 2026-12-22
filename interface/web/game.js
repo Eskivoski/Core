@@ -1728,10 +1728,22 @@
     ctx.fillStyle = ink;
     ctx.textBaseline = "alphabetic";
     ctx.textAlign = "left";
-    const edgeLabel = count || badge || part;
+    const edgeLabel = badge || part;
     ctx.font = "bold 13px Arial";
-    ctx.fillText(name, 5, 15, edgeLabel ? 39 : 58);
-    if (edgeLabel) {
+    ctx.fillText(name, 5, 15, count ? 37 : edgeLabel ? 39 : 58);
+    if (count) {
+      ctx.beginPath();
+      if (footer) ctx.rect(46, 4, 18, 18);
+      else ctx.arc(55, 13, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = face;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "bold 12px Arial";
+      ctx.fillText(count, 55, 13, 15);
+      ctx.fillStyle = ink;
+      ctx.textBaseline = "alphabetic";
+    } else if (edgeLabel) {
       ctx.textAlign = "right";
       ctx.font = "bold 12px Arial";
       ctx.fillText(edgeLabel, 63, 15, 17);

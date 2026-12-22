@@ -91,7 +91,9 @@ write the synthetic membership table as JSON.
 In Midway's naval counter mode, a scale group draws one counter at its
 group center. A declared Task Force draws one counter at the first
 on-screen eligible member in formation order. The top number counts
-eligible ships on screen and the Task Force number appears at the foot.
+eligible ships on screen. The count has a circular background for a
+scale group and a rectangular background for a Task Force. The Task
+Force number appears at the foot.
 The member picker keeps individual ships selectable in both cases.
 Sightings and submarines stay outside these surface counters.
 

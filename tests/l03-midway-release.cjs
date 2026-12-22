@@ -17,6 +17,7 @@ const site = "Website/" + inventory;
 const service = "Core/server/midway-service.cjs";
 const settings = "Website/midway-settings.js";
 const installed = "Website/pilot-settings.js";
+const navalPriorities = "Library/units/naval-visual-priorities.json";
 const representation = "Library/scenarios/midway-1942/map-representation.json";
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const bytes = (root, key) => fs.readFileSync(path.join(root, key));
@@ -130,6 +131,7 @@ test("two independent paths reproduce the same runtime and canonical Midway byte
   assert.equal(library.length, 59);
   assert.equal(library.filter(key => key.endsWith(".svg")).length, 27);
   assert.ok(library.includes("Library/units/visual-profiles.json"));
+  assert.ok(!library.includes(navalPriorities));
   assert.ok(library.includes("Library/units/land/silhouettes/island.svg"));
   assert.ok(library.includes("Library/units/naval/silhouettes/carrier.svg"));
   assert.ok(keys.includes(installed));
@@ -164,7 +166,7 @@ test("V05 accepts only the two exact inventory paths and build requires the exte
   build(dir, digest, out, /Path collision/);
 });
 
-test("L03 packages reviewed map representation and roles while excluding source-only Library data", () => {
+test("L03 packages reviewed map representation, roles and naval priorities while excluding source-only data", () => {
   const dir = copy(source, "map representation");
   const data = { schemaVersion: 1, scenarioId: "midway-1942",
     families: { naval: [{ from: 1, through: 9, mode: "counter" }] } };
@@ -174,11 +176,12 @@ test("L03 packages reviewed map representation and roles while excluding source-
     instanceOverrides: { "akagi-katescout-1": { primaryRole: "reconnaissance" } } };
   const sourceOnly = [
     ...[24, 28, 29, 30, 31].map(version =>
-      "Library/scenarios/Battle of Britain v.2/La-Batalla-de-Inglaterra-v." + version + ".html"),
-    "Library/units/naval-visual-priorities.json"
+      "Library/scenarios/Battle of Britain v.2/La-Batalla-de-Inglaterra-v." + version + ".html")
   ];
   const digest = edit(dir, {
-    ...Object.fromEntries(sourceOnly.map(key => [key, key.endsWith(".html") ? "<!doctype html>" : {}])),
+    ...Object.fromEntries(sourceOnly.map(key => [key, "<!doctype html>"])),
+    [navalPriorities]: { schemaVersion: 1, order: ["carrier", "heavy-cruiser"],
+      models: { "ww2-pacific.tone": "heavy-cruiser" } },
     [representation]: data,
     [catalogRoles]: { schemaVersion: 1, families: { air: ["torpedo-bomber", "reconnaissance"] },
       models: { "ww2-pacific.kate": { family: "air", roles: ["torpedo-bomber", "reconnaissance"],
@@ -190,9 +193,14 @@ test("L03 packages reviewed map representation and roles while excluding source-
   const out = local("runtime map representation");
   const result = build(dir, digest, out);
   assert.deepEqual(verify(out, result.manifestSha256), result);
-  for (const key of [representation, catalogRoles, scenarioRoles]) assert.deepEqual(bytes(out, key), bytes(dir, key));
+  for (const key of [representation, catalogRoles, scenarioRoles, navalPriorities]) {
+    assert.equal(read(out).files[key], read(dir).files[key]);
+    assert.deepEqual(bytes(out, key), bytes(dir, key));
+  }
   const { scenario } = createCatalog({ library: path.join(out, "Library") }).main.current;
   assert.deepEqual(scenario.mapRepresentation.naval, Array(9).fill("counter"));
+  assert.deepEqual(scenario.navalVisuals.get("enterprise"), { priority: 0, key: "enterprise" });
+  assert.deepEqual(scenario.navalVisuals.get("tone"), { priority: 1, key: "tone" });
   assert.equal(scenario.roles.get("akagi-kate-1").classification.primaryRole, "torpedo-bomber");
   assert.equal(scenario.roles.get("akagi-katescout-1").classification.primaryRole, "reconnaissance");
   assert.equal(read(out).scenario.definition.sha256, midway);

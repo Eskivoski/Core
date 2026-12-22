@@ -16,7 +16,7 @@ function observeCounters() {
     }
   };
   const ctx = CanvasRenderingContext2D.prototype;
-  const { fillRect, fillText, fill, roundRect } = ctx;
+  const { fillRect, fillText, fill, roundRect, rect, arc } = ctx;
   window.navalPaint = [];
   ctx.fillRect = function (x, y, width, height) {
     if (this.canvas.id === "map" && x === 0 && y === 0 &&
@@ -33,6 +33,18 @@ function observeCounters() {
       window.navalPaint.push({ shape: sources.get(shape), a, b, e, f });
     }
     return fill.apply(this, arguments);
+  };
+  ctx.rect = function (x, y, width, height) {
+    if (this.canvas.id === "map" && x === 46 && y === 4 && width === 18 && height === 18) {
+      window.navalPaint.push({ indicator: "rectangle" });
+    }
+    return rect.apply(this, arguments);
+  };
+  ctx.arc = function (x, y, radius, start, end) {
+    if (this.canvas.id === "map" && x === 55 && y === 13 && radius === 9 && start === 0 && end === Math.PI * 2) {
+      window.navalPaint.push({ indicator: "circle" });
+    }
+    return arc.apply(this, arguments);
   };
   ctx.roundRect = function (x, y, width, height, radius) {
     if (this.canvas.id === "map" && width === 68 && height === 62 && radius === 4) {
@@ -102,8 +114,12 @@ test("Midway paints one surface counter per visible group or Task Force in live 
       assert.ok(index > 0, "The expected hull was drawn");
       const shadow = draw.paint.findLastIndex((entry, i) => i < index && entry.face?.[1] === 3);
       assert.deepEqual(draw.paint.slice(shadow, index).filter(entry => entry.face).map(entry => entry.face), [[0, 3], [0, 0]]);
-      assert.ok(draw.paint.slice(shadow, index).some(entry => entry.text === String(count) && entry.y === 15));
-      const footers = draw.paint.slice(shadow, index).filter(entry => entry.text?.startsWith("TF "));
+      const face = draw.paint.slice(shadow, index);
+      const indicators = face.filter(entry => entry.indicator);
+      assert.deepEqual(indicators, [{ indicator: number ? "rectangle" : "circle" }]);
+      assert.deepEqual(face.filter(entry => entry.x === 55 && entry.y === 13),
+        [{ text: String(count), x: 55, y: 13 }]);
+      const footers = face.filter(entry => entry.text?.startsWith("TF "));
       assert.deepEqual(footers.map(entry => [entry.text, entry.y]), number ? [["TF " + number, 56]] : []);
       return draw.paint;
     }
@@ -123,6 +139,10 @@ test("Midway paints one surface counter per visible group or Task Force in live 
 
     await room.act(room.us, { kind: "organization", action: "split", from: "yorktown-wildcat-1", count: 2 });
     await visit("us", zoomPair);
+    await visit("jp", async (page, mobile, width) => {
+      await checkAircraft(page, "2 ships · Japan · Akagi", "akagi", 2);
+      await shot(page, "live-jp-visual-" + width);
+    });
     await command("us", { action: "create", ids: ["yorktown", "hornet"], route });
     const joined = await command("us", { action: "join", number: 1, ids: ["enterprise"], route });
     assert.equal(joined.game.taskForces[0].representativeId, "hornet");
@@ -152,8 +172,8 @@ test("Midway paints one surface counter per visible group or Task Force in live 
       await page.locator("#stack-close").click();
     });
     const aircraft = new Map();
-    async function checkAircraft(page, label, type, count) {
-      const paint = await counter(page, label, type, count, 1);
+    async function checkAircraft(page, label, type, count, number) {
+      const paint = await counter(page, label, type, count, number);
       const paths = await page.evaluate(() => [MidwayUnitArt.val, MidwayUnitArt.akagi, MidwayUnitArt.tone]);
       const index = paint.findLastIndex(entry => entry.shape === paths[0]);
       assert.ok(index > paint.findIndex(entry => entry.shape === paths[type === "akagi" ? 1 : 2]));
@@ -162,9 +182,12 @@ test("Midway paints one surface counter per visible group or Task Force in live 
       return { shape, a, b, x: e - width / 2, y: f - height / 2 };
     }
     await visit("jp", async (page, mobile, width) => {
-      const drawn = await checkAircraft(page, akagi, "akagi", 2);
+      const drawn = await checkAircraft(page, akagi, "akagi", 2, 1);
       assert.ok(Math.hypot(drawn.x, drawn.y) < 60);
       await shot(page, "live-jp-" + width);
+      await page.locator("#zoom-in").press("Enter");
+      await counter(page, akagi, "akagi", 2, 1);
+      await page.locator("#zoom-out").press("Enter");
       aircraft.set(width, drawn);
     });
 
@@ -177,7 +200,7 @@ test("Midway paints one surface counter per visible group or Task Force in live 
     assert.deepEqual(departed.bases.tone.pos, before.bases.tone.pos);
     assert.equal(departed.bases.tone.heading, before.bases.tone.heading);
     await visit("jp", async (page, mobile, width) => {
-      assert.deepEqual(await checkAircraft(page, tone, "tone", 1), aircraft.get(width));
+      assert.deepEqual(await checkAircraft(page, tone, "tone", 1, 1), aircraft.get(width));
       await shot(page, "live-jp-tone-" + width);
     });
 
@@ -205,10 +228,10 @@ test("Midway paints one surface counter per visible group or Task Force in live 
       assert.equal(await page.getByRole("button", { name: akagi, exact: true }).count(), 0);
       await shot(page, "replay-us-" + width);
       await seek("jp", index("akagi", 2));
-      await checkAircraft(page, akagi, "akagi", 2);
+      await checkAircraft(page, akagi, "akagi", 2, 1);
       assert.equal(await page.getByRole("button", { name: hornet, exact: true }).count(), 0);
       await seek("jp", index("tone", 1));
-      await checkAircraft(page, tone, "tone", 1);
+      await checkAircraft(page, tone, "tone", 1, 1);
       await shot(page, "replay-jp-tone-" + width);
     });
   });
