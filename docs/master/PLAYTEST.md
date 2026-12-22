@@ -17,6 +17,13 @@ For demo and full AI games, first follow [solo acceptance](MODES.md) as each sid
 7. Reach the scheduled end or an early victory. Record the reason, result and minute for both players. Compare both replays at the recorded moments, allowing for different intelligence. Record any external help.
 8. Keep failed attempts. Record the last confirmed state and recovery outcome. Distinguish an observed problem from a suspected cause. A missed check stays unverified.
 
+## Edition 1 checks for each eligible side
+
+1. Use a new room. Split four ready fighters from Yorktown or Akagi. Check both parts and the total before launch. Verify the [mode-specific TF case](MODES.md) and an individual ship course.
+2. Select an eligible strike group and target, plot two turns and confirm. Check the last leg and return warning. Compare direct attack, retargeting and withdrawal when the situation allows.
+3. As Japan, once carrier routes unlock, use a grounded Kate with an untargeted route. Test the two loads in separate sorties. Check that the selected load survives departure and recovery of a saved game.
+4. Check the reported location of any friendly loss or cancellation. A missing event is unobserved. Keep enemy orders and reports private until replay.
+
 ## Copy into a private test record
 
 | Field | Host or solo player | Guest or AI observations |
@@ -26,6 +33,7 @@ For demo and full AI games, first follow [solo acceptance](MODES.md) as each sid
 | Revision, date, time zone and login | Pending | Pending |
 | Seat, deployment and clock | Pending | Pending |
 | Formation, orders and privacy | Pending | Pending |
+| Approach, load and report location | Pending | Pending |
 | Pause and recovery minute | Pending | Pending |
 | End condition, result and replay | Pending | Pending |
 
@@ -35,4 +43,4 @@ For each incident record alias, wall-clock time with zone, game minute, action, 
 
 The central reviewer checks both accounts' observations and the tested revision. Classify blocking failures, nonblocking defects and design questions separately. Escalate a loss of control, wrong seat, broken recovery, private-data leak or inconsistent result before feature work. A technical rehearsal alone cannot close human acceptance.
 
-[Return to the master](README.md) · M42-E01 · Master 5.4.1 · 22 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.5 · 22 December 2026

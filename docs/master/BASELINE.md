@@ -1,32 +1,32 @@
 # Release matrix and verification
 
-M42-E01 · Master 5.4.1 · 22 December 2026
+M42-E01 · Master 5.5 · 22 December 2026
 
-> This page records the 5.4.1 snapshot. See the [subsequent lab check](AIR-OPERATIONS.md#which-version-am-i-testing) for the PARITY build and its manifest.
+**Lab verified on 22 December 2026 at 13:51 UTC.** Core #136 supersedes the earlier PARITY package. Use the full hashes below to reproduce the installed game.
 
-The game tag `m42-e01-r20261222.1` points to the exact deployed commits in all three repositories. Check out the tag separately in each repository to reproduce the source set. The Core documentation tag `master-v5.4.1` identifies this handover. Never substitute a later README commit when comparing package hashes.
+The game tag `m42-e01-r20261222.3` points to the exact deployed commits in all three repositories. Check out the tag separately in each repository to reproduce the source set. The Core documentation tag `master-v5.5` identifies this handover. Never substitute a later README commit when comparing package hashes.
 
 | Repository | Deployed commit | Ownership |
 | --- | --- | --- |
-| [Core](https://github.com/Eskivoski/Core/tree/m42-e01-r20261222.1) | [`9ef7ee516`](https://github.com/Eskivoski/Core/commit/9ef7ee5163dd6803fdc55dce5abe1917026f448f) | Simulation, room service, shared game UI |
-| [Library](https://github.com/Eskivoski/Library/tree/m42-e01-r20261222.1) | [`0ffdcaded`](https://github.com/Eskivoski/Library/commit/0ffdcaded4b71e32447ab8bcdea7918c50e4a133) | Unit types, scenario instances, rules data, art |
-| [Website](https://github.com/Eskivoski/Website/tree/m42-e01-r20261222.1) | [`4cfbe017f`](https://github.com/Eskivoski/Website/commit/4cfbe017f08c4a97a27bbda3e0eb0e13ff2a62ef) | Play, account shell, lobby and saved games |
+| [Core](https://github.com/Eskivoski/Core/tree/m42-e01-r20261222.3) | [`20d72450c`](https://github.com/Eskivoski/Core/commit/20d72450ce4d47c73991ba5feab50bd4bec10bba) | Simulation, room service, shared game UI |
+| [Library](https://github.com/Eskivoski/Library/tree/m42-e01-r20261222.3) | [`099726daf`](https://github.com/Eskivoski/Library/commit/099726daf432ab2711349ad88e0a7505c13dc81d) | Unit types, scenario instances, rules data, art |
+| [Website](https://github.com/Eskivoski/Website/tree/m42-e01-r20261222.3) | [`735d05606`](https://github.com/Eskivoski/Website/commit/735d0560640770e65344f2485d6ce1457d789a31) | Play, account shell, lobby and saved games |
 
 ## Machine-readable record
 
-The original runtime contains 120 files. Its scenario identity is independent of the edition, documentation version and deployment tag. Repacking identical files can change the archive hash.
+The installed runtime contains 120 files. Its scenario identity is independent of the edition, documentation version and deployment tag. Repacking identical files can change the archive hash.
 
 ```json
 {
-  "master": "5.4.1",
-  "documentationTag": "master-v5.4.1",
+  "master": "5.5",
+  "documentationTag": "master-v5.5",
   "edition": "M42-E01",
-  "runtimeTag": "m42-e01-r20261222.1",
-  "verifiedAt": "2026-12-22T08:58:30Z",
+  "runtimeTag": "m42-e01-r20261222.3",
+  "verifiedAt": "2026-12-22T13:51:05Z",
   "repositories": {
-    "Core": "9ef7ee5163dd6803fdc55dce5abe1917026f448f",
-    "Website": "4cfbe017f08c4a97a27bbda3e0eb0e13ff2a62ef",
-    "Library": "0ffdcaded4b71e32447ab8bcdea7918c50e4a133"
+    "Core": "20d72450ce4d47c73991ba5feab50bd4bec10bba",
+    "Website": "735d0560640770e65344f2485d6ce1457d789a31",
+    "Library": "099726daf432ab2711349ad88e0a7505c13dc81d"
   },
   "scenario": {
     "id": "midway-1942",
@@ -35,11 +35,10 @@ The original runtime contains 120 files. Its scenario identity is independent of
     "rulesVersion": 3
   },
   "definitionSha256": "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279",
-  "runtimeManifestSha256": "1d270dadf522fcce5e150cca381d777d9f8b30faa492799fe3f5029bb9961575",
+  "runtimeManifestSha256": "7b01736c70a7bd522e24e1fd01b64c2f5310acd9f2e325d0ae7733faa491c4dc",
   "runtimeFiles": 120,
-  "bundleSha256": "0899b91e4a2496a6c12ddf99280c7c8da726bd5deadcaa386478f9b4c8176f6b",
+  "bundleSha256": "2319e55b9ae7d8a8efd6771c380f90b432200f1849cfbfefa365b03a6f70f9f8",
   "humanAcceptance": "open",
-  "soloShortChecks": 4,
   "humanRuns": {
     "demo": [
       "us pending",
@@ -52,21 +51,18 @@ The original runtime contains 120 files. Its scenario identity is independent of
     "pvp": [
       "two humans pending"
     ]
-  }
+  },
+  "automatedSoloRuns": 4,
+  "matchingPvpReplayFrames": 422
 }
 ```
 
-## Verification boundary
+## What was verified
 
-- 22 December 2026, 08:55 UTC. The lab activated the single package after a separate startup check. The game and login services were active after activation. The deployment retained the existing data.
-- 08:58 UTC. Public verification matched 34 URL contents, nine lobby resources and the Edition 1 title in English, Spanish, German, Simplified Chinese and Brazilian Portuguese. Play reached sign-in. The saved-game endpoint required authentication.
-- Eight served scripts were compared byte for byte and exercised in Chromium against an isolated service. Both sides drew textured naval counters. The US created, edited and withdrew a Task Force while Japan assigned a separate air route. Each seat kept its orders private.
-- The package rehearsal used two test profiles, simulated email and an accelerated clock. Recovery and both replays matched at 422 frames. Real inbox delivery, separate human players, assistive technology on real hardware and commercial concurrency require separate evidence.
-- The follow-up source audit passed 118 tests plus 17 additional checks, zero failures or skips. These are local results for the pinned source. There were no open PRs across the three repositories at that audit.
-
-## Solo checks
-
-Four additional [AI and demo runs](MODES.md) passed after the 135-test audit. Each used a separate local test service. The mode matrix distinguishes shared code, verified actions and unfinished acceptance.
+- The combined review passed 83 tests without skips. The packaged game matched all 120 files and the scenario record of the reviewed integration. Six runtime files changed from PARITY. The scenario definition stayed the same.
+- The lab switched at 13:50 UTC after a private backup and an isolated startup. The running process and manifest matched the new release. Game and sign-in services were active. The deployment retained the existing profiles. No room was present to test live recovery.
+- Public verification matched 34 URLs, nine lobby assets, all five title translations and the nine map levels. Anonymous requests to My Games required sign-in.
+- Local HTTPS tests used simulated email and accelerated play after restart. Both PvP clients reached minute 420 with 422 matching replay frames. [All four solo cases](MODES.md) exercised the packaged game. Real inbox delivery, human play, physical mobile devices and load capacity require separate evidence.
 
 ## Reproduce the checks
 
