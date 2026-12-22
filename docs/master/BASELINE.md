@@ -2,6 +2,8 @@
 
 M42-E01 · Master 5.4.1 · 22 December 2026
 
+> This page records the 5.4.1 snapshot. See the [subsequent lab check](AIR-OPERATIONS.md#which-version-am-i-testing) for the PARITY build and its manifest.
+
 The game tag `m42-e01-r20261222.1` points to the exact deployed commits in all three repositories. Check out the tag separately in each repository to reproduce the source set. The Core documentation tag `master-v5.4.1` identifies this handover. Never substitute a later README commit when comparing package hashes.
 
 | Repository | Deployed commit | Ownership |

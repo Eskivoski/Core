@@ -48,6 +48,8 @@ Compatible aircraft can form a wave, separate and regroup. Navigation waves can 
 
 ## Air operations
 
+See the [working supplement](AIR-OPERATIONS.md) for the distinction between navigation, approach and withdrawal, the candidate Kate load controls and the 385-mile trials.
+
 Cruise is 75% of nominal speed. At maximum power, climbing uses 90%. One level takes three minutes up or one down. Low, medium and high consumption factors are 1.10, 1.00 and 0.90. Maximum power multiplies consumption by 1.5. A 105-knot Catalina cruising straight for 15 minutes covers approximately 19.69 nautical miles. A forecast return shortfall is a warning.
 
 Search corridors gain two nautical miles of naval observation radius per level. Height affects escort and interception. Fighters carry ten minutes of combat ammunition. The Zero against the Catalina uses a 0.60 expected-loss factor and cap. The Kate retains its payload. Land attacks need bombs and a torpedo attack requires low altitude. An emergency landing preserves home assignment. A completed transfer can change it. Landings have priority, with an explicit one-off launch priority available.
