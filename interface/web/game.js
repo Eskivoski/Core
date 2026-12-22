@@ -1931,9 +1931,10 @@
       height: face.height + (4 + depth) * scale };
   }
 
-  const navalCardboard = new Map();
-  function navalCardboardFor(face) {
-    if (navalCardboard.has(face)) return navalCardboard.get(face);
+  const chartCardboard = new Map();
+  function chartCardboardFor(face, aircraft) {
+    const key = (aircraft ? "air:" : "naval:") + face;
+    if (chartCardboard.has(key)) return chartCardboard.get(key);
     // Bake the stock in counter coordinates so panning, replay and zoom reuse the same grain.
     const tile = document.createElement("canvas");
     tile.width = 68;
@@ -1954,8 +1955,9 @@
     paper.clip();
     paper.fillStyle = face;
     paper.fillRect(0, 0, 68, 62);
+    // Soften the highlights where light markings sit on dark aircraft stock.
     const light = paper.createLinearGradient(0, 0, 68, 62);
-    light.addColorStop(0, "#fff8de48");
+    light.addColorStop(0, aircraft ? "#fff8de24" : "#fff8de48");
     light.addColorStop(.45, "#fff8de00");
     light.addColorStop(1, "#79502a32");
     paper.fillStyle = light;
@@ -1974,19 +1976,20 @@
     }
 
     // Seeded grain gives each face the same printed stock and never flickers on redraw.
+    const grainHighlight = aircraft ? "#fff8df14" : "#fff8df28";
     let seed = 193;
     for (let y = 0; y < 62; y++) {
       for (let x = 0; x < 68; x++) {
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
         const tone = seed >>> 28;
         if (tone < 4 || tone >= 12) {
-          paper.fillStyle = tone < 4 ? "#5d381816" : "#fff8df28";
+          paper.fillStyle = tone < 4 ? "#5d381816" : grainHighlight;
           paper.fillRect(x, y, 1, 1);
         }
       }
     }
     paper.restore();
-    navalCardboard.set(face, tile);
+    chartCardboard.set(key, tile);
     return tile;
   }
 
@@ -1998,14 +2001,16 @@
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(scale, scale);
-    const vintage = sprite.family === "naval" && !highContrast;
-    if (vintage) {
-      ctx.drawImage(navalCardboardFor(face), 0, 0);
-      if (sprite.selected || sprite.engaged) {
+    const aircraft = sprite.family === "air";
+    const outline = sprite.selected ? (aircraft ? ink : selectionColor) : sprite.engaged ? "#ff716d" : null;
+    if (!highContrast && (aircraft || sprite.family === "naval")) {
+      const stock = chartCardboardFor(face, aircraft);
+      for (let offset = depth; offset >= 0; offset -= 5) ctx.drawImage(stock, offset, offset);
+      if (outline) {
         ctx.beginPath();
         ctx.roundRect(0, 0, 68, 62, 4);
         ctx.lineWidth = 2;
-        ctx.strokeStyle = sprite.selected ? selectionColor : "#ff716d";
+        ctx.strokeStyle = outline;
         ctx.stroke();
       }
     } else {
@@ -2031,8 +2036,8 @@
       finish.addColorStop(1, "#39230e46");
       ctx.fillStyle = finish;
       ctx.fill();
-      ctx.lineWidth = sprite.selected || sprite.engaged ? 2 : 1;
-      ctx.strokeStyle = sprite.selected ? selectionColor : sprite.engaged ? "#ff716d" : "#534330";
+      ctx.lineWidth = outline ? 2 : 1;
+      ctx.strokeStyle = outline ?? "#534330";
       ctx.stroke();
       ctx.beginPath();
       ctx.roundRect(2, 2, 64, 58, 3);
