@@ -18,12 +18,12 @@ async function rooms(t) {
   const cookie = await server.login("host");
   const ids = [];
   for (const phase of ["play", "replay"]) {
-    const { data: { id } } = await server.request("/pilot/api/partidas", cookie,
+    const { data: { id, scenario } } = await server.request("/pilot/api/partidas", cookie,
       { scenarioId: midway, mode: "ai", side: "us", speed: 4 }, 201);
     const api = "/pilot/api/partida/" + id;
     const { data: { epoch, revision } } = await server.request(api + "/estado", cookie);
     await server.request(api + "/orden", cookie, { epoch, revision, cmd: { kind: "ready" }, id: randomUUID() });
-    ids.push({ phase, id, url: "/pilot/partida/" + id + "?scenarioId=" + midway });
+    ids.push({ phase, id, rulesVersion: scenario.rulesVersion, url: "/pilot/partida/" + id + "?scenarioId=" + midway });
   }
   await server.stop();
   for (const { id, phase } of ids) {
@@ -299,7 +299,7 @@ test("Midway zoom keeps projected counters and simulation deadlines legible in p
         await route.fulfill({ response, body: instrument(await response.text()) });
       });
       const page = await context.newPage();
-      for (const { phase, url, id: roomId } of ids) {
+      for (const { phase, url, id: roomId, rulesVersion } of ids) {
         const replay = phase === "replay";
         const missionDeadline = page.locator("#selection-mission-deadline");
         const checkMissionDeadline = async () => {
@@ -350,6 +350,13 @@ test("Midway zoom keeps projected counters and simulation deadlines legible in p
           const view = await select(page, id);
           await checkMissionDeadline();
           await capture(id, view);
+          // Edition 1 suspends live service on a closed carrier deck.
+          // Replay uses the recorded serviceBlocked flag of each frame.
+          if (!replay && rulesVersion >= 3 && id === service) {
+            assert.equal(card(view, id), undefined);
+            assert.doesNotMatch(await button(page, id).locator(".unit-counter").getAttribute("aria-label"), /min|NaN/);
+            continue;
+          }
           assert(lines(card(view, id)).includes(clock));
           const base = view.marks.find(m => m.id === (id === service ? "yorktown" : "midway"));
           assert.deepEqual(view.marks.find(m => m.id === id).world, base.world);
