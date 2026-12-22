@@ -582,10 +582,7 @@
       if (!show) continue;
       for (const g of list) {
         const state = replay ? tr(g.state === "air" ? "airborne" : g.state === "lost" ? "lostUnit" : g.serviceBlocked ? "serviceBlocked" : g.state === "service" ? "rearming" : "replayOnBase", rearmTimer(g.until - replay.time)) : status(g);
-        const wave = !replay && (M.isWaveMember(g) || (g.package != null && g.elements.some(M.returningFromStrike))) ?
-          tr("waveLabel", g.package) : !replay && g.order?.kind === "escort" && g.order.escortPackage != null &&
-            (g.state !== "air" || g.elements.some(e => e.status === "air" && !e.returning)) ?
-            tr("escortWaveLabel", g.order.escortPackage) : "";
+        const wave = replay ? "" : flightWave(g)?.label;
         const waveLabel = wave ? ' <small class="wave-label">' + esc(wave) + '</small>' : "";
         fleetMarkup += '<button type="button" class="flight-button" data-faction="' + g.side + '" data-key="' + esc(g.id) + '" aria-pressed="' + selection.has(g.id) +
           '"><span class="group-name unit-label">' + counterMarkup(g, g.type) + '<span class="flight-name">' + esc(groupName(g.name)) + waveLabel + '</span></span><span class="state' +
@@ -1601,16 +1598,34 @@
     }
   }
 
+  function flightWave(g) {
+    if (M.isWaveMember(g) || (g.package != null && g.elements.some(M.returningFromStrike))) {
+      return { number: g.package, label: tr("waveLabel", g.package) };
+    }
+    const number = g.order?.escortPackage;
+    if (g.order?.kind === "escort" && number != null &&
+        (g.state !== "air" || g.elements.some(e => e.status === "air" && !e.returning))) {
+      return { number, label: tr("escortWaveLabel", number) };
+    }
+    return null;
+  }
+
   function paintFlight(g, pos, heading, t, marker, selected, engaged = false, label = selected) {
     const p = t.to(pos);
     const color = factionColor[g.side];
     const scale = airIconScale(g.type) * marker;
+    let wave;
+    if (!replayFrame()) {
+      const routeWave = game.airWaveRoutes?.find(route => route.memberIds.includes(g.id));
+      wave = routeWave ? { number: routeWave.number, label: tr("waveLabel", routeWave.number) } : flightWave(g);
+    }
     const radius = Math.max(13, 18 * scale + (M.TYPES[g.type].scout ? 4 : 0), (engaged ? 19 : selected ? 16 : 0) * marker + 2);
     sprites.push({ p, radius: Math.ceil(radius), iconScale: scale, kind: "own", id: g.id, type: g.type, color, selected, engaged,
-      unit: g, family: "air", position: pos, heading, label: label ? unitName(M.TYPES[g.type].label) : "", fontSize: 12,
-      paint: (at, extent) => {
-        if (selected) ring(at, screen, 16 * marker, selectionColor);
-        if (engaged) ring(at, screen, 19 * marker, highContrast ? "#a52828" : "#ff716d", [2, 3]);
+      unit: g, family: "air", position: pos, heading, wave,
+      label: label ? unitName(M.TYPES[g.type].label) : "", fontSize: 12,
+      paint: (at, extent, markerState) => {
+        if (markerState?.selected ?? selected) ring(at, screen, 16 * marker, selectionColor);
+        if (markerState?.engaged ?? engaged) ring(at, screen, 19 * marker, highContrast ? "#a52828" : "#ff716d", [2, 3]);
         paintIcon(g.type, at, heading ?? 0, color, mapIconScale(g.type, extent, scale), extent ? "#fffaf0" : oceanColor);
       } });
   }
@@ -1780,7 +1795,7 @@
     ctx.restore();
   }
 
-  function groupNavalMarkers(projection, scaleBar, groupByScale) {
+  function groupMapMarkers(projection, scaleBar, { navalByScale, airByScale }) {
     const replay = replayFrame();
     if (!replay && game.phase === "setup") return;
     const state = replay || game;
@@ -1788,7 +1803,6 @@
     const naval = sprites.filter(sprite => sprite.family === "naval" && sprite.p.x >= 0 &&
       sprite.p.x < canvas.width && sprite.p.y >= 0 && sprite.p.y < canvas.height);
     const eligible = new Map(naval.filter(sprite => sprite.unit.navalVisual).map(sprite => [sprite.id, sprite]));
-    if (!eligible.size) return;
     const representedIds = new Set(naval.filter(sprite => !eligible.has(sprite.id)).map(sprite => sprite.id));
 
     function group(members, anchor, { side, number, flagshipId, representativeId }) {
@@ -1814,13 +1828,76 @@
       if (members.length) group(members, members[0], force);
     }
 
-    if (!groupByScale) return;
-    for (const cluster of EskivoskiInterface.midwayVisualGroups(state, {
-      projection, scaleBar, perspective, width: canvas.width, height: canvas.height, representedIds, navalOnly: true
-    })) {
-      const members = cluster.memberIds.map(id => eligible.get(id)).filter(Boolean);
-      if (members.length > 1) group(members, eligible.get(cluster.centerId) ?? members[0], cluster);
+    if (!navalByScale && !airByScale) return;
+    const air = new Map();
+    if (airByScale) for (const sprite of sprites) {
+      if (sprite.family !== "air" || sprite.unit.state !== "air") continue;
+      // A flight plotted at several positions keeps its separate element markers.
+      air.set(sprite.id, air.has(sprite.id) ? null : sprite);
     }
+    for (const cluster of EskivoskiInterface.midwayVisualGroups(state, {
+      projection, scaleBar, perspective, width: canvas.width, height: canvas.height, representedIds,
+      airMarkers: [...air.values()].filter(Boolean)
+    })) {
+      if (cluster.memberIds.length < 2) continue;
+      if (cluster.family === "naval") {
+        if (!navalByScale) continue;
+        const members = cluster.memberIds.map(id => eligible.get(id)).filter(Boolean);
+        if (members.length > 1) group(members, eligible.get(cluster.centerId) ?? members[0], cluster);
+        continue;
+      }
+      const members = cluster.memberIds.map(id => air.get(id));
+      const center = air.get(cluster.centerId);
+      const key = JSON.stringify([room.roomId, room.epoch, perspective, replayIndex, "air", cluster.side, cluster.memberIds]);
+      const wave = members.every(member => member.wave?.number === center.wave?.number) ? center.wave : null;
+      for (const member of members) member.covered = member !== center;
+      Object.assign(center, { selected: members.some(member => member.selected),
+        engaged: members.some(member => member.engaged), stack: { key, members, visualAir: true, wave } });
+    }
+  }
+
+  function airBadges(sprite) {
+    const { p, stack } = sprite;
+    const wave = stack?.visualAir ? stack.wave : sprite.wave;
+    const badges = [];
+    function add(text, width, offset, circular) {
+      const height = 18;
+      const x = Math.max(0, Math.min(canvas.width - width, p.x + 8));
+      const y = Math.max(0, Math.min(canvas.height - height, p.y + offset));
+      badges.push({ x, y, width, height, text, circular });
+    }
+    if (stack?.visualAir) add(String(stack.members.length), 18, -22, true);
+    if (wave) {
+      const text = "O·" + wave.number;
+      ctx.save();
+      ctx.font = "bold 11px Arial";
+      const width = Math.ceil(ctx.measureText(text).width) + 10;
+      ctx.restore();
+      const offset = stack?.visualAir && p.y > canvas.height - 23 ? -40 : 5;
+      add(text, width, offset, false);
+    }
+    return badges;
+  }
+
+  function paintAirBadges(badges, color) {
+    ctx.save();
+    ctx.font = "bold 11px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 1;
+    for (const { x, y, width, height, text, circular } of badges) {
+      const center = x + width / 2;
+      ctx.beginPath();
+      if (circular) ctx.arc(center, y + height / 2, height / 2 - 1, 0, Math.PI * 2);
+      else ctx.roundRect(x + 1, y + 1, width - 2, height - 2, 3);
+      ctx.fillStyle = circular ? "#fffaf0" : "#162329";
+      ctx.strokeStyle = circular ? color : "#fffaf0";
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = circular ? "#162329" : "#fffaf0";
+      ctx.fillText(text, center, y + height / 2);
+    }
+    ctx.restore();
   }
 
   function chartCounterLayout(sprite, width, stack) {
@@ -2070,7 +2147,13 @@
           sprite.draw = () => paintCounter(sprite, face, layout);
         } else {
           sprite.bounds = centeredBox(p, radius * 2);
-          sprite.draw = () => sprite.paint(p, symbolMetrics.silhouetteExtent);
+          const badges = airBadges(sprite);
+          sprite.badges = badges;
+          sprite.draw = () => {
+            sprite.paint(p, symbolMetrics.silhouetteExtent, sprite);
+            if (badges.length) paintAirBadges(badges, sprite.color);
+          };
+          airBounds.push(...badges);
         }
         // A centered symbol can reach past the viewport. Only the visible
         // portion participates in hit testing and chart label placement.
@@ -2187,7 +2270,7 @@
       }
     }
 
-    if (stacks || stackControls.size || visible.some(sprite => sprite.stack)) syncStackControls(visible);
+    if (stacks || stackControls.size || visible.some(sprite => sprite.stack)) syncStackControls(visible.filter(sprite => !sprite.covered));
     const occupied = [...furniture, ...placed, ...airBounds];
     function blocked(box) {
       return occupied.some(other => {
@@ -2242,9 +2325,11 @@
     for (const sprite of visible) if (sprite.airOverlay) sprite.draw?.();
   }
 
-  function spritesAt(point) {
-    const placed = sprites.findLast(sprite => sprite.airOverlay && contains(sprite.bounds, point)) ??
-      sprites.find(sprite => !sprite.annotation && contains(sprite.bounds, point));
+  function spritesAt(point, ignoreVisualAir = false) {
+    const placed = sprites.findLast(sprite => sprite.airOverlay &&
+      (!ignoreVisualAir || !sprite.stack?.visualAir) && (contains(sprite.bounds, point) || sprite.badges?.some(box => contains(box, point)))) ??
+      sprites.find(sprite => !sprite.annotation && (!ignoreVisualAir || !sprite.stack?.visualAir) &&
+        contains(sprite.bounds, point));
     const fixed = sprites.find(sprite => sprite.fixed && M.distance(sprite.p, point) <= sprite.radius);
     return [placed, fixed].filter(Boolean);
   }
@@ -2265,11 +2350,12 @@
     const { members, naval } = stack;
     const title = (naval ? navalGroupLabel(stack) : tr("stackSize", members.length)) + " · " + tr(members[0].unit.side);
     if ($("stack-title").textContent !== title) $("stack-title").textContent = title;
-    updateHTML($("stack-members"), members.map(({ unit }) =>
+    updateHTML($("stack-members"), members.map(({ unit, wave }) =>
       '<li><button type="button" data-key="' + esc(unit.id) + '" aria-pressed="' + selection.has(unit.id) + '">' +
       counterMarkup(unit, naval ? unit.navalVisual.key : unit.type) + '<span>' +
       (naval ? esc(unitName(unit.name)) : esc(groupName(unit.name)) + '<small>' +
-        esc(tr("aircraftCount", unit.count, unit.initial)) + '</small>') + '</span></button></li>').join(""));
+        esc(tr("aircraftCount", unit.count, unit.initial)) +
+        (stack.visualAir && wave ? " · " + esc(wave.label) : "") + '</small>') + '</span></button></li>').join(""));
   }
 
   function openStack(key) {
@@ -2306,7 +2392,9 @@
       }
       control.stack = stack;
       const { button } = control;
-      const label = stack.naval
+      const label = stack.visualAir
+        ? [tr("stackOpen", tr("stackSize", members.length)), tr(unit.side), stack.wave?.label].filter(Boolean).join(" · ")
+        : stack.naval
         ? [navalGroupLabel(stack), tr(unit.side), unitName(unit.name)].join(" · ")
         : [tr("stackOpen", tr("stackSize", members.length)), tr(unit.side),
           counterLabel(unit, counterText(unit.counter))].join(" · ");
@@ -2343,8 +2431,11 @@
     const member = stack?.members.find(s => s.id === id);
     if (!member) return;
     closeStack();
-    // Never enter select's escort/transfer dispatch, even with a pending order.
-    if (stack.naval && !replayFrame() && movableShip(id)) {
+    // An escort target requires an explicit member choice. Other picker
+    // selections must not dispatch a transfer or an order for the visual group.
+    if (stack.visualAir && !replayFrame() && mode === "escort" && !selection.has(id)) {
+      contactAction(id);
+    } else if (!replayFrame() && (stack.visualAir || (stack.naval && movableShip(id)))) {
       chooseUnit(id, event.shiftKey || $("multi").checked, true);
     } else {
       selection = new Set([id]);
@@ -2542,8 +2633,11 @@
         !furniture.some(other => overlaps(box, other)));
       const label = layer ? layer.nameBox : chart && paintChart(t);
       if (label) furniture.splice(1, 0, label);
-      groupNavalMarkers(t, scaleBar, MidwayUnitConfiguration.mapRepresentation?.naval &&
-        symbolMetrics.modeFor("naval") === "counter");
+      const representation = MidwayUnitConfiguration.mapRepresentation;
+      groupMapMarkers(t, scaleBar, {
+        navalByScale: representation?.naval && symbolMetrics.modeFor("naval") === "counter",
+        airByScale: representation?.air && symbolMetrics.modeFor("air") === "icon"
+      });
       const markers = paintOperationalMarkers(furniture, symbolMetrics);
       updateMapNavigation();
       const hover = hoverLabel(markers.occupied);
@@ -3613,7 +3707,10 @@
     // A moved or dissolved stack must not turn a tap into a map order.
     if (pressed && pressed !== stack?.key) return;
     if (navalFormationMode() && M.inMap(world)) return addWaypoint(world);
-    if (stack) return openStack(stack.key);
+    const attackMode = ["attack", "plotAttack", "retarget", "intercept", "follow", "shadow"].includes(mode);
+    const orderThroughAirGroup = stack?.visualAir && !replayFrame() &&
+      (attackMode || mode === "transfer" || searchMode() || (routeMode() && M.inMap(world)));
+    if (stack && !orderThroughAirGroup) return openStack(stack.key);
     if (searchMode()) return addWaypoint(world);
     if (game.phase === "setup") {
       if (mode === "bearing" || mode === "heading") {
@@ -3638,8 +3735,7 @@
     }
     if (game.phase !== "play") return;
     if (routeMode() && M.inMap(world)) return addWaypoint(world);
-    const hits = spritesAt(click);
-    const attackMode = ["attack", "plotAttack", "retarget", "intercept", "follow", "shadow"].includes(mode);
+    const hits = spritesAt(click, orderThroughAirGroup);
     const hit = attackMode ? hits.find(i => i.kind === "enemy") :
       mode === "transfer" ? hits.find(i => game.bases[i.id]?.side === game.human) : hits[0];
     if (!hit) return;

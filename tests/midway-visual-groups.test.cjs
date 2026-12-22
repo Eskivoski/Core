@@ -101,3 +101,17 @@ test("Two perspectives retrace all nine levels on desktop and a narrow map", () 
   assert.deepEqual(state, before);
   if (process.env.VISUAL_GROUPS_OUTPUT) fs.writeFileSync(process.env.VISUAL_GROUPS_OUTPUT, JSON.stringify(table, null, 2));
 });
+
+test("Plotted aircraft use the configured radius and count neither hidden flights nor sightings", () => {
+  const state = frame([ship("Carrier", 55)]);
+  state.contacts.us.push({ id: "Sighting", kind: "air", pos: { x: 55, y: 1 } });
+  const point = (id, x, side = "us") => ({ unit: { id, side }, position: { x, y: 1 } });
+  const options = { perspective: "us", projection: { scale: 1, to: p => p },
+    width: 110, height: 100, scaleBar: { miles: 100, width: 100 },
+    airMarkers: [point("A", 10), point("B", 55), point("C", 100), point("Offscreen", 111), point("Enemy", 55, "jp")] };
+  for (const [radiusPercent, expected] of [[45, [["A", "B", "C"]]], [44, [["A"], ["B"], ["C"]]]]) {
+    const groups = midwayVisualGroups(state, { ...options, radiusPercent }).filter(group => group.family === "air");
+    assert.deepEqual(structuredClone(groups).map(g => g.memberIds), expected);
+    if (radiusPercent === 45) assert.equal(groups[0].centerId, "B");
+  }
+});
