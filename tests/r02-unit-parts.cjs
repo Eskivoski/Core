@@ -68,7 +68,7 @@ test("R02 shows only the selected deployment in each live and replay view", asyn
       const expected = parts.map(g => {
         const c = g.counter;
         const base = id => view.game.bases[id].name;
-        return ["Part " + c.part.index + " of " + c.part.total + (g.id === key ? " · Selected" : ""),
+        return ["Part " + c.part.index + (c.part.sparse ? "" : " of " + c.part.total) + (g.id === key ? " · Selected" : ""),
           g.count + "/" + g.initial + " aircraft" + (g.state === "lost" ? " · Lost" : ""),
           "Origin: " + base(c.originId), "Effective base: " + base(c.assignmentId),
           g.transferDestination && "Requested destination: " + base(g.transferDestination)].filter(Boolean);
@@ -206,27 +206,32 @@ test("R02 shows only the selected deployment in each live and replay view", asyn
   }
   await act("reassign", first, { assignmentId: "midway" });
   const both = await advance(ready(first));
-  await select(child);
-  await inspect(both, child);
+  await select(first);
+  await inspect(both, first);
   await summary.focus();
   const merged = await act("merge", first, { to: child });
   await empty();
   assert.equal(await page.evaluate(() => document.activeElement.id), "close-selection");
   assert.match(await page.locator("#selection-detail").innerText(), /13\/13 aircraft.*Origin: Yorktown · Effective base: Midway/);
-  assert.equal(merged.game.flights[first], undefined);
+  assert.equal(merged.game.flights[child], undefined);
 
   // Deterministic loss fixture. Exhaust fuel in a newly split part
   // after launch and let the normal tick record the loss.
-  const again = await act("split", child, { count: 2 });
+  const again = await act("split", first, { count: 2 });
   const last = members(again.game.flights)[1].id;
-  await inspect(again, child);
+  await inspect(again, first);
+  assert.deepEqual(await panel.locator("li strong").allTextContents(), ["Part 1 · Selected", "Part 3"]);
+  for (const [key, number] of [[first, "1"], [last, "3"]]) {
+    assert.equal(await row(key).locator(".counter-part").textContent(), number);
+    assert.match(await row(key).locator(".unit-counter").getAttribute("aria-label"), new RegExp("Part " + number + " ·"));
+  }
   await act("reassign", last, { assignmentId: "yorktown" });
   const lost = await advance(s => s.flights[last].state === "lost", s => {
     const g = s.flights[last];
     if (g.state === "air") g.elements[0].fuel = 0;
   });
-  await select(child);
-  await inspect(lost, child);
+  await select(first);
+  await inspect(lost, first);
   assert.match(await summary.innerText(), /11\/13 aircraft/);
   await select(last);
   await inspect(lost, last);
@@ -263,14 +268,16 @@ test("R02 shows only the selected deployment in each live and replay view", asyn
   await inspect(arrived, child);
   await seek(merge - 1);
   await inspect(both, child);
+  await select(first);
   await seek(merge);
   await empty();
   assert.match(await page.locator("#selection-detail").innerText(), /13\/13 aircraft.*Effective base: Midway/);
   await seek(repeat);
-  await inspect(again, child);
+  await inspect(again, first);
   await seek(loss);
-  await inspect(lost, child);
+  await inspect(lost, first);
   await seek(landing);
+  await select(child);
   await inspect(arrived, child);
   assert.equal(await page.locator("#actions button").count(), 0);
   await page.locator("#replay-view").selectOption("jp");

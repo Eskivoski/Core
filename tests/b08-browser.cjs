@@ -306,7 +306,7 @@ async function exercise(browser, session, width, height, observations) {
     await confirm({ action: "reorganize", from: first, to: child, count: 1 }, () => view(5, move));
     await selected(first);
     await review("merge");
-    assert.deepEqual(await result.getByRole("cell").allTextContents(), ["6", "0Removed", "7", "13", "13", "13"]);
+    assert.deepEqual(await result.getByRole("cell").allTextContents(), ["7", "0Removed", "6", "13", "13", "13"]);
     assert.match(await result.getByRole("rowheader").nth(1).innerText(), /Surviving part/);
     assert.ok(await result.evaluate(node => [...node.querySelectorAll("thead th:not(:first-child), td small")]
       .every(label => {
@@ -316,9 +316,17 @@ async function exercise(browser, session, width, height, observations) {
       })));
     assert.ok(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth));
     await capture("merge-review");
-    await confirm({ action: "merge", from: first, to: child }, () => view(6));
-    await chart("reunited", child, "", "Midway");
-    assert.equal(await row(first).count(), 0);
+    await confirm({ action: "merge", from: first, to: child }, () => {
+      const merged = view(5);
+      const { [first]: survivor, [child]: retired, ...others } = merged.game.flights;
+      const { part, ...counter } = survivor.counter;
+      const count = survivor.count + retired.count;
+      merged.game.flights = { ...others, [first]: { ...survivor, count, initial: count, counter,
+        elements: survivor.elements.map(element => ({ ...element, count })) } };
+      return merged;
+    });
+    await chart("reunited", first, "", "Midway");
+    assert.equal(await row(child).count(), 0);
     // A selected part on the ground uses the actual base anchor. A live
     // update that removes it must invalidate the review, even without a POST.
     snapshot = view(1, allowed(child, ["merge"], first));
@@ -328,6 +336,7 @@ async function exercise(browser, session, width, height, observations) {
       [child]: { ...snapshot.game.flights[child], state: "ready", elements: [] } };
     await wait();
     await activate(el("map-center"));
+    await activate(row(child));
     await chart("parked", child, "2/2", "Yorktown");
     const pick = async key => {
       const card = (await paintedView(key)).cards.find(c => c.id === key);

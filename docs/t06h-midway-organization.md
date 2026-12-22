@@ -41,7 +41,7 @@ on submission. Each command includes `kind: "organization"` and `from`.
 | `split` | `count` | Create one server-assigned UUID with the selected strength. |
 | `reorganize` | `count`, `to` | Move survivors to a compatible part. |
 | `reassign` | `assignmentId` | Issue the engine's normal transfer order during play. |
-| `merge` | `to` | Retire the entire source. The chosen destination survives. |
+| `merge` | `to` | Combine both parts under the lower-numbered instance and retire the other one. |
 
 Both counts select a positive integer strictly below the current strength.
 The model uses the game's aggregate aircraft counts. It preserves the sum
@@ -53,9 +53,12 @@ individual airframe identities.
 The friendly counter carries the scenario, type, instance, original
 `entryId`, origin, effective assignment, profile and designation. A
 user-created child also carries `parentId` and gets its own group number
-in the engine's reports. Derive the fraction from the
-surviving instances at the instant being viewed. Native diversions retain
-their historical reference and effective assignment without a part fraction.
+in the engine's reports. Part ordinals are allocated in split order within
+each deployment entry. A reunion retains the lower participating ordinal.
+Retired ordinals stay reserved and other parts keep their numbers. A complete
+sequence can display its size as a fraction. If there are gaps, every badge
+in the family shows its ordinal alone. Native diversions retain their
+historical reference and effective assignment without a part badge.
 
 Transfers require a friendly operational destination with space at
 submission and a valid engine transfer. There is no slot reservation.
@@ -88,6 +91,9 @@ the initial roster, setup edits, order frames, normal samples and effective
 home changes. Several frames may share one game time. Only authorized
 participants in a finished game may retrieve the full Midway replay,
 including both sides. No extra live intelligence is sent to opponents.
+Live and replay ordinals come from the existing organization journal.
+Reunions recorded by older versions keep their saved surviving instance,
+which takes the lower ordinal from that frame onward.
 
 ## Verification
 

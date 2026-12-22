@@ -14,7 +14,7 @@ ticks alone do not. HTTP 409 refreshes the normal room view and requires
 a new review. A rejected request never changes local counters.
 
 Split selects the new child when identifiable in the response. Reunion
-selects the surviving destination. The tab remembers one live flight ID
+selects the surviving lower-numbered part. The tab remembers one live flight ID
 per scenario, room and side when session storage is available. Reopening
 requires a matching friendly flight in the new view. Orders are never
 restored. A transfer request keeps the effective assignment on the face

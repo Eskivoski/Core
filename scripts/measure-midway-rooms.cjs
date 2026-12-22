@@ -10,6 +10,7 @@ const { parseArgs } = require("node:util");
 const v8 = require("node:v8");
 const { compileFunction } = require("node:vm");
 const grouping = require("../server/adapters/midway-1942/operational-groups.cjs");
+const organization = require("../server/rooms/midway-organization.cjs");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
 const { roomMetadata } = require("../server/room-format.cjs");
 const { projectCounters, projectClassifications } = require("../server/adapters/midway-1942/counters.cjs");
@@ -38,9 +39,9 @@ function serverOperations({ groupingEnabled = false } = {}) {
   }
   const compile = (body, parameters) => compileFunction('"use strict";\n' + body, parameters, {
     filename: serverFile,
-    contextExtensions: [{ grouping, groupingEnabled }]
+    contextExtensions: [{ grouping, groupingEnabled, organization }]
   });
-  const response = source.match(/^    return json\(res, 200, \{ roomId: room\.id, \.\.\.roomMetadata\(room\),\n      frames: room\.history\.map\(frame => replayCounters[^\n]+$/gm);
+  const response = source.match(/^    return json\(res, 200, roomReplay\(context\.scenario, room\)\);$/gm);
   assert.equal(response?.length, 1, "Server replay response changed");
   return {
     capture: compile(block("function capture(room) {") + "\nreturn capture;", ["contextOf"]),
@@ -48,7 +49,8 @@ function serverOperations({ groupingEnabled = false } = {}) {
     load: compile(block("function pauseForDisconnect(room) {") + "\n" +
       block('for (const name of fs.readdirSync(dataDir).filter(name => /^[a-f0-9]{24}\\.bin$/.test(name))) {'),
     ["dataDir", "fs", "v8", "path", "catalog", "rooms", "unavailable", "lifetime", "console", "installed"]),
-    replay: compile(block("function replayCounters(scenario, frame) {") + "\n" + response[0],
+    replay: compile(block("function replayCounters(scenario, frame, partNumbers) {") + "\n" +
+      block("function roomReplay(scenario, room) {") + "\n" + response[0],
       ["room", "context", "projectCounters", "projectClassifications", "roomMetadata", "json", "res"])
   };
 }

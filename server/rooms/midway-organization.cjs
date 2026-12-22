@@ -148,4 +148,5 @@ function changedHome(room) {
   return previous.length !== Object.keys(flights).length || previous.some(g => g.home !== flights[g.id]?.home);
 }
 
-module.exports = { configure, localPilot, localRequest, recover, submit, changedHome, available: organization.available };
+module.exports = { configure, localPilot, localRequest, recover, submit, changedHome, available: organization.available,
+  partNumbers: organization.partNumbers, partNumbersAt: organization.partNumbersAt };
