@@ -63,6 +63,7 @@
     }
   }
   let game, selection, mode, draft, marked, notice, paused, lastFrame, lastPanel, riskConfirmed, expanded;
+  let routeRequiresStrike = false;
   let sprites = [], hoverPoint = null;
   const screen = { to: point => point, scale: 1 };
   const markerInset = 4;
@@ -284,6 +285,10 @@
   const time = value => {
     const minutes = (startMinutes + value) % dayMinutes;
     return fmt(minutes / 60) + ":" + fmt(minutes % 60);
+  };
+  const meetingTime = minutes => {
+    const seconds = Math.ceil(minutes * 60);
+    return time(seconds / 60) + ":" + fmt(seconds % 60);
   };
   const timer = value => tr("minutes", Math.max(0, Math.ceil(value)));
   function rearmTimer(value) {
@@ -1205,6 +1210,12 @@
     addSearchControls();
     if (routeMode()) commands.push(action("waypoint-coordinates", "waypointCoordinates"));
     if (routeMode() && draft.length) {
+      if (mode === "route" && M.draftMissions && plottingAirWave(groups) && groups.some(g =>
+        g.count && M.TYPES[g.type].strike && !M.TYPES[g.type].fighter && !M.strikeNeedsContact(game, g) &&
+        (g.state === "air" ? g.armed && !g.spent && g.elements.length === 1 && !M.inCombat(g) : !M.TYPES[g.type].scout))) {
+        commands.push('<button type="button" data-key="requireStrike" aria-pressed="' + routeRequiresStrike + '">' +
+          esc(tr("routeRequiresStrike")) + "</button>");
+      }
       if (mode === "route" && M.draftMissions && groups.some(g => g.type === "kate" &&
           g.count && g.state !== "air" && !M.strikeNeedsContact(game, g))) {
         commands.push(action("bombs", "kateBombs"), action("torpedo", "kateTorpedo"));
@@ -1333,8 +1344,10 @@
     if (!estimates.length) return [];
     const eta = Math.max(...estimates.map(estimate => estimate.eta ?? Infinity));
     const meeting = Math.max(...estimates.map(estimate => estimate.rendezvousEta ?? -1));
+    const confirmed = [...new Set(estimates.map(estimate => estimate.confirmedRendezvousAt).filter(Number.isFinite))];
     const margin = Math.min(...estimates.map(estimate => estimate.returnMargin ?? -Infinity));
     return [
+      ...confirmed.map(at => tr("flightMeetingConfirmed", meetingTime(at))),
       meeting > 0 && tr("flightMeetingEta", timer(meeting)),
       Number.isFinite(eta) && tr("flightEta", timer(eta)),
       margin < 0 ? tr("flightFuelWarning") : tr("returnMargin", timer(Math.floor(margin)))
@@ -2885,10 +2898,13 @@
     clearAirSelectionAfterOrder();
     const wave = game.flights[ids[0]].package;
     const contact = game.intel[game.human][o.target];
+    const confirmedAt = ids.map(id => game.flights[id].routeEstimate?.confirmedRendezvousAt).find(Number.isFinite);
     if (o.kind === "retarget" || (o.kind === "attack" && wave != null)) {
       const escorts = o.kind === "attack" ? ids.filter(id => game.flights[id].order?.escortPackage === wave).length : 0;
       notice = message(o.kind === "retarget" ? "waveRetargeted" : escorts ? "waveOrderedWithEscort" : "waveOrdered", wave,
         o.target === "midway" ? game.bases.midway.name : contactName(contact), escorts);
+    } else if (o.kind === "route" && Number.isFinite(confirmedAt)) {
+      notice = message("flightMeetingConfirmed", meetingTime(confirmedAt));
     } else {
       notice = escortWave != null ? message("escortWaveOrdered", escortWave) :
         ids.length === 1 ? message("orderedOne", game.flights[ids[0]].name) : message("orderedMany", ids.length);
@@ -3062,6 +3078,12 @@
       renderPanels();
       return;
     }
+    if (key === "requireStrike") {
+      routeRequiresStrike = !routeRequiresStrike;
+      renderPanels();
+      $("actions").querySelector('[data-key="requireStrike"]')?.focus({ preventScroll: true });
+      return;
+    }
     if (key === "undo") { draft.pop(); riskConfirmed = false; notice = null; }
     else if (key === "back") {
       const origin = (navalFormationMode() || mode === "navalDissolve") && navalDraft?.control;
@@ -3079,7 +3101,11 @@
       let accepted;
       if (navalFormationMode()) return submitNavalOrder(trigger, { route });
       if (mode === "approach") accepted = await send({ kind: "attack", target: approachTarget, route });
-      else if (mode === "route" && key !== "confirm") accepted = await send({ kind: "route", route, payload: key });
+      else if (mode === "route" && selectedGroups().length) {
+        accepted = await send({ kind: "route", route,
+          ...(key !== "confirm" ? { payload: key } : {}),
+          ...(routeRequiresStrike ? { requiresStrike: true } : {}) });
+      }
       else if (mode === "withdrawalRoute") accepted = await recallWave(route);
       else if (searchMode()) accepted = await send({ kind: "search", route });
       else accepted = await course(route);
@@ -3105,6 +3131,7 @@
     } else {
       searchAim = null;
       mode = key === "route" && hasSelectedScout(selectedGroups()) ? "search" : key;
+      routeRequiresStrike = false;
       draft = []; notice = null; riskConfirmed = false;
       if (["attack", "plotAttack", "retarget", "intercept", "follow", "shadow"].includes(key)) showTab("contacts");
       if (key === "escort" || key === "transfer") showTab("units");

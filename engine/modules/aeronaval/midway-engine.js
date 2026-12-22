@@ -616,6 +616,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
 
   function validOrder(s, g, o) {
     const type = TYPES[g.type];
+    if (o.requiresStrike !== undefined && (!draftMissions || o.kind !== "route" || o.requiresStrike !== true)) return false;
     if (o.payload !== undefined && (!draftMissions || o.kind !== "route" || g.type !== "kate" ||
         g.state === "air" || !["bombs", "torpedo"].includes(o.payload))) return false;
     if (o.kind === "search") {
@@ -767,8 +768,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     if (g.state === "air" && !airborne.length) return null;
     const delay = airborne.length ? 0 : launchDelay(s, g);
     const flights = airborne.length ? airborne : [{ pos: predictFlightBase(s.bases[g.base], delay), fuel: TYPES[g.type].fuel }];
-    const wave = order.kind === "route" && s.airWaves?.get(waveKey(g.side, g.package));
-    const waveTiming = wave && estimateWave(s, wave);
+    const wave = order === g.order && order.kind === "route" && s.airWaves?.get(waveKey(g.side, g.package));
+    const waveTiming = wave && estimateWave(s, wave, g);
     const estimates = flights.map(e => {
       const home = s.bases[assignedHome(g, e)];
       let pos = e.pos, miles = 0;
@@ -814,6 +815,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       if (track?.live) pos = withinMap(point(track.pos.x + (delay + outbound.eta) * track.velocity.x,
         track.pos.y + (delay + outbound.eta) * track.velocity.y));
       const eta = delay + outbound.eta;
+      if (waveTiming?.destination) pos = waveTiming.destination;
       const arrival = s.time + eta;
       const projected = projectFlightBase(home, eta);
       const recovery = landingPlan({ time: arrival }, projected, pos, TYPES[g.type].speed, g, {
@@ -824,12 +826,13 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         returnEta: recovery?.eta ?? Infinity,
         returnMargin: recovery ? e.fuel - outbound.fuelCost - withReserve(recovery) : -Infinity };
     });
-    return estimates.reduce((worst, estimate) => ({
+    const estimate = estimates.reduce((worst, estimate) => ({
       eta: Math.max(worst.eta, estimate.eta), rendezvousEta: waveTiming?.rendezvousEta,
       fuelCost: Math.max(worst.fuelCost, estimate.fuelCost),
       returnEta: Math.max(worst.returnEta, estimate.returnEta),
       returnMargin: Math.min(worst.returnMargin, estimate.returnMargin)
     }));
+    return wave?.appointment ? { ...estimate, confirmedRendezvousAt: wave.appointment.at } : estimate;
   }
 
   function searchPreview(s, g, o) {
@@ -982,6 +985,11 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         g.state !== "air" || g.elements.some(e => canIssue(s, g, e, o))));
     const assigned = [];
     if (payload !== undefined && !selected.some(choosesLoad)) return [];
+    if (o.requiresStrike) {
+      const members = selected.filter(g => waitingToLaunch(g) ||
+        (g.elements.length === 1 && g.elements[0].status === "air"));
+      if (members.length < 2 || !members.some(navigationAttacker)) return [];
+    }
     const interceptContact = o.kind === "intercept" && contactFor(s, side, o.target);
     for (const g of selected) {
       if (g.state === "air" && !apply(s, g, orderFor(g))) continue;
@@ -1008,10 +1016,20 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       if (members.length > 1) {
         const wave = s.nextWave[side]++;
         for (const g of members) g.package = wave;
-        (s.airWaves ??= new Map()).set(waveKey(side, wave), {
+        const formation = {
           wave, ids: members.map(g => g.id), route: o.route.map(copy), withdrawing: false,
           ...(draftMissions ? { firstMeeting: copy(o.route[0]) } : {})
-        });
+        };
+        if (draftMissions) {
+          const plan = compileAirWave(members.map(g => waveApproach(s, g)), formation.route);
+          formation.appointment = {
+            orderedAt: s.time,
+            at: s.time + plan.rendezvousAt,
+            departures: Object.fromEntries(plan.approaches.map(({ id, departAt }) => [id, s.time + departAt])),
+            requiresStrike: o.requiresStrike === true
+          };
+        }
+        (s.airWaves ??= new Map()).set(waveKey(side, wave), formation);
       }
     }
     if (o.kind === "attack" && assigned.length) {
@@ -1097,6 +1115,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       }
       delete formation.plan;
       delete formation.startedAt;
+      delete formation.appointment;
       formation.withdrawing = true;
       formation.route = route.length || !formation.firstMeeting ? route.map(copy) : [copy(formation.firstMeeting)];
       const accepted = groups.filter(g => {
@@ -1140,6 +1159,16 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
           g.elements.some(e => e.status === "air" && !e.engagement &&
             e.kind === (wave.withdrawing ? "return" : "route") && e.returning === wave.withdrawing)));
       if (!groups.length) continue;
+      const { cruiseIds } = wave.appointment ?? {};
+      if (cruiseIds) {
+        const cruising = groups.filter(g => cruiseIds.includes(g.id)).map(g => g.id);
+        const approaching = groups.filter(g => !cruiseIds.includes(g.id)).map(g => g.id);
+        if (cruising.length) routes.push({ number: wave.wave, memberIds: cruising, withdrawing: false, route: wave.route });
+        if (approaching.length) {
+          routes.push({ number: wave.wave, memberIds: approaching, withdrawing: false, route: [wave.firstMeeting] });
+        }
+        continue;
+      }
       let route = wave.plan
         ? flightOperations.remainingWaveRoute(wave.plan, s.time - wave.startedAt)
         : wave.route;
@@ -1163,19 +1192,45 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     return flightOperations.launchReadyAt(g, ready, LAUNCH) - s.time;
   }
 
-  function compileAirWave(members, waypoints) {
-    return formationRoute?.planFormationRoute({ members, waypoints, resolveLeg: () => [] });
+  function compileAirWave(members, waypoints, allowSingleMember = false) {
+    return formationRoute?.planFormationRoute({ members, waypoints, resolveLeg: () => [], allowSingleMember });
   }
 
-  function estimateWave(s, wave) {
+  function navigationAttacker(g) {
+    const type = TYPES[g.type];
+    return type.strike && !type.fighter &&
+      (g.state === "air" ? g.armed && !g.spent : !type.scout);
+  }
+
+  function waveApproach(s, g, departAt = s.time) {
+    const e = g.elements[0];
+    const launchIn = e ? 0 : launchDelay(s, g);
+    return { id: g.id, readyIn: Math.max(launchIn, departAt - s.time),
+      pos: e ? e.pos : predictFlightBase(s.bases[g.base], launchIn), speed: currentPerformance(s, g, e).speed };
+  }
+
+  function estimateAppointment(s, wave, g) {
+    const { appointment, firstMeeting, route } = wave;
+    const members = wave.ids.map(id => s.flights[id]).filter(member => member?.package === wave.wave && member.count);
+    const flight = waveApproach(s, g, appointment.departures[g.id]);
+    if (appointment.cruiseIds) {
+      const cruise = members.filter(member => appointment.cruiseIds.includes(member.id));
+      if (!cruise.includes(g)) {
+        const eta = flight.readyIn + distance(flight.pos, firstMeeting) * 60 / flight.speed;
+        return { rendezvousEta: eta, eta, destination: firstMeeting };
+      }
+      const plan = compileAirWave(cruise.map(member => waveApproach(s, member)), [flight.pos, ...route], true);
+      return { rendezvousEta: 0, eta: plan.shared.duration, destination: route.at(-1) ?? flight.pos };
+    }
+    const plan = compileAirWave(members.map(member => waveApproach(s, member, appointment.departures[member.id])), route, true);
+    const rendezvousEta = Math.max(plan.rendezvousAt, appointment.at - s.time);
+    return { rendezvousEta, eta: rendezvousEta + plan.shared.duration, destination: route.at(-1) };
+  }
+
+  function estimateWave(s, wave, g) {
+    if (wave.appointment) return estimateAppointment(s, wave, g);
     if (!wave.route.length) return null;
-    const plan = wave.plan ?? compileAirWave(wave.ids.map(id => {
-      const g = s.flights[id];
-      const e = g.elements[0];
-      const readyIn = e ? 0 : launchDelay(s, g);
-      return { id, readyIn, pos: e ? e.pos : predictFlightBase(s.bases[g.base], readyIn),
-        speed: currentPerformance(s, g, e).speed };
-    }), wave.route);
+    const plan = wave.plan ?? compileAirWave(wave.ids.map(id => waveApproach(s, s.flights[id])), wave.route);
     if (!plan) return null;
     const elapsed = wave.plan ? s.time - wave.startedAt : 0;
     return { rendezvousEta: Math.max(0, plan.rendezvousAt - elapsed),
@@ -1234,6 +1289,70 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     return true;
   }
 
+  function advanceNavigationWave(s, wave, active, positions) {
+    const { appointment, firstMeeting, route } = wave;
+    const tickStart = s.time - STEP;
+    let cruise = active.filter(g => appointment.cruiseIds?.includes(g.id));
+    const arrivals = [];
+    for (const g of active) {
+      if (g.state !== "air" || cruise.includes(g)) continue;
+      const [e] = g.elements;
+      const { speed, rate } = currentPerformance(s, g, e);
+      const miles = distance(e.pos, firstMeeting);
+      const start = Math.max(tickStart, appointment.departures[g.id]);
+      const at = miles === 0 ? tickStart : start + miles * 60 / speed;
+      if (at <= s.time + 1e-9) arrivals.push({ g, at: Math.min(at, s.time), rate });
+      positions.set(g.id, outward(e.pos, firstMeeting, speed * Math.max(0, s.time - start) / 60));
+      e.route = appointment.cruiseIds ? [firstMeeting] : route.slice();
+    }
+
+    let cruiseFrom = cruise[0]?.elements[0].pos;
+    let cruiseStart = tickStart;
+    if (!appointment.cruiseIds) {
+      const capable = arrivals.filter(({ g }) => !appointment.requiresStrike || navigationAttacker(g));
+      const departure = Math.max(appointment.at, Math.min(...capable.map(({ at }) => at)));
+      if (departure <= s.time) {
+        cruise = arrivals.filter(({ at }) => at <= departure + 1e-9).map(({ g }) => g);
+        appointment.cruiseIds = cruise.map(({ id }) => id);
+        wave.meeting = cruiseFrom = firstMeeting;
+        route.shift();
+        cruiseStart = departure;
+      }
+    }
+
+    for (const { g, rate } of arrivals) {
+      if (cruise.includes(g)) continue;
+      const [e] = g.elements;
+      const atMeeting = { ...e, pos: firstMeeting };
+      const recovery = reachable(s, g, atMeeting);
+      // Check the next holding step at the rendezvous, including its return reserve.
+      // A late flight learns that the wave has left only on reaching the point.
+      if (appointment.cruiseIds || !recovery || e.fuel <= withReserve(recovery) + rate * STEP) {
+        releaseAirWave(g);
+        if (distance(e.pos, firstMeeting) === 0) positions.delete(g.id);
+      }
+    }
+
+    if (cruise.length) {
+      const speed = Math.min(...cruise.map(g => currentPerformance(s, g, g.elements[0]).speed));
+      let miles = speed * (s.time - cruiseStart) / 60;
+      while (route.length && distance(cruiseFrom, route[0]) <= miles) {
+        miles -= distance(cruiseFrom, route[0]);
+        cruiseFrom = route.shift();
+      }
+      const pos = route.length ? outward(cruiseFrom, route[0], miles) : cruiseFrom;
+      for (const g of cruise) {
+        g.elements[0].route = route.slice();
+        positions.set(g.id, pos);
+      }
+    }
+    wave.ids = active.filter(g => g.package === wave.wave).map(({ id }) => id);
+    if (appointment.cruiseIds) appointment.cruiseIds = cruise.map(({ id }) => id);
+    for (const id of Object.keys(appointment.departures)) {
+      if (!wave.ids.includes(id)) delete appointment.departures[id];
+    }
+  }
+
   function advanceAirWaves(s) {
     const positions = new Map();
     const completed = [];
@@ -1241,6 +1360,11 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       const active = wave.ids.map(id => s.flights[id]).filter(g => airWaveMember(s, wave, g));
       if (!active.length) {
         s.airWaves.delete(key);
+        continue;
+      }
+      if (wave.appointment) {
+        advanceNavigationWave(s, wave, active, positions);
+        if (!wave.ids.length) s.airWaves.delete(key);
         continue;
       }
 

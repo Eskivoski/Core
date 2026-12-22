@@ -20,6 +20,8 @@ const MidwayText = (() => {
     "flightTorpedo": ["Carga: torpedo", "Payload: torpedo", "Bewaffnung: Torpedo", "挂载：鱼雷", "Carga: torpedo"],
     "flightBombs": ["Carga: bombas", "Payload: bombs", "Bewaffnung: Bomben", "挂载：炸弹", "Carga: bombas"],
     "flightMeetingEta": ["Reunión estimada en {0}", "Estimated rendezvous in {0}", "Voraussichtlicher Treffpunkt in {0}", "预计{0}后会合", "Reunião estimada em {0}"],
+    "flightMeetingConfirmed": ["Cita confirmada a las {0}", "Rendezvous confirmed for {0}", "Treffen für {0} bestätigt", "会合时间已确认：{0}", "Encontro confirmado para {0}"],
+    "routeRequiresStrike": ["La oleada necesita atacantes", "Wave requires strike aircraft", "Die Welle benötigt Angriffsflugzeuge", "波次需要攻击机", "A vaga requer aeronaves de ataque"],
     "flightEta": ["Llegada estimada en {0}", "Estimated arrival in {0}", "Geschätzte Ankunft in {0}", "预计{0}后到达", "Chegada estimada em {0}"],
     "flightFuelWarning": ["La previsión indica combustible insuficiente para el regreso.", "Estimated fuel is insufficient for the return.", "Der geschätzte Treibstoff reicht für den Rückflug nicht aus.", "预计燃油不足以返航。", "O combustível estimado é insuficiente para o regresso."],
     "pageTitle": ["Midway 1942", "Midway 1942", "Midway 1942", "中途岛 1942", "Midway 1942"],
