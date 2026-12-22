@@ -632,6 +632,7 @@ function action(room, side, cmd) {
   const prior = s.human;
   s.human = side;
   try {
+    if (cmd.kind === "restoreDeployment") return M.restoreDeployment(s);
     if (cmd.kind === "deploy") return ship(cmd.id) && mapPoint(cmd.pos) && M.deploy(s, s.bases[cmd.id], cmd.pos);
     if (cmd.kind === "patrolSetup") return flight(cmd.id) && mapPoint(cmd.pos) &&
       M.setOpeningPatrol(s, s.flights[cmd.id], cmd.field, cmd.pos);

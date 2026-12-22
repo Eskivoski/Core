@@ -167,6 +167,8 @@ const MidwayText = (() => {
     "resumeGame": ["Continuar partida", "Continue game", "Partie fortsetzen", "继续对局", "Continuar partida"],
     "backToSetup": ["Volver al despliegue", "Return to deployment", "Zurück zur Aufstellung", "返回部署", "Voltar ao posicionamento"],
     "ordersPane": ["Ficha y órdenes", "Selected unit and orders", "Einheit und Befehle", "选中单位与命令", "Unidade selecionada e ordens"],
+    "restoreDeployment": ["Restaurar posiciones iniciales", "Restore starting positions", "Ausgangspositionen wiederherstellen", "恢复初始位置", "Restaurar posições iniciais"],
+    "deploymentRestored": ["Posiciones iniciales restauradas.", "Starting positions restored.", "Ausgangspositionen wiederhergestellt.", "已恢复初始位置。", "Posições iniciais restauradas."],
     "deployment": ["Despliegue", "Deployment", "Aufstellung", "部署", "Posicionamento"],
     "setupHelp": ["Selecciona un buque y elige Desplegar por coordenadas, o arrástralo dentro del sector sombreado. Para un Catalina en vuelo, elige su posición o rumbo e introduce coordenadas o toca el mapa.", "Select a ship and choose Deploy at coordinates, or drag it within the shaded sector. For an airborne Catalina, choose its position or heading and enter coordinates or tap the map.", "Wähle ein Schiff und stelle es nach Koordinaten auf oder ziehe es im schattierten Sektor. Wähle bei einer fliegenden Catalina Position oder Kurs und gib Koordinaten ein oder tippe auf die Karte.", "选择舰艇后可按坐标部署，也可在阴影扇区内拖动舰艇。要调整已升空的卡特琳娜机群，请先选择位置或航向，再输入坐标或点按海图。", "Selecione um navio e escolha Posicionar por coordenadas ou arraste-o no setor sombreado. Para um Catalina em voo, escolha a posição ou o rumo e insira coordenadas ou toque na carta."],
     "side": ["Bando", "Side", "Seite", "阵营", "Lado"],

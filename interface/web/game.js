@@ -3751,6 +3751,17 @@
     const b = event.target.closest("button[data-key]");
     if (b) action(b.dataset.key, b);
   });
+  $("restore-deployment").addEventListener("click", async event => {
+    const button = event.currentTarget;
+    const heldFocus = document.activeElement === button;
+    if (await remote({ kind: "restoreDeployment" })) {
+      mode = null;
+      notice = message("deploymentRestored");
+      clearMapStatus();
+      renderPanels();
+    }
+    if (heldFocus && document.activeElement === document.body && !button.disabled) button.focus();
+  });
   $("start").addEventListener("click", async () => {
     const start = $("start");
     const heldFocus = document.activeElement === start;
@@ -4717,6 +4728,7 @@
     $("live-speed").value = String(room.speed);
     $("live-speed").disabled = busy || !connected || game.phase === "end";
     $("map-chat").hidden = solo || room.waitingForResume;
+    $("restore-deployment").disabled = !setup || ready || busy || !connected;
     $("start").disabled = busy || !connected;
     $("start").textContent = tr(solo ? "start" : ready ? "onlineUnready" : "onlineReady");
     $("actions").inert = busy || !connected || ready;

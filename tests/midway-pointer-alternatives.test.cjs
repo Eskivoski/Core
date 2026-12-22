@@ -83,6 +83,8 @@ test("Midway coordinate actions and base ordering work with keyboard and touch i
       for (const [locale, measure, deploy, bearing, waypoint, moveUp, moveDown, zoomOut] of locales) {
         const { data: { id } } = await server.request("/pilot/api/partidas", cookie,
           { scenarioId: midway, mode: "ai", side: "us", speed: 1 }, 201);
+        const view = async () => (await server.request("/pilot/api/partida/" + id + "/estado", cookie)).data.game;
+        const opening = await view();
         const context = await browser.newContext({ isMobile: touch, hasTouch: touch, locale,
           viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 } });
         try {
@@ -166,15 +168,20 @@ test("Midway coordinate actions and base ordering work with keyboard and touch i
           await dialogs.waitFor({ state: "hidden" });
           await focus(page, control("bearing"));
 
+          await command(page, "restoreDeployment", () => activate(page, "#restore-deployment", touch));
+          if (!touch) await focus(page, "#restore-deployment");
+          const restored = await view();
+          assert.deepEqual(restored.bases.yorktown.pos, opening.bases.yorktown.pos);
+          assert.deepEqual(restored.flights["midway-pby-1"].opening, opening.flights["midway-pby-1"].opening);
           await command(page, "ready", () => activate(page, "#start", touch));
-          await page.locator("#setup").waitFor({ state: "hidden" });
+          await page.locator("#restore-deployment").waitFor({ state: "hidden" });
           await activate(page, row("yorktown"), touch);
           await activate(page, control("route"), touch);
           await activate(page, control("waypoint-coordinates"), touch);
           await page.getByRole("dialog", { name: waypoint, exact: true }).waitFor();
           await coordinates(page, touch, { x: 224, y: 102 });
           await focus(page, control("waypoint-coordinates"));
-          assert.deepEqual(orders.map(order => order.kind), ["deploy", "patrolSetup", "ready"]);
+          assert.deepEqual(orders.map(order => order.kind), ["deploy", "patrolSetup", "restoreDeployment", "ready"]);
           await activate(page, control("undo"), touch);
           await page.locator(control("confirm")).waitFor({ state: "hidden" });
           await activate(page, control("waypoint-coordinates"), touch);
