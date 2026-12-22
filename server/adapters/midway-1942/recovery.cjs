@@ -64,8 +64,14 @@ function validFlightProfiles({ flights, time }) {
 }
 
 function validMissionState(state, engine) {
+  const points = (route, minimum) => Array.isArray(route) && route.length >= minimum && route.length <= 32 &&
+    [...route].every(p => Number.isFinite(p?.x) && Number.isFinite(p?.y) && engine.inMap(p));
   const validAmmo = ammo => Number.isFinite(ammo) && ammo >= 0 && ammo <= engine.fighterAmmo;
   return Object.values(state.flights).every(g =>
+    (g.order?.payload === undefined || (g.order.kind === "route" && g.type === "kate" &&
+      g.state !== "air" && ["bombs", "torpedo"].includes(g.order.payload))) &&
+    (g.order?.kind !== "attack" || g.order.route === undefined || points(g.order.route, 1)) &&
+    g.elements.every(e => e.kind !== "attack" || points(e.route, 0)) &&
     (!Object.hasOwn(g, "payload") || (g.type === "kate" && ["bombs", "torpedo"].includes(g.payload))) &&
     (!Object.hasOwn(g, "serviceAmmo") || (engine.TYPES[g.type].fighter && validAmmo(g.serviceAmmo))) &&
     (g.state !== "service" || (Number.isFinite(g.serviceRemaining) && g.serviceRemaining >= 0)) &&

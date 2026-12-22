@@ -294,3 +294,113 @@ test("Carrier landings take precedence and a single prioritized launch uses the 
     assert.equal(outbound.launchPriority, undefined);
   }
 });
+
+test("Route load belongs only to grounded strike Kates and remains fixed after launch", () => {
+  for (const payload of ["bombs", "torpedo"]) {
+    const game = start("jp");
+    const kate = game.flights["akagi-kate-1"];
+    const zero = game.flights["akagi-zero-1"];
+    const ship = game.bases.yorktown;
+    const ids = [kate.id, zero.id];
+    const mission = { kind: "route", route: [point(98, 110)], payload };
+    assert.deepEqual(engine.order(game, "jp", [kate.id], mission), []);
+    reveal(game, "jp", ship);
+    assert.deepEqual(engine.order(game, "jp", ids, { ...mission, payload: "other" }), []);
+    assert.deepEqual(engine.order(game, "jp", ids, mission), ids);
+    assert.equal(zero.order.payload, undefined);
+    const room = roomFor(game);
+    capture(room);
+    const saved = recover(room);
+    assert.equal(saved.state.flights[kate.id].order.payload, payload);
+    tickUntil(game, () => air(kate));
+    assert.equal(kate.payload, payload);
+    assert.deepEqual(engine.order(game, "jp", [kate.id], mission), []);
+    order(game, kate, { kind: "route", route: [point(99, 110)] });
+    reveal(game, "jp", ship);
+    assert.equal(engine.validOrder(game, kate, { kind: "attack", target: ship.id }), payload === "torpedo");
+    assert.equal(engine.validOrder(game, kate, { kind: "attack", target: "midway" }), payload === "bombs");
+    assert.equal(kate.payload, payload);
+  }
+});
+
+test("Strike approach survives recovery, consumes each leg once and leaves the target as the final leg", () => {
+  const game = start("jp");
+  game.bases.akagi.pos = point(110, 100);
+  const val = game.flights["akagi-val-1"];
+  const route = [point(110, 110), point(120, 110)];
+  const direct = { kind: "attack", target: "midway" };
+  const attack = { ...direct, route };
+  const straight = engine.flightEstimate(game, val, direct);
+  const detour = engine.flightEstimate(game, val, attack);
+  assert.ok(detour.eta > straight.eta && detour.returnMargin < straight.returnMargin);
+  order(game, val, attack);
+  tickUntil(game, () => air(val)?.route.length === 1);
+  assert.ok(engine.distance(air(val).pos, route[0]) < 1);
+  assert.deepEqual(air(val).route, route.slice(1));
+  assert.deepEqual(val.order.route, route);
+  const room = roomFor(game);
+  capture(room);
+  const resumed = recover(room).state;
+  tickUntil(game, () => air(val)?.route.length === 0);
+  assert.ok(engine.distance(air(val).pos, route[1]) < 1);
+  near(engine.flightEstimate(game, val, val.order).eta, engine.flightEstimate(game, val, direct).eta);
+  tickUntil(game, () => val.spent);
+  tickUntil(resumed, () => resumed.time === game.time);
+  assert.deepEqual(plain(resumed), plain(game));
+});
+
+test("A nearby naval target cannot bypass a plotted approach or trigger early descent", () => {
+  const game = start("jp");
+  const kate = game.flights["akagi-kate-1"];
+  const ship = game.bases.yorktown;
+  game.bases.akagi.pos = point(102, 120);
+  ship.pos = point(111, 120);
+  reveal(game, "jp", ship);
+  const direct = { kind: "attack", target: ship.id };
+  const attack = { ...direct, route: [point(104, 120)] };
+  order(game, kate, attack);
+  tickUntil(game, () => air(kate));
+  relocate(kate, offset(ship.pos, -1), 2);
+  reveal(game, "jp", ship);
+  assert.ok(engine.flightEstimate(game, kate, kate.order).eta > engine.flightEstimate(game, kate, direct).eta);
+  engine.tick(game);
+  assert.equal(air(kate).levelTarget, 2);
+  assert.ok(!kate.spent && air(kate).pos.x < ship.pos.x - 1);
+  tickUntil(game, () => kate.spent, 20);
+  assert.equal(game.audit.find(e => e.kind === "strike" && e.unit === kate.id).level, 0);
+});
+
+test("A canceled launch records the owner's position at report time only", () => {
+  const game = start("jp");
+  const kate = game.flights["akagi-kate-1"];
+  const ship = game.bases.yorktown;
+  reveal(game, "jp", ship);
+  order(game, kate, { kind: "route", route: [point(70, 80)], payload: "bombs" });
+  delete game.intel.jp[ship.id];
+  tickUntil(game, () => !kate.order);
+  const report = game.events.jp.find(item => item.key === "evCancelContact");
+  assert.equal(report.unit, kate.id);
+  assert.deepEqual(report.position, game.bases.akagi.pos);
+  assert.notEqual(report.position, game.bases.akagi.pos);
+  assert.ok(!game.events.us.some(item => item.unit === kate.id));
+});
+
+test("Retargeting clears the approach and corrupted approach data cannot be recovered", () => {
+  const game = start("jp");
+  const ids = ["akagi-val-1", "kaga-val-1"];
+  const route = [point(93, 92)];
+  assert.deepEqual(engine.order(game, "jp", ids, { kind: "attack", target: "midway", route }), ids);
+  tickUntil(game, () => ids.every(id => air(game.flights[id])));
+  const room = roomFor(game);
+  capture(room);
+  const corrupted = recover(room);
+  air(corrupted.state.flights[ids[0]]).route = [point(500, 300)];
+  assert.throws(() => recover(corrupted), /Invalid Midway mission state/);
+  const ship = game.bases.yorktown;
+  reveal(game, "jp", ship);
+  assert.deepEqual(engine.retargetWave(game, "jp", ids[0], ship.id).sort(), ids);
+  for (const id of ids) {
+    assert.deepEqual(air(game.flights[id]).route, []);
+    assert.deepEqual(game.flights[id].order, { kind: "attack", target: ship.id });
+  }
+});

@@ -45,7 +45,7 @@
     "evEscortFuel", "evEscortDivert", "evEscortNoRecovery", "evEscortComplete"]);
   let reportFilter = null;
   const followColor = "#95561a";
-  const urgentEvents = new Set(["evStrikeHolding", "evUnderIntercept", "evHitClosed", "evShipSunk", "evNoBase", "evCancelContact", "evCancelIntercept"]);
+  const urgentEvents = new Set(["evStrikeHolding", "evUnderIntercept", "evHitClosed", "evShipSunk", "evNoBase", "evCancelContact", "evCancelIntercept", "evCancelTransfer", "evBaseDestroyed"]);
   const urgentMinutes = 12;
   let shownUrgent, dismissedUrgent;
   const viewport = EskivoskiInterface.createMapViewport(canvas, M.MAP);
@@ -91,7 +91,8 @@
     mode === "navalCreate" || mode === "navalCourse" || mode === "navalJoin";
   const navalActions = { navalCreate: "create", navalCourse: "course", navalJoin: "join",
     navalWithdrawal: "withdraw", navalDissolve: "dissolve" };
-  const routeMode = () => mode === "route" || mode === "withdrawalRoute" || navalFormationMode();
+  let approachTarget = null;
+  const routeMode = () => mode === "approach" || mode === "route" || mode === "withdrawalRoute" || navalFormationMode();
   const searchMode = () => (game.phase === "play" || game.phase === "setup") && mode === "search";
   let navalDraft;
 
@@ -530,6 +531,7 @@
       $("replay-play").textContent = tr(replayCursor === null ? "replayPlay" : "pause");
     }
     const instructions = {
+      plotAttack: "mapAttack", approach: "mapApproach",
       route: plottingAirWave() ? "mapAirWaveRoute" : "mapRoute", withdrawalRoute: "mapAirWaveWithdrawal",
       search: "mapSearchRoute", bearing: "mapBearing", heading: "mapHeading", retarget: "mapAttack",
       navalCreate: "navalMeetingRoute", navalCourse: "navalMeetingRoute", navalJoin: "navalMeetingRoute",
@@ -745,9 +747,11 @@
   function urgentPosition(report) {
     if (!report?.unit) return null;
     const b = game.bases[report.unit];
-    if (b?.side === game.human) return b.hp > 0 ? b.pos : null;
+    if (b?.side === game.human) return b.pos;
     const g = game.flights[report.unit];
-    if (g?.side !== game.human || g.state !== "air") return null;
+    if (g?.side !== game.human) return null;
+    if (M.inMap(report.position)) return report.position;
+    if (g.state !== "air") return null;
     return g.elements.find(e => e.id === report.element && e.status === "air")?.pos ?? M.getPosition(g);
   }
 
@@ -766,7 +770,9 @@
     if (text.textContent !== message) text.textContent = message;
     const canLocate = Boolean(urgentPosition(shownUrgent));
     $("urgent-locate").disabled = !canLocate;
-    $("urgent-note").textContent = shownUrgent ? tr(canLocate ? "locateUnit" : "cannotLocateUnit") : "";
+    const historical = shownUrgent?.position || game.bases[shownUrgent?.unit]?.hp <= 0;
+    const label = historical ? "locateReport" : "locateUnit";
+    $("urgent-note").textContent = shownUrgent ? tr(canLocate ? label : "cannotLocateUnit") : "";
   }
 
   $("urgent-locate").addEventListener("keydown", holdMapKey);
@@ -1150,6 +1156,8 @@
       const navalUnlocked = attackers.length > 0 && M.navalStrikeUnlocked(game, game.human);
       if (attackers.length) commands.push(action("attack", "attack", mode === "attack",
         !navalUnlocked && !attackers.some(g => M.canAttackMidway(game, g))));
+      if (M.draftMissions && attackers.length) commands.push(action("plotAttack", "plotAttack",
+        mode === "plotAttack" || mode === "approach", !navalUnlocked && !attackers.some(g => M.canAttackMidway(game, g))));
       if (selectedWaveMember()) commands.push(action("retarget", "retargetWave", mode === "retarget",
         !navalUnlocked && !attackers.some(g => M.canAttackMidway(game, g))));
       const wave = selectedReturnWave();
@@ -1197,8 +1205,17 @@
     addSearchControls();
     if (routeMode()) commands.push(action("waypoint-coordinates", "waypointCoordinates"));
     if (routeMode() && draft.length) {
-      commands.push(action("confirm", riskConfirmed ? "confirmRisk" : "confirm"));
+      if (mode === "route" && M.draftMissions && groups.some(g => g.type === "kate" &&
+          g.count && g.state !== "air" && !M.strikeNeedsContact(game, g))) {
+        commands.push(action("bombs", "kateBombs"), action("torpedo", "kateTorpedo"));
+      } else commands.push(action("confirm", riskConfirmed ? "confirmRisk" : "confirm"));
       commands.push(action("undo"));
+    }
+    if (mode === "approach") {
+      const contact = game.intel[game.human][approachTarget];
+      const name = approachTarget === "midway" ? game.bases.midway.name : contact && contactName(contact);
+      detail = [detail].flat().concat(name ? tr("attackingTarget", name) : tr("contactExpired"));
+      if (draft.length) detail.push(...flightForecast(groups, { kind: "attack", target: approachTarget, route: draft }));
     }
     if (draft.length && groups.length && (searchMode() || mode === "route")) {
       const order = { kind: searchMode() ? "search" : "route", route: draft };
@@ -1296,7 +1313,8 @@
       if (levels.length) lines.push(tr("flightCurrentLevel", [...new Set(levels)].join(" / ")));
     }
     if (M.draftMissions) {
-      if (g.payload) lines.push(tr(g.payload === "torpedo" ? "flightTorpedo" : "flightBombs"));
+      const payload = g.order?.payload ?? g.payload;
+      if (payload) lines.push(tr(payload === "torpedo" ? "flightTorpedo" : "flightBombs"));
       if (g.launchPriority) lines.push(tr("launchPrioritized"));
       if (M.TYPES[g.type].fighter) {
         const ammo = airborne.map(e => e.ammo).filter(Number.isFinite);
@@ -2700,7 +2718,7 @@
         paintSearchPattern(route, pattern, factionColor[g.side]);
       }
       if (selected && !searchMode() && g.state !== "air" && !chartedWaveMembers.has(g.id) &&
-          g.order?.kind === "route") {
+          (g.order?.kind === "route" || (g.order?.kind === "attack" && g.order.route))) {
         const base = game.bases[g.base];
         activeRoute(base ? [base.pos, ...g.order.route] : g.order.route, factionColor[g.side], false);
         numberWaypoints(g.order.route, factionColor[g.side]);
@@ -2723,7 +2741,7 @@
               else if (e.last) route([e.pos, e.last], followColor, true);
             } else if (e.kind !== "search" && !searchMode() && e.route.length && !chartedWaveMembers.has(g.id)) {
               activeRoute([e.pos, ...e.route], color, e.returning);
-              if (!e.returning && e.kind === "route") numberWaypoints(e.route, color);
+              if (!e.returning && (e.kind === "route" || e.kind === "attack")) numberWaypoints(e.route, color);
             }
             paintFlight(g, e.pos, e.heading, t, pairScale, true, Boolean(e.engagement), airborne.length === 1);
           }
@@ -2739,7 +2757,7 @@
             route([e.pos, game.bases[e.landing].pos], "#496982", true);
           } else if (e.kind !== "search" && e.route.length) {
             activeRoute([e.pos, ...e.route], color, e.returning);
-            if (!e.returning && e.kind === "route") numberWaypoints(e.route, color);
+            if (!e.returning && (e.kind === "route" || e.kind === "attack")) numberWaypoints(e.route, color);
           } else if (e.kind !== "search" && e.last) {
             route([e.pos, e.last], "#765436", true);
           }
@@ -2756,8 +2774,12 @@
       const groups = mode === "withdrawalRoute"
         ? M.waveReturnGroups(game, game.human, selectedReturnWave()) : selectedGroups();
       const origins = groups.map(g => M.getPosition(g) ??
-        (mode === "route" && g.count > 0 ? game.bases[g.base]?.pos : null)).filter(Boolean);
+        ((mode === "route" || mode === "approach") && g.count > 0 ? game.bases[g.base]?.pos : null)).filter(Boolean);
       waveRoute(origins, draft, selectionColor, mode === "withdrawalRoute");
+      if (mode === "approach") {
+        const target = approachTarget === "midway" ? game.bases.midway : game.intel[game.human][approachTarget];
+        if (target?.pos) route([draft.at(-1), target.pos], selectionColor, true);
+      }
     } else if ((routeMode() || searchMode()) && draft.length) {
       const b = game.bases[first()];
       if (b && !searchMode()) {
@@ -2912,6 +2934,20 @@
       renderPanels();
       return;
     }
+    if (mode === "plotAttack") {
+      const order = { kind: "attack", target: id };
+      if (selectedGroups().some(g => g.count && M.validOrder(game, g, order))) {
+        approachTarget = id;
+        mode = "approach";
+        notice = null;
+        renderPanels();
+        $("actions").querySelector('[data-key="waypoint-coordinates"]')?.focus({ preventScroll: true });
+        return;
+      }
+      notice = message("cannotOrder");
+      renderPanels();
+      return;
+    }
     if (["attack", "retarget", "intercept", "follow", "transfer"].includes(mode)) send({ kind: mode, target: id });
     else renderPanels();
   }
@@ -3036,17 +3072,19 @@
         $("actions").querySelector('[data-key="' + origin + '"]')?.focus();
       }
       return;
-    } else if (key === "confirm") {
+    } else if (key === "confirm" || key === "bombs" || key === "torpedo") {
       if (!draft.length) return;
       const hadFocus = trigger && document.activeElement === trigger;
       const route = draft.slice();
       let accepted;
       if (navalFormationMode()) return submitNavalOrder(trigger, { route });
-      if (mode === "withdrawalRoute") accepted = await recallWave(route);
+      if (mode === "approach") accepted = await send({ kind: "attack", target: approachTarget, route });
+      else if (mode === "route" && key !== "confirm") accepted = await send({ kind: "route", route, payload: key });
+      else if (mode === "withdrawalRoute") accepted = await recallWave(route);
       else if (searchMode()) accepted = await send({ kind: "search", route });
       else accepted = await course(route);
       if (hadFocus && document.activeElement === document.body && !leaving) {
-        const target = accepted ? $("feedback") : $("actions").querySelector('[data-key="confirm"]');
+        const target = accepted ? $("feedback") : $("actions").querySelector('[data-key="' + key + '"]');
         if (target?.getClientRects().length && !target.closest("[inert]")) target.focus();
       }
       return accepted;
@@ -3068,7 +3106,7 @@
       searchAim = null;
       mode = key === "route" && hasSelectedScout(selectedGroups()) ? "search" : key;
       draft = []; notice = null; riskConfirmed = false;
-      if (["attack", "retarget", "intercept", "follow", "shadow"].includes(key)) showTab("contacts");
+      if (["attack", "plotAttack", "retarget", "intercept", "follow", "shadow"].includes(key)) showTab("contacts");
       if (key === "escort" || key === "transfer") showTab("units");
     }
     renderPanels();
@@ -3601,7 +3639,7 @@
     if (game.phase !== "play") return;
     if (routeMode() && M.inMap(world)) return addWaypoint(world);
     const hits = spritesAt(click);
-    const attackMode = ["attack", "retarget", "intercept", "follow", "shadow"].includes(mode);
+    const attackMode = ["attack", "plotAttack", "retarget", "intercept", "follow", "shadow"].includes(mode);
     const hit = attackMode ? hits.find(i => i.kind === "enemy") :
       mode === "transfer" ? hits.find(i => game.bases[i.id]?.side === game.human) : hits[0];
     if (!hit) return;
@@ -5039,6 +5077,7 @@
     labelSpeeds($("live-speed"), room?.mode);
     for (const option of $("replay-speed").options) option.textContent = tr("minutes", option.value);
     for (const node of document.querySelectorAll("[data-text]")) node.textContent = tr(node.dataset.text);
+    $("help-approach").hidden = !M.draftMissions;
     for (const node of document.querySelectorAll("[data-i18n-label]")) node.setAttribute("aria-label", tr(node.dataset.i18nLabel));
     for (const node of document.querySelectorAll("[data-i18n-title]")) node.title = tr(node.dataset.i18nTitle);
     chatInput.placeholder = tr("chatInput");
