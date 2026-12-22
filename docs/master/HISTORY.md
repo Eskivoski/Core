@@ -6,11 +6,14 @@
 | 5.2 | Integration of scenario data, compatibility, flight, missions and web | Engineering history |
 | 5.3 | Edition 1 naming and the two-person acceptance plan | Superseded deployment status |
 | 5.4 | Audited lab snapshot, 135 checks and pending work | Detailed local design archive |
-| 5.4.1 | English collaboration edition, demo, AI and PvP checks, 67-card register, rule digest, version pins and portable handover | Shared reference on GitHub |
+| 5.4.1 | English collaboration edition, demo, AI and PvP checks, 67-card register, rule digest, version pins and portable handover | Archived [5.4.1 release](https://github.com/Eskivoski/Core/releases/tag/master-v5.4.1) |
+| 5.5 | PARITY, plotted attacks, Kate load, reports and five acceptance runs | Current lab reference. Three local tasks tracked separately. |
 
 The portable edition consolidates the operative decisions and priorities. The original Spanish working records, historical sketches and raw test logs remain outside the public repositories. This is a curated working edition, not a verbatim translation of the historical annexes. The new documentation does not change the simulation, rules, saved games or lab.
 
 ## Public checkpoints
+
+- [Core #135](https://github.com/Eskivoski/Core/pull/135) enabled authenticated solo organization. The intermediate PARITY lab used Core `afe73e2dd`. [Core #136](https://github.com/Eskivoski/Core/pull/136) added air orders and report location. See [the verified package](BASELINE.md) for all three repository pins.
 
 - [Core #130](https://github.com/Eskivoski/Core/pull/130) added the naval counter finish. [Core #131](https://github.com/Eskivoski/Core/pull/131) and [#132](https://github.com/Eskivoski/Core/pull/132) were integrated by [#133](https://github.com/Eskivoski/Core/pull/133). Earlier map, grouping and representative changes came through [#126](https://github.com/Eskivoski/Core/pull/126), [#127](https://github.com/Eskivoski/Core/pull/127) and [#128](https://github.com/Eskivoski/Core/pull/128).
 - [Library #26](https://github.com/Eskivoski/Library/pull/26) activated the Edition 1 definition. [Website #34](https://github.com/Eskivoski/Website/pull/34) addressed access following failed sign-out. See [the verified three-commit set](BASELINE.md).
@@ -23,7 +26,7 @@ Keep M42-E01 for presentation, fixes and compatible iterations. Reserve M42-E02 
 
 1. Assign one owner and a short brief per task. Check the pinned version, current branches, open PRs and existing tests first. If the behavior already works, report evidence and stop.
 2. Use an isolated branch per repository. Keep source, comments, commits and PRs in English. Preserve translations, historical names and stable IDs. Do not commit credentials, private test records or deployment data.
-3. The task owner opens or updates the PR. The central reviewer inspects the exact head, pending comments, checks and dependencies. Test the combined tree for overlapping changes. Send any issue back with reproduction and expected behavior.
+3. For local-only work, stop at a tested local commit. Once publication is authorized, the task owner opens or updates the PR. The central reviewer inspects the exact head, pending comments, checks and dependencies. Test the combined tree for overlapping changes. Send any issue back with reproduction and expected behavior.
 4. Recheck heads and base before merging. Verify the resulting tree. Merge and deployment are separate actions. Refresh the master at batch close with the date, version pins, validation method, limitations and next owner.
 
-[Return to the master](README.md) · M42-E01 · Master 5.4.1 · 22 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.5 · 22 December 2026

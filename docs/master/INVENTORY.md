@@ -1,6 +1,6 @@
 # Original work register
 
-See [mode limits](MODES.md). TF and PARTES refer to PvP. SOLO, PARITY and the deployment reset are follow-ups outside the original register.
+See [mode limits](MODES.md). TF and PARTES cover eligible human units in all three modes. SOLO, PARITY and the deployment reset are follow-ups outside the original register.
 
 All 67 stable work IDs from the 5.4 checkpoint are preserved. The IDs are lookup keys. Shipped covers only the named scope. Verify means evidence is still needed. A reference is a sketch category, not an assignment. The six partial cards overlap. The approved deployment reset is tracked separately under rule 7.16.
 
@@ -42,14 +42,14 @@ All 67 stable work IDs from the 5.4 checkpoint are preserved. The IDs are lookup
 | INI | Verified | Three deployed commits recorded. Recheck before play. |
 | LISTA | Shipped | Both accounts see the game. Only the host can delete it. |
 | MODO | Shipped | Scenario display mode by family and zoom. |
-| OLEADA | Shipped | Air rendezvous, regrouping, detachment and withdrawal within current mission scope. |
+| OLEADA | Shipped | Navigation, regrouping, detachment and withdrawal. A fixed appointment under delay remains open. |
 | PANEL | Shipped | Printed selection cards with soft light and persistent selection. |
 | PERFIL | Shipped | Library profiles and representative priority. Submarines excluded. |
 | PLAZA | Shipped | One claim per seat, temporary invitations and host-only deletion. |
 | RADIO | Shipped | 45% visual radius with density-first exclusive groups. This ID refers to distance. |
 | RESOLVER | Shipped | Effective roles and permissions are resolved per scenario. |
 | ROLES | Shipped | Model defaults and scenario exceptions, including scout Kates. |
-| RUTA | Shipped | Common rendezvous and slowest-member cruise planner. |
+| RUTA | Shipped | Shared route planner and slowest-member cruise. Strike turns have a separate purpose. |
 | SIMBOLO | Shipped | Single naval counter, stable representative and distinct TF count. |
 | TF | Shipped | Player TF lifecycle and stable numbering. Historical hierarchy remains separate. |
 | TRASLADO | Shipped | 30-second switch confirmation and 12-second connection grace. |
@@ -86,4 +86,4 @@ All 67 stable work IDs from the 5.4 checkpoint are preserved. The IDs are lookup
 | V15 | Reference | Results and replay |
 | V16 | Reference | Help and learning |
 
-[Return to the master](README.md) · M42-E01 · Master 5.4.1 · 22 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.5 · 22 December 2026

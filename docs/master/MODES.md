@@ -1,6 +1,6 @@
 # Play modes and acceptance matrix
 
-> This is the 5.4.1 matrix. [PARITY subsequently extended organization to eligible human seats in solo modes](AIR-OPERATIONS.md#which-version-am-i-testing). The unavailable entries and engineering brief below describe the earlier build.
+Use a new game to check organization. Older standard saves retain their original format.
 
 The same Edition 1 package supports three modes. **A feature that ships for two humans is not automatically enabled against the computer.** Use this matrix to interpret GAME and INVENTORY. Run every shared-feature check for both sides in all applicable modes.
 
@@ -17,8 +17,10 @@ The same Edition 1 package supports three modes. **A feature that ships for two 
 | Individual ship route | Verified | Verified | Verified |
 | Two-group air route | Verified | Verified | Verified |
 | Naval finish and zoom | Shared renderer | Shared renderer | Both seats checked |
-| Player-created TF | Unavailable | Unavailable | Enabled in the lab |
-| Split eligible fighters at base | Unavailable | Unavailable | Enabled in the lab |
+| Player-created TF | Japan only | Both sides | Both sides |
+| Split eligible fighters at base | Both sides | Both sides | Both sides |
+| Attack via waypoints | Eligible groups | Eligible groups | Eligible groups |
+| Kate load choice | Japan | Japan | Japan |
 | Opponent invitation and chat | Not applicable | Not applicable | Human seats only |
 | End-to-end human acceptance | Open | Open | Open |
 
@@ -28,28 +30,28 @@ In the installed lab, sign in through Play. The default access policy offers dem
 
 In solo games choose a side, set a speed and press Start. Controls include 0.5x, 1x, 2x and 4x. Solo pause, resume and play-session renewal do not require a second player. Check the duration using the selected mode and initial speed. PvP uses a fixed pace after creation and both players vote to resume. Each human seat has its own renewal prompt.
 
-## Why some controls differ
+## Organization by mode
 
-The [organization policy](https://github.com/Eskivoski/Core/blob/9ef7ee5163dd6803fdc55dce5abe1917026f448f/server/rooms/midway-organization.cjs) only initializes remote Midway organization for `pvp`. The [room service](https://github.com/Eskivoski/Core/blob/9ef7ee5163dd6803fdc55dce5abe1917026f448f/server/server.cjs) and [web controls](https://github.com/Eskivoski/Core/blob/9ef7ee5163dd6803fdc55dce5abe1917026f448f/interface/web/game.js) follow that boundary. Formation editing and base-level splits depend on it. Visual grouping, individual navigation and issuing an air wave are different mechanisms.
+The [organization policy](https://github.com/Eskivoski/Core/blob/20d72450ce4d47c73991ba5feab50bd4bec10bba/server/rooms/midway-organization.cjs) applies to new authenticated Midway rooms in all three modes. The lab enables organization and operational grouping. Existing standard rooms stay on save format 1. New organized rooms use format 2. Keep the remote organization setting enabled for recovery.
 
-Parity is an open engineering decision. For an authorized follow-up, first test the human seat and the computer's assumptions about unit identity, available ships, split groups, save recovery and replay. Demo has a smaller fleet. US demo starts with Yorktown as its only carrier, so an unavailable two-ship action alone cannot prove a policy restriction. Do not remove the policy check or increase the roster to make a test pass.
+A Task Force requires at least two operational ships on the same side. US demo has Yorktown only. Midway is an installation. Japan can combine Akagi and Kaga. Use ready carrier fighters at their base to split a group. Individual ship navigation, visual grouping and operational orders are separate actions.
 
-## Evidence and limits
+## Automated checks and human follow-up
 
-Four additional isolated Chromium checks used Play with simulated sign-in, a test account eligible for all three modes and the exact installed runtime. Each run selected a mode and side, started at 2x, paused, switched to 4x, confirmed a ship course, sent two fighter groups through two waypoints and resumed. The tests inspected the absence of the organization, operational group and TF projections. They did not validate full solo completion or live account entitlements.
-
-| Run | Groups used | Short test | Full run |
+| Run | Split | Naval test | Human run |
 | --- | --- | --- | --- |
-| AI, US | Yorktown Wildcats 1 and 2 | Pass | Pending |
-| AI, Japan | Akagi Zeros 1 and 2 | Pass | Pending |
-| Demo, US | Yorktown Wildcats 1 and 2 | Pass | Pending |
-| Demo, Japan | Akagi Zeros 1 and 2 | Pass | Pending |
-| PvP, both sides | US TF and Japanese wave | Pass in isolated service | Automated replay passed. Two people pending. |
+| AI, US | 13 to 9 + 4 | TF 1 | Pending |
+| AI, Japan | 12 to 8 + 4 | TF 1 | Pending |
+| Demo, US | 13 to 9 + 4 | Single ship | Pending |
+| Demo, Japan | 12 to 8 + 4 | TF 1 | Pending |
+| PvP | Separate checks | Two seats | Pending |
+
+Local Chromium runs checked both split parts in flight, computer activity, service restart, re-entry and replay. The demo used a simulated signed-in account without a subscription. Three fleets created, rerouted and withdrew a TF. US demo correctly rejected the island and absent ships. These checks cover human controls. They do not establish that the computer uses the same planning commands.
 
 ## Solo acceptance brief
 
 For each solo mode play once as the US and once as Japan. Record mode, side, revision and starting speed. Verify the opposing computer actually deploys, moves and reacts. Confirm the roster, ship and air routes, fuel warnings, visible contacts and recovery. Pause and resume, leave and return via My Games, confirm no opponent vote is requested, then check the result and replay. Compare only against information available to that side. Keep separate outcomes for all four cases.
 
-The [objectives](https://github.com/Eskivoski/Library/blob/0ffdcaded4b71e32447ab8bcdea7918c50e4a133/scenarios/midway-1942/objectives.json) set the limits. The [deployment](https://github.com/Eskivoski/Library/blob/0ffdcaded4b71e32447ab8bcdea7918c50e4a133/scenarios/midway-1942/deployment/units.json) supplies distinct demo counts. The [computer adapter](https://github.com/Eskivoski/Core/blob/9ef7ee5163dd6803fdc55dce5abe1917026f448f/server/adapters/midway-1942/computer.cjs) implements computer decisions. The policy does not demonstrate which commands the computer itself can plan.
+The [objectives](https://github.com/Eskivoski/Library/blob/099726daf432ab2711349ad88e0a7505c13dc81d/scenarios/midway-1942/objectives.json) set the limits. The [deployment](https://github.com/Eskivoski/Library/blob/099726daf432ab2711349ad88e0a7505c13dc81d/scenarios/midway-1942/deployment/units.json) supplies distinct demo counts. The [computer adapter](https://github.com/Eskivoski/Core/blob/20d72450ce4d47c73991ba5feab50bd4bec10bba/server/adapters/midway-1942/computer.cjs) implements computer decisions. The policy does not demonstrate which commands the computer itself can plan.
 
-[Return to the master](README.md) · M42-E01 · Master 5.4.1 · 22 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.5 · 22 December 2026
