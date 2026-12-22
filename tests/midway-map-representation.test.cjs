@@ -146,9 +146,37 @@ test("A room reopens with only the configured catalog and keeps its replay",
   });
 
 const mapUnits = {
-  us: { shipId: "yorktown", flightId: "yorktown-wildcat-1" },
-  jp: { shipId: "akagi", flightId: "akagi-zero-1" }
+  us: { shipId: "yorktown", peerShipId: "hornet", flightId: "yorktown-wildcat-1" },
+  jp: { shipId: "akagi", peerShipId: "kaga", flightId: "akagi-zero-1" }
 };
+
+function observeCardboard() {
+  const { drawImage, stroke } = CanvasRenderingContext2D.prototype;
+  const samples = new WeakMap();
+  CanvasRenderingContext2D.prototype.drawImage = function (tile, x, y) {
+    if (this.canvas.id === "map" && tile.width === 68 && tile.height === 65) {
+      if (!samples.has(tile)) {
+        const { data } = tile.getContext("2d").getImageData(4, 4, 60, 54);
+        const linear = value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+        const luminance = ([r, g, b]) => .2126 * linear(r / 255) + .7152 * linear(g / 255) + .0722 * linear(b / 255);
+        let lightest = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          const light = luminance(data.subarray(i, i + 3));
+          lightest = Math.max(lightest, light);
+        }
+        samples.set(tile, lightest);
+      }
+      if (window.paintingCard) window.paintingCard.stockLight = samples.get(tile);
+    }
+    return drawImage.apply(this, arguments);
+  };
+  CanvasRenderingContext2D.prototype.stroke = function () {
+    if (this.canvas.id === "map" && window.paintingCard && this.lineWidth === 2) {
+      window.paintingCard.outline = this.strokeStyle;
+    }
+    return stroke.apply(this, arguments);
+  };
+}
 
 async function chartRooms(server, cookie, cases) {
   const rooms = [];
@@ -286,45 +314,63 @@ test("The Library modes scale and layer selectable symbols in play and replay",
     t.after(() => browser.close());
     const errors = [];
     const orders = [];
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
-    context.on("weberror", error => errors.push(error.error().message));
-    context.on("request", request => {
-      if (new URL(request.url()).pathname.endsWith("/orden")) orders.push(request.method());
-    });
-    await context.route(url => url.origin !== server.origin, route => route.abort());
-    await context.route("**/game.js", async route => {
-      const response = await route.fetch();
-      const source = instrument(await response.text()).replace("function drawMarkers(furniture, placed, ordered, guides, visible, coordinates) {", `$&
-        window.mapPaint = [];
-        for (const sprite of visible) {
-          if (!sprite.draw) continue;
-          const draw = sprite.draw;
-          sprite.draw = () => {
-            window.mapPaint.push({ id: sprite.id, p: sprite.p, onAnchor: sprite.onAnchor, bounds: sprite.bounds });
-            draw();
+    async function openContext(width, height) {
+      const mobile = width === 390;
+      const context = await browser.newContext({ viewport: { width, height }, hasTouch: mobile, isMobile: mobile, locale: "en-US" });
+      context.on("weberror", error => errors.push(error.error().message));
+      context.on("request", request => {
+        if (new URL(request.url()).pathname.endsWith("/orden")) orders.push(request.method());
+      });
+      await context.route(url => url.origin !== server.origin, route => route.abort());
+      await context.route("**/game.js", async route => {
+        const response = await route.fetch();
+        const source = instrument(await response.text()).replace("return observe(ctx, paths, sprite, box, layout, () => originalCounter(sprite, box, layout));", `
+          return observe(ctx, paths, sprite, box, layout, () => {
+            window.paintingCard = window.t06fCards.at(-1);
+            try { return originalCounter(sprite, box, layout); }
+            finally { window.paintingCard = null; }
+          });`).replace("state.taskForces ?? []", "window.mapForce ?? state.taskForces ?? []")
+          .replace("const naval = sprites.filter", `
+            if (window.mapForce) {
+              const [lead, peer] = window.mapForce[0].memberIds.map(id => sprites.find(sprite => sprite.id === id));
+              peer.p = lead.p;
+            }
+            const naval = sprites.filter`)
+          .replace("function drawMarkers(furniture, placed, ordered, guides, visible, coordinates) {", `$&
+          window.mapPaint = [];
+          for (const sprite of visible) {
+            if (!sprite.draw) continue;
+            const draw = sprite.draw;
+            sprite.draw = () => {
+              window.mapPaint.push({ id: sprite.id, p: sprite.p, onAnchor: sprite.onAnchor, bounds: sprite.bounds });
+              draw();
+            };
+          }`).replace("const markers = paintOperationalMarkers(furniture, symbolMetrics);", `
+          window.mapMetrics = { counterWidth: symbolMetrics.tokenWidth };
+          if (window.mapCrossing) {
+            const { shipId, flightId, offset = 0 } = window.mapCrossing;
+            const { x, y } = sprites.find(sprite => sprite.id === shipId).p;
+            sprites.find(sprite => sprite.id === flightId).p = { x: x + offset, y };
+          }
+          window.setAirMode = mode => {
+            MidwayUnitConfiguration.mapRepresentation.air.fill(mode);
+            renderMap();
           };
-        }`).replace("const markers = paintOperationalMarkers(furniture, symbolMetrics);", `
-        window.mapMetrics = { counterWidth: symbolMetrics.tokenWidth };
-        if (window.mapCrossing) {
-          const { shipId, flightId, offset = 0 } = window.mapCrossing;
-          const { x, y } = sprites.find(sprite => sprite.id === shipId).p;
-          sprites.find(sprite => sprite.id === flightId).p = { x: x + offset, y };
-        }
-        window.setAirMode = mode => {
-          MidwayUnitConfiguration.mapRepresentation.air.fill(mode);
-          renderMap();
-        };
-        window.redrawMap = renderMap;
-        const markers = paintOperationalMarkers(furniture, symbolMetrics);`);
-      await route.fulfill({ response, body: source });
-    });
-    const [name, value] = cookie.split("=");
-    await context.addCookies([{ name, value, url: server.origin }]);
-    const page = await context.newPage();
+          window.redrawMap = renderMap;
+          const markers = paintOperationalMarkers(furniture, symbolMetrics);`);
+        await route.fulfill({ response, body: source });
+      });
+      const [name, value] = cookie.split("=");
+      await context.addCookies([{ name, value, url: server.origin }]);
+      await context.addInitScript(observeCardboard);
+      return context;
+    }
 
     for (const { id, side, replay } of rooms) for (const [width, height] of [[1440, 900], [390, 844]]) {
       await t.test([side, replay ? "replay" : "play", width].join(" "), async () => {
-        await page.setViewportSize({ width, height });
+        const context = await openContext(width, height);
+        t.after(() => context.close());
+        const page = await context.newPage();
         await page.goto(server.origin + "/pilot/partida/" + id + "?scenarioId=" + midway);
         await page.locator("#game-area").waitFor();
         if (replay) {
@@ -333,16 +379,18 @@ test("The Library modes scale and layer selectable symbols in play and replay",
           await page.locator("#replay-view").selectOption(side);
           await page.locator("#replay-position").press("End");
         }
-        const { shipId, flightId } = mapUnits[side];
+        const { shipId, peerShipId, flightId } = mapUnits[side];
         // Selection changes marker priority on the next map paint.
         const read = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve({
           ...window.t06f(), paints: window.mapPaint, metrics: window.mapMetrics
         }))));
         const map = page.locator("#map");
-        async function clickMarker({ width, height }, bounds) {
+        async function clickMarker({ width: bitmapWidth, height: bitmapHeight }, bounds) {
           const rect = await map.boundingBox();
-          await map.click({ position: { x: (bounds.x + bounds.width / 2) * rect.width / width,
-            y: (bounds.y + bounds.height / 2) * rect.height / height } });
+          await map[width === 390 ? "tap" : "click"]({
+            position: { x: (bounds.x + bounds.width / 2) * rect.width / bitmapWidth,
+              y: (bounds.y + bounds.height / 2) * rect.height / bitmapHeight }
+          });
         }
         for (let level = 1; level <= 9; level++) {
           const view = await read();
@@ -376,6 +424,8 @@ test("The Library modes scale and layer selectable symbols in play and replay",
           assert.deepEqual((await read()).selected, [flightId]);
 
           const screenshots = process.env.MAP_SCREENSHOTS;
+          const panel = page.locator("#selection-title .unit-counter");
+          const panelBefore = await panel.evaluate(card => card.outerHTML);
           await page.evaluate(() => window.setAirMode("counter"));
           const alternate = await read();
           const airCard = alternate.cards.find(card => card.id === flightId);
@@ -384,20 +434,70 @@ test("The Library modes scale and layer selectable symbols in play and replay",
           assert.equal(airCard.x + airCard.width / 2, air.p.x);
           assert.equal(airCard.y + airCard.height / 2, air.p.y);
           assert.equal(airCard.silhouette, side === "us" ? "#fffaf0" : "#ffe5ba");
+          assert.equal(airCard.outline, airCard.silhouette);
+          const contrastRatio = card => {
+            const [r, g, b] = card.silhouette.slice(1).match(/../g).map(hex => ((parseInt(hex, 16) / 255 + .055) / 1.055) ** 2.4);
+            return (.2126 * r + .7152 * g + .0722 * b + .05) / (card.stockLight + .05);
+          };
+          assert.ok(contrastRatio(airCard) >= 4.5);
           if (side === "us") {
-            assert.equal(alternate.cards.find(card => card.id === "midway-marauder-1")?.silhouette, "#fffaf0");
+            const marauder = alternate.cards.find(card => card.id === "midway-marauder-1");
+            assert.equal(marauder?.silhouette, "#fffaf0");
+            assert.ok(contrastRatio(marauder) >= 4.5);
           }
           assert.ok(!airCard.lines.some(line => /\d+:\d\d/.test(line.text)));
           assert.ok(alternate.paints.findIndex(mark => mark.id === flightId) >
             alternate.paints.findIndex(mark => mark.id === shipId));
-          if (screenshots && !replay && level === 6) {
+          // At overview scale a Marauder element can cover the center of the
+          // Wildcat face. Hit its exposed left side in that crossing.
+          await clickMarker(alternate, { ...airCard, width: airCard.width * .4 });
+          assert.deepEqual((await read()).selected, [flightId]);
+          assert.equal(await panel.evaluate(card => card.outerHTML), panelBefore);
+          if (level === 6) {
+            const shot = mode => screenshots && map.screenshot({
+              path: path.join(screenshots, [replay ? "replay" : "play", side, width, mode].join("-") + ".png")
+            });
             await page.evaluate(() => {
               window.mapCrossing.offset = window.mapMetrics.counterWidth * .4;
               window.redrawMap();
             });
-            await map.screenshot({ path: path.join(screenshots, side + "-" + width + "-counters.png") });
-            await page.evaluate(() => window.setAirMode("icon"));
-            await map.screenshot({ path: path.join(screenshots, side + "-" + width + "-icons.png") });
+            await shot("counters");
+            const contrast = page.locator("#map-contrast");
+            await contrast.click();
+            const accessible = (await read()).cards.find(card => card.id === flightId);
+            assert.equal(accessible.stockLight, undefined);
+            assert.equal(accessible.silhouette, airCard.silhouette);
+            assert.equal(accessible.outline, airCard.outline);
+            await shot("contrast");
+            await contrast.click();
+            await page.evaluate(({ side, shipId, peerShipId }) => {
+              window.mapForce = [{ side, number: 1, flagshipId: shipId, memberIds: [shipId, peerShipId] }];
+              window.redrawMap();
+            }, { side, shipId, peerShipId });
+            const grouped = await read();
+            const group = grouped.cards.find(card => card.id === shipId);
+            assert.ok(group.lines.some(line => line.text === "TF 1"));
+            assert.ok(group.lines.some(line => line.text === "2"));
+            const groupedAir = grouped.cards.find(card => card.id === flightId);
+            assert.ok(grouped.paints.findIndex(mark => mark.id === flightId) >
+              grouped.paints.findIndex(mark => mark.id === shipId));
+            await shot("task-force");
+            await clickMarker(grouped, { ...groupedAir, width: groupedAir.width * .4 });
+            assert.deepEqual((await read()).selected, [flightId]);
+            const picker = page.locator("#stack-picker");
+            assert.equal(await picker.evaluate(dialog => dialog.open), false);
+            await clickMarker(grouped, { ...group, width: group.width * .4 });
+            await picker.waitFor({ timeout: 5000 });
+            const members = picker.locator("#stack-members button");
+            assert.deepEqual((await members.evaluateAll(rows => rows.map(row => row.dataset.key))).sort(),
+              [shipId, peerShipId].sort());
+            await picker.locator('#stack-members button[data-key="' + peerShipId + '"]').click();
+            assert.deepEqual((await read()).selected, [peerShipId]);
+            await page.evaluate(() => {
+              window.mapForce = null;
+              window.setAirMode("icon");
+            });
+            await shot("icons");
           }
           await page.evaluate(() => {
             window.mapCrossing = null;
