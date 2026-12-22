@@ -53,19 +53,31 @@ function ordinary(view) {
   assert.equal(view.game.operationalGroups, undefined);
 }
 
-test("L04 leaves standard rooms, demo and AI on v1 and preserves incompatible v2 files", async t => {
+test("L04 preserves standard saves and recovers new organized rooms in every mode", async t => {
   const { login, create, restart, server } = await remote(t, {});
   let host = await login("host");
   const original = await create(host);
   ordinary(await original.view(host));
-  const before = original.bytes();
+  const standard = [original, await create(host, "demo"), await create(host, "ai")];
+  const before = standard.map(room => room.bytes());
   await restart(organization);
   host = await login("host");
-  ordinary(await original.view(host));
-  assert.ok(original.bytes().equals(before));
-  for (const room of [original, await create(host, "demo"), await create(host, "ai")]) {
+  for (const [index, room] of standard.entries()) {
     ordinary(await room.view(host));
+    assert.ok(room.bytes().equals(before[index]));
     ordinary(await room.act(host, split(us), 422));
+  }
+
+  const solo = [];
+  for (const mode of ["demo", "ai"]) {
+    const room = await create(host, mode);
+    const divided = await room.act(host, split(us));
+    assert.equal(divided.saveVersion, 2);
+    assert.equal(divided.historyVersion, 2);
+    assert.deepEqual(parts(divided, us).map(g => g.count), [9, 4]);
+    assert.equal(divided.game.operationalGroups, undefined);
+    await room.act(host, split(jp), 422);
+    solo.push({ room, divided, saved: room.bytes() });
   }
   const room = await create(host);
   const divided = await room.act(host, split(us));
@@ -77,15 +89,22 @@ test("L04 leaves standard rooms, demo and AI on v1 and preserves incompatible v2
   ordinary(await original.view(host));
   assert.equal((await room.view(host, 409)).error, "incompatible_room");
   assert.equal((await room.view(await login("other"), 404)).error, "missing");
+  for (const { room } of solo) assert.equal((await room.view(host, 409)).error, "incompatible_room");
   await server.stop();
   assert.ok(room.bytes().equals(saved));
+  for (const { room, saved } of solo) assert.ok(room.bytes().equals(saved));
   await restart(both);
   host = await login("host");
   const restored = await room.view(host);
   assert.deepEqual(restored.game.operationalGroups, []);
   assert.deepEqual(parts(restored, us), parts(divided, us));
-  ordinary(await original.view(host));
-  ordinary(await (await create(host, "demo")).view(host));
+  for (const room of standard) ordinary(await room.view(host));
+  for (const { room, divided } of solo) {
+    const restored = await room.view(host);
+    assert.deepEqual(restored.game.operationalGroups, []);
+    assert.deepEqual(parts(restored, us), parts(divided, us));
+    assert.equal(restored.invite, null);
+  }
 });
 
 test("L04 remote recovery never adopts or expires an organized local demo", async t => {
@@ -105,6 +124,23 @@ test("L04 remote recovery never adopts or expires an organized local demo", asyn
   await request("/api/partida/" + id + "/estado", guest, undefined, 409);
   await server.stop();
   assert.ok(fs.readFileSync(file).equals(bytes));
+});
+
+test("A demo Task Force requires two eligible ships from the human fleet", () => {
+  const { engine } = createCatalog({ library }).main.current;
+  const route = [{ x: 130, y: 120 }];
+  const usDemo = engine.create({ human: "us", computerSide: "jp", demo: true });
+  engine.start(usDemo);
+  for (const ids of [["yorktown"], ["yorktown", "midway"], ["yorktown", "enterprise"], ["yorktown", "akagi"]]) {
+    assert.equal(engine.taskForces.command(usDemo, "us", { action: "create", ids, route }), false);
+  }
+  assert.deepEqual(engine.taskForces.view(usDemo, "us"), []);
+
+  const jpDemo = engine.create({ human: "jp", computerSide: "us", demo: true });
+  engine.start(jpDemo);
+  const ids = ["akagi", "kaga"];
+  assert.equal(engine.taskForces.command(jpDemo, "jp", { action: "create", ids, route }), true);
+  assert.deepEqual(engine.taskForces.view(jpDemo, "jp")[0].memberIds, ids);
 });
 
 test("L04 proxy traffic still needs a current P1 grant, an authenticated account and its own seat", async t => {

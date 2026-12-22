@@ -55,10 +55,16 @@ function configure(env, { host, origin, basePath, proxyIp, canonicalIp, publicDe
     enabled: pilot, host, origin, proxyIp, publicDemo, authUrl: env.MIDWAY_SUPABASE_AUTH_URL,
     paymentsFile: env.MIDWAY_PAYMENTS_FILE, environment: env.NODE_ENV
   });
+  const remoteMidway = room => remote && room.scenario?.id === "midway-1942";
+  const remotePvp = room => remoteMidway(room) && room.mode === "pvp";
+  const remoteSolo = room => remoteMidway(room) && (room.mode === "ai" || room.mode === "demo");
   return {
     grouping: grouping || (local && pilotGrouping),
-    // Apply the same mode boundary before recovery (including retention) and creation.
-    supports: room => local || (remote && room.mode === "pvp" && room.scenario?.id === "midway-1942"),
+    initialize(context, room, capture) {
+      if (local || remotePvp(room) || remoteSolo(room)) initialize(context, room, capture, remoteSolo(room));
+    },
+    // Preserve local pilot solo saves outside the remote recovery and retention policy.
+    supports: room => room.remoteSoloOrganization === true ? remoteSolo(room) : local || remotePvp(room),
     // Transport only. The regular P1 and seat checks still apply to every room.
     allowsRequest(req) {
       if (local) return localRequest(req);
@@ -73,9 +79,10 @@ function configure(env, { host, origin, basePath, proxyIp, canonicalIp, publicDe
 const versions = { saveVersion: 2, historyVersion: 2 };
 const formats = new WeakMap();
 
-function initialize(context, room, capture) {
+function initialize(context, room, capture, remoteSolo) {
   if (!organization.entries(context, room.state.demo).size) return;
   Object.assign(room, versions, { organization: true });
+  if (remoteSolo) room.remoteSoloOrganization = true;
   capture(room);
 }
 
@@ -141,4 +148,4 @@ function changedHome(room) {
   return previous.length !== Object.keys(flights).length || previous.some(g => g.home !== flights[g.id]?.home);
 }
 
-module.exports = { configure, localPilot, localRequest, initialize, recover, submit, changedHome, available: organization.available };
+module.exports = { configure, localPilot, localRequest, recover, submit, changedHome, available: organization.available };
