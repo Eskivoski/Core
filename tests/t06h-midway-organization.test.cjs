@@ -202,19 +202,100 @@ test("T06H rejects malformed, foreign, independent, retired and over-capacity se
   }
   view = await room.act(view, merge(child, grandchild.id));
   assert.deepEqual(family(view).map(g => g.counter.part), [{ index: 1, total: 2 }, { index: 2, total: 2 }]);
-  view = await room.act(view, merge(first, grandchild.id));
+  view = await room.act(view, merge(first, child));
   const [survivor] = family(view);
-  assert.equal(survivor.id, grandchild.id);
+  assert.equal(survivor.id, first);
   assert.equal(survivor.count, initial.game.flights[first].count);
   assert.equal(survivor.counter.part, undefined);
   assert.deepEqual(view.game.flights[second], initial.game.flights[second]);
   await p.restart();
   view = await room.state();
   assert.deepEqual(family(view), [survivor]);
-  view = await room.act(view, split(first, 3), 422);
+  view = await room.act(view, split(grandchild.id, 3), 422);
   for (let i = 0; i < 33; i++) view = await room.act(view, { kind: "speed", speed: 4 });
   assert.deepEqual(withoutReadTime(await room.post(req)), withoutReadTime(view));
   assert.equal(room.read().history.length, 5);
+});
+
+test("T06H keeps part numbers across either reunion direction, pause, recovery and replay", async t => {
+  const p = await server(t);
+  for (const reverse of [false, true]) {
+    const room = await p.create("pvp");
+    const guest = await room.join(await room.state());
+    let view = await room.act(await room.state(), split(first, 4));
+    view = await room.act(view, split(first, 3));
+    const original = family(view);
+    const [, secondPart, thirdPart] = original;
+    assert.deepEqual(original.map(g => g.count), [6, 4, 3]);
+    await room.act(view, { kind: "ready" });
+    await room.act(guest, { kind: "ready" }, 200, p.guest);
+    await room.act(await room.state(), { kind: "pause", paused: false });
+    await room.act(await room.state(p.guest), { kind: "pause", paused: false }, 200, p.guest);
+    view = await room.state();
+    assert.equal(view.pauseReason, "agreed");
+    const opponentBefore = await room.state(p.guest);
+    const request = order(view, reverse ? merge(secondPart.id, first) : merge(first, secondPart.id));
+    const reunited = await room.post(request);
+    assert.equal(reunited.game.time, view.game.time);
+    assert.equal(reunited.pauseReason, "agreed");
+    assert.deepEqual(family(reunited), [
+      { ...original[0], count: 10, initial: 10, counter: { ...original[0].counter, part: { index: 1, total: 2, sparse: true } } },
+      { ...thirdPart, counter: { ...thirdPart.counter, part: { index: 3, total: 2, sparse: true } } }
+    ]);
+    assert.deepEqual(withoutReadTime(await room.state(p.guest)), withoutReadTime(opponentBefore));
+    await p.restart();
+    assert.deepEqual((await room.post(request)).game, reunited.game);
+    view = await resumeRecoveredPlay(p, room.api, p.host, p.guest);
+    const divided = await room.act(view, split(first, 2));
+    assert.deepEqual(family(divided).map(g => g.counter.part.index), [1, 3, 4]);
+    await advance(p, room, s => s.phase === "end");
+    const replay = await room.get("/repeticion");
+    const [reunion, splitAgain] = replay.audit.filter(event => event.kind === "organization").slice(-2);
+    assert.equal(reunion.to, first);
+    assert.equal(reunion.from, secondPart.id);
+    for (const [event, live] of [[reunion, reunited], [splitAgain, divided]]) {
+      assert.deepEqual(parts(replay.frames[event.frame].flights.filter(g => g.counter.entryId === first)), parts(family(live)));
+    }
+  }
+});
+
+test("T06H recovers v2 birth numbers without changing a legacy reunion survivor", async t => {
+  const p = await server(t);
+  const room = await p.create("demo");
+  let view = await room.act(await room.state(), split(first, 4));
+  view = await room.act(view, split(first, 3));
+  const [, secondPart, thirdPart] = family(view);
+  await room.act(view, merge(first, secondPart.id));
+  await p.stop();
+  const saved = room.read();
+  assert.equal(saved.saveVersion, 2);
+  const event = saved.state.audit.at(-1);
+  assert.equal(event.to, first);
+  // Encode the historical target-survives merge in the v2 ledger.
+  const [before, after] = saved.history.slice(-2);
+  const child = before.flights.find(g => g.id === secondPart.id);
+  const survivor = { id: child.id, name: child.name, lineage: child.lineage };
+  const merged = { ...saved.state.flights[first], ...survivor };
+  delete saved.state.flights[first];
+  saved.state.flights = Object.fromEntries(before.flights.filter(g => g.id !== first).map(g =>
+    [g.id, g.id === child.id ? merged : saved.state.flights[g.id]]));
+  const finalFrame = new Map(after.flights.map(g => [g.id, g]));
+  after.flights = Object.values(saved.state.flights).map(g =>
+    g.id === child.id ? { ...finalFrame.get(first), ...survivor } : finalFrame.get(g.id));
+  event.from = first;
+  event.to = child.id;
+  fs.writeFileSync(room.file, v8.serialize(saved));
+  await p.restart();
+  view = await room.state();
+  assert.deepEqual(family(view).map(g => [g.id, g.counter.part.index, g.count]), [
+    [secondPart.id, 1, 10], [thirdPart.id, 3, 3]
+  ]);
+  view = await room.act(view, merge(secondPart.id, thirdPart.id));
+  assert.equal(family(view)[0].id, secondPart.id);
+  const splitAgain = await room.act(view, split(secondPart.id, 3));
+  assert.deepEqual(family(splitAgain).map(g => g.counter.part.index), [1, 4]);
+  await p.restart();
+  assert.deepEqual((await room.state()).game, splitAgain.game);
 });
 
 test("T06H plays both Yorktown transfers through landing, service, reunion and authorized replay", async t => {
@@ -263,14 +344,14 @@ test("T06H plays both Yorktown transfers through landing, service, reunion and a
   const both = await advance(p, room, s => s.flights[first].home === "midway" && s.flights[first].state === "ready");
   const join = order(both, merge(first, child));
   const reunited = await room.post(join);
-  assert.deepEqual(parts(family(reunited)), [[child, 13, 13, undefined, undefined, "yorktown", "midway"]]);
-  assert.equal(reunited.game.flights[first], undefined);
+  assert.deepEqual(parts(family(reunited)), [[first, 13, 13, undefined, undefined, "yorktown", "midway"]]);
+  assert.equal(reunited.game.flights[child], undefined);
   assert.deepEqual(reunited.game.flights[second], opening.game.flights[second]);
   await p.restart();
   assert.deepEqual((await room.post(join)).game, reunited.game);
   const end = await advance(p, room, s => s.phase === "end");
   assert.deepEqual(end.game.organization.units, []);
-  await room.act(end, split(child, 1), 422);
+  await room.act(end, split(first, 1), 422);
   await room.get("/repeticion", p.outsider, 401);
   const replay = await room.get("/repeticion");
   assert.equal(replay.historyVersion, 2);
@@ -390,9 +471,9 @@ test("T06H keeps native recovery groups outside player numbering and preserves l
   assert.equal(view.game.flights[first].initial, 5);
   assert.equal(view.game.flights[first].count, 3);
   view = await room.act(view, merge(first, child));
-  assert.equal(view.game.flights[child].counter.part, undefined);
-  assert.equal(view.game.flights[child].count, 9);
-  assert.equal(view.game.flights[child].initial, 11);
+  assert.equal(view.game.flights[first].counter.part, undefined);
+  assert.equal(view.game.flights[first].count, 9);
+  assert.equal(view.game.flights[first].initial, 11);
   assert.equal(family(view).reduce((sum, g) => sum + g.initial, 0), 13);
   assert.equal(family(view).reduce((sum, g) => sum + g.count, 0), 11);
   await p.restart();

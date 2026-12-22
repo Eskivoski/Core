@@ -27,7 +27,7 @@ function projectClassifications({ roles }, bases, flights) {
   return projected;
 }
 
-function projectCounters(scenario, bases, flights) {
+function projectCounters(scenario, bases, flights, partNumbers) {
   const { manifest, counters } = scenario;
   const projected = new Map();
   const lineages = new Map();
@@ -70,9 +70,14 @@ function projectCounters(scenario, bases, flights) {
   }
   for (const members of lineages.values()) {
     if (members.length < 2 || !members.some(counter => counter.parentId)) continue;
-    members.forEach((counter, index) => {
-      counter.part = { index: index + 1, total: members.length };
-    });
+    const total = members.length;
+    const numbers = members.map(({ instanceId }, index) =>
+      partNumbers ? partNumbers.get(instanceId)?.number ?? 1 : index + 1);
+    const sparse = numbers.some(number => number > total);
+    for (const [index, counter] of members.entries()) {
+      const number = numbers[index];
+      counter.part = { index: number, total, ...(sparse ? { sparse: true } : {}) };
+    }
   }
   return projected;
 }

@@ -164,12 +164,15 @@
   }
 
   function counterText(counter) {
+    const part = counter.part;
     return {
       name: unitName(counter.designation),
       assignment: unitName(displayedBase(counter.assignmentId)?.name) || counter.formation || "",
-      part: counter.part ? counter.part.index + "/" + counter.part.total : ""
+      part: part ? (part.sparse ? String(part.index) : part.index + "/" + part.total) : ""
     };
   }
+
+  const partLabel = part => part.sparse ? tr("counterPartNumber", part.index) : tr("counterPart", part.index, part.total);
 
   // These timers describe facility and sortie preparation in the active view.
   // In particular, "until" can survive takeoff and is not a return deadline.
@@ -207,7 +210,7 @@
 
   function counterLabel(unit, { name, assignment, part }) {
     const { counter } = unit;
-    return [name, part && tr("counterPart", counter.part.index, counter.part.total),
+    return [name, part && partLabel(counter.part),
       assignment && tr("counterAssignment", assignment), counterCountdown(unit, true)].filter(Boolean).join(" · ");
   }
 
@@ -948,7 +951,7 @@
   }
 
   function organizationResult(cmd, targetLabel) {
-    const source = game.flights[cmd.from];
+    let source = game.flights[cmd.from];
     if (cmd.action === "reassign") {
       const { originId, assignmentId } = source.counter;
       const bases = [
@@ -961,8 +964,9 @@
       ).join("") + "</dl><p>" + esc(tr("organizationTransferTiming")) + "</p>";
     }
 
-    const target = cmd.to ? game.flights[cmd.to] : null;
+    let target = cmd.to ? game.flights[cmd.to] : null;
     const merging = cmd.action === "merge";
+    if (merging && source.counter.part.index < target.counter.part.index) [source, target] = [target, source];
     const moved = merging ? source.count : cmd.count;
     const remaining = source.count - moved;
     const unaffected = proposal.total - source.count - (target?.count ?? 0);
@@ -1025,7 +1029,7 @@
       if (!game.flights[cmd.from]) selection.clear();
       notice = message(roomError || "cannotOrder");
     } else {
-      let id = cmd.action === "merge" ? cmd.to : cmd.from;
+      let id = cmd.action === "merge" && !game.flights[cmd.from] ? cmd.to : cmd.from;
       if (cmd.action === "split") {
         const added = roster().filter(g => !Object.hasOwn(before, g.id) && g.counter?.part && !g.name.diverted &&
           g.counter.entryId === source.counter.entryId && (!g.counter.parentId || g.counter.parentId === cmd.from));
@@ -1289,7 +1293,7 @@
       const { part, originId, instanceId } = g.counter;
       const current = instanceId === counter.instanceId;
       const origin = displayedBase(originId);
-      const title = [tr("counterPart", part.index, part.total), current && tr("selectedPart")];
+      const title = [partLabel(part), current && tr("selectedPart")];
       const lines = [tr("aircraftCount", g.count, g.initial) + (g.state === "lost" ? " · " + tr("lostUnit") : ""),
         origin?.side === g.side && tr("counterOrigin", origin.name), ...partBases(g)];
       return "<li" + (current ? ' aria-current="true"' : "") + "><strong>" +
