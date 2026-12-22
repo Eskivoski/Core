@@ -67,8 +67,16 @@ commits and protect the external digest.
   references, each silhouette, the shared carrier shape and the shared
   `units/visual-profiles.json` file. That file stays byte-identical,
   including its unused palette entries. Unused unit files and their
-  artwork stay out. Both definitions must match
-  `b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de`.
+  artwork stay out. Both definitions must match the source manifest and
+  the same reviewed release below. Each runtime contains one definition.
+  Retain the matching Library separately for older saves. The standalone
+  Midway service does not load an external revision catalog.
+
+  | Midway version | Rules | Definition SHA-256 |
+  | --- | --- | --- |
+  | 1 | 1 | `b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de` |
+  | 4 (Draft v17) | 3 | `e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279` |
+
 - Packaging does not start the service or test the browser dependency
   graph. Test `node Core/server/midway-service.cjs` with the final inventories,
   separate configuration and private data, then run the two-player
@@ -84,6 +92,9 @@ supporting hard links and directory links or Windows junctions.
 ```powershell
 $env:TEMP = $env:TMP = $env:TMPDIR = $scratch
 $env:L03_SOURCE = (Resolve-Path $wave13).Path
+# Include the reviewed Draft v17 V05 export when checking the new release.
+$env:L03_V17_SOURCE = (Resolve-Path $source).Path
+$env:L03_V17_SHA256 = $sourceHash
 node --test --test-concurrency=1 tests/l03-midway-release.cjs
 if ($LASTEXITCODE) { throw "L03 checks failed" }
 ```

@@ -12,33 +12,73 @@ const { createSimulation } = require("../server/adapters/midway-1942/simulation.
 const library = process.env.LIBRARY_DIR || path.resolve(__dirname, "../../Library");
 const scenario = loadScenario(library, "midway-1942");
 
-test("Midway with only the airfield and its 12 groups fails before server startup", t => {
-  const copy = fs.mkdtempSync(path.join(os.tmpdir(), "midway-no-ships-"));
+function copyLibrary(t) {
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), "midway-roster-"));
   t.after(() => fs.rmSync(copy, { recursive: true, force: true }));
   for (const dir of ["units", "scenarios", "assets"]) {
     if (fs.existsSync(path.join(library, dir))) {
       fs.cpSync(path.join(library, dir), path.join(copy, dir), { recursive: true });
     }
   }
-  const deployment = structuredClone(scenario.deployment);
-  deployment.surface = deployment.surface.filter(entry => entry.id === "midway");
-  deployment.groups = deployment.groups.filter(group => group.base === "midway");
-  assert.equal(deployment.groups.length, 12);
-  fs.writeFileSync(path.join(copy, "scenarios/midway-1942/deployment/units.json"), JSON.stringify(deployment));
+  return copy;
+}
 
-  // Previously every([]) gave US victory and both scores were NaN at minute 0.25.
-  const loaded = loadScenario(copy, "midway-1942");
-  const error = /Midway full .*requires a carrier for jp/;
-  assert.throws(() => createSimulation(loaded), error);
+function checkStartupFailure(library, error) {
   const server = spawnSync(process.execPath, [require.resolve("../server/server.cjs")], {
-    env: { ...process.env, LIBRARY_DIR: copy, SCENARIO_ID: "midway-1942", MIDWAY_ACCESS_FILE: "",
-      DATA_DIR: path.join(copy, "saves"), PORT: "0" },
+    env: { ...process.env, LIBRARY_DIR: library, SCENARIO_ID: "midway-1942", SCENARIO_CATALOG_FILE: "",
+      MIDWAY_ACCESS_FILE: "", DATA_DIR: path.join(library, "saves"), HOST: "127.0.0.1", PORT: "0" },
     encoding: "utf8", timeout: 5000
   });
   assert.equal(server.status, 1, server.stderr);
   assert.match(server.stderr, error);
   assert.doesNotMatch(server.stdout, /listening/);
-  assert.equal(fs.existsSync(path.join(copy, "saves")), false);
+  assert.equal(fs.existsSync(path.join(library, "saves")), false);
+}
+
+test("Midway with only the airfield and its 12 groups fails before server startup", t => {
+  const copy = copyLibrary(t);
+  const { surface, groups, ...deployment } = structuredClone(scenario.deployment);
+  deployment.surface = surface.filter(entry => entry.id === "midway");
+  deployment.groups = groups.filter(group => group.base === "midway");
+  assert.equal(deployment.groups.length, 12);
+  const directory = path.join(copy, "scenarios/midway-1942/deployment");
+  fs.writeFileSync(path.join(directory, "units.json"), JSON.stringify(deployment));
+  const roleFile = path.join(directory, "roles.json");
+  if (fs.existsSync(roleFile)) {
+    const roles = JSON.parse(fs.readFileSync(roleFile, "utf8"));
+    if (roles.instanceOverrides) {
+      const retained = new Set([...deployment.surface, ...deployment.groups].map(entry => entry.id));
+      for (const { id } of [...surface, ...groups]) {
+        if (!retained.has(id)) delete roles.instanceOverrides[id];
+      }
+      fs.writeFileSync(roleFile, JSON.stringify(roles));
+    }
+  }
+
+  // Previously every([]) gave US victory and both scores were NaN at minute 0.25.
+  const loaded = loadScenario(copy, "midway-1942");
+  const error = /Midway full .*requires a carrier for jp/;
+  assert.throws(() => createSimulation(loaded), error);
+  checkStartupFailure(copy, error);
+});
+
+test("Midway rejects a role override for a missing instance before server startup", t => {
+  const copy = copyLibrary(t);
+  const catalog = path.join(copy, "units/roles.json");
+  if (!fs.existsSync(catalog)) {
+    fs.writeFileSync(catalog, JSON.stringify({ schemaVersion: 1, families: {}, models: {} }));
+  }
+  const file = path.join(copy, "scenarios/midway-1942/deployment/roles.json");
+  const roles = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) :
+    { schemaVersion: 1, scenarioId: "midway-1942" };
+  const id = "missing-test-instance";
+  assert.ok(!scenario.elements.has("midway-1942.instance." + id));
+  roles.instanceOverrides = { ...roles.instanceOverrides, [id]: { primaryRole: "reconnaissance" } };
+  fs.writeFileSync(file, JSON.stringify(roles));
+
+  const error = /Unknown role instance: missing-test-instance\b/;
+  assert.throws(() => loadScenario(copy, "midway-1942"), error);
+  checkStartupFailure(copy, error);
 });
 
 for (const side of ["jp", "us"]) {

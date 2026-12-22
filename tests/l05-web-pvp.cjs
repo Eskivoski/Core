@@ -7,6 +7,7 @@ const { chromium } = require("playwright");
 const { service, definition, prefix } = require("./fixtures/l05/service.cjs");
 
 const fast = process.env.L05_FAST === "1";
+const v17 = process.env.L05_V17 === "1";
 const organization = process.env.MIDWAY_REMOTE_ORGANIZATION === "1";
 const grouping = process.env.MIDWAY_REMOTE_GROUPING === "1";
 // Organization records deployment before the regular minute-zero frame.
@@ -16,6 +17,18 @@ const mobile = { width: 390, height: 844 };
 const frame = page => page.frameLocator("[data-demo-frame]");
 const sideName = { us: "United States", jp: "Japan" };
 const scenario = "midway-1942";
+const kate = "kaga-kate-1";
+const zero = "kaga-zero-1";
+const wildcat = "yorktown-wildcat-1";
+const catalina = "midway-pby-1";
+const orderButton = (scope, key) => scope.locator('#actions button[data-key="' + key + '"]');
+
+async function selectFlight(scope, base, id) {
+  await scope.locator("#tab-units").click();
+  const row = scope.locator('#fleet button[data-key="' + id + '"]');
+  if (!await row.isVisible()) await scope.locator('#fleet button[data-key="expand-' + base + '"]').click();
+  await row.press("Enter");
+}
 
 async function profile(browser, origin, issues) {
   const context = await browser.newContext({ locale: "en-US", viewport: desktop,
@@ -149,6 +162,47 @@ async function course(page, view, key, fraction) {
   assert.equal(result.game.bases[key].route.length, 1);
 }
 
+async function airMissions(host, guest, us, jp) {
+  const order = (page, action) => responseTo(page, "orden", action);
+  const command = (page, scope, key) => order(page, () => orderButton(scope, key).press("Enter"));
+  await selectFlight(jp, "kaga", kate);
+  assert.deepEqual((await command(guest, jp, "flightLevel-1")).accepted, [kate]);
+  assert.deepEqual((await command(guest, jp, "flightMaximum")).accepted, [kate]);
+  const val = "kaga-val-1";
+  await jp.locator('#fleet button[data-key="' + val + '"]').click({ modifiers: ["Shift"] });
+  await orderButton(jp, "attack").press("Enter");
+  const strike = await order(guest, () => jp.locator('#contacts button[data-key="midway"]').press("Enter"));
+  assert.deepEqual(strike.accepted, [kate, val]);
+  assert.ok(strike.game.flights[kate].package != null);
+  const priority = await command(guest, jp, "launchPriority");
+  assert.equal(priority.game.flights[kate].launchPriority, true);
+  await jp.locator('#actions [data-key="launchPriority"][aria-pressed="true"]').waitFor();
+
+  await selectFlight(jp, "kaga", zero);
+  await orderButton(jp, "escort").press("Enter");
+  const escort = await order(guest, () => jp.locator('#fleet button[data-key="' + kate + '"]').press("Enter"));
+  assert.deepEqual(escort.accepted, [zero]);
+  assert.equal(escort.game.flights[zero].order.escortPackage, strike.game.flights[kate].package);
+
+  await selectFlight(us, "yorktown", wildcat);
+  await orderButton(us, "flightLevel-0").waitFor();
+  const patrol = await command(host, us, "patrol");
+  assert.deepEqual(patrol.accepted, [wildcat]);
+  assert.equal(patrol.game.flights[wildcat].order.kind, "patrol");
+  assert.ok(!patrol.game.flights[kate] && !priority.game.flights[wildcat]);
+
+  await selectFlight(us, "midway", catalina);
+  await orderButton(us, "route").press("Enter");
+  for (const [x, y] of [[5, 5], [270, 195], [5, 195]]) {
+    await orderButton(us, "waypoint-coordinates").press("Enter");
+    await us.locator('#chart-point input[name="x"]').fill(String(x));
+    await us.locator('#chart-point input[name="y"]').fill(String(y));
+    await us.locator("#chart-point-submit").click();
+  }
+  await us.locator("#selection-detail").filter({ hasText: "Estimated fuel is insufficient for the return." }).waitFor();
+  assert.deepEqual((await command(host, us, "confirm")).accepted, [catalina]);
+}
+
 async function roster(view, side) {
   const factions = await view.locator("#fleet [data-faction]").evaluateAll(nodes =>
     [...new Set(nodes.map(node => node.dataset.faction))]);
@@ -184,6 +238,17 @@ async function review(page, side, id) {
   assert.equal(replay.frames.length, lastIndex + 1);
   assert.equal(replay.frames[0].time, 0);
   assert.ok(replay.frames.slice(-421).every((f, index) => f.time === index));
+  if (v17) {
+    const strike = replay.frames.flatMap(f => f.flights)
+      .find(g => g.id === kate && g.payload === "bombs" && g.maxSpeed && g.state === "air");
+    assert.ok(strike);
+    assert.ok(replay.reports.some(report => report.side === "jp" &&
+      ["evStrike", "evStrikeDestroyedBase"].includes(report.key) &&
+      report.args[0]?.title === strike.name.title && report.args[0]?.number === strike.name.number));
+    assert.ok(replay.frames.some(f => f.flights.some(g => g.id === zero && g.airborne.some(e => e.kind === "escort"))));
+    assert.ok(replay.frames.some(f => f.flights.some(g => g.id === wildcat && g.flightLevel === 2 &&
+      g.airborne.some(e => e.kind === "patrol" && e.ammo === 10 && e.levelChangeAt > f.time))));
+  }
   return createHash("sha256").update(JSON.stringify(replay)).digest("hex");
 }
 
@@ -413,6 +478,10 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   await course(guest, jp, "akagi", 0.35);
   assert.equal((await view(host, "us")).game.time, paused.game.time);
   assert.equal((await view(guest, "jp")).game.time, paused.game.time);
+  if (v17) {
+    step("Browser flight orders for both seats and an advisory search fuel warning");
+    await airMissions(host, guest, us, jp);
+  }
   await agree(host, guest, jp, false);
 
   async function listed(page, side, phase = "Paused") {
@@ -427,6 +496,19 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
     return link;
   }
 
+  if (v17) {
+    step("Private payload, ammunition and an in-flight altitude change");
+    await selectFlight(jp, "kaga", kate);
+    await jp.locator("#selection-detail").filter({ hasText: "Payload: bombs" }).waitFor({ timeout: 90000 });
+    await selectFlight(us, "yorktown", wildcat);
+    await us.locator("#selection-detail").filter({ hasText: "Current altitude: Low" }).waitFor();
+    const change = await responseTo(host, "orden", () => orderButton(us, "flightLevel-2").press("Enter"));
+    assert.deepEqual(change.accepted, [wildcat]);
+    const flight = change.game.flights[wildcat].elements[0];
+    assert.equal(flight.ammo, 10);
+    assert.equal(flight.levelTarget, 2);
+    assert.ok(flight.levelChangeAt > change.game.time);
+  }
   step("Guest disconnect, automatic pause and My Games");
   await guest.goto("about:blank");
   await us.locator("#room-status").filter({ hasText: "Opponent disconnected" }).waitFor({ timeout: 25000 });
@@ -442,6 +524,14 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   const saved = { us: await view(host, "us"), jp: await view(guest, "jp") };
   assert.equal(saved.jp.game.time, disconnected.game.time);
   assert.equal(saved.jp.paused, true);
+  if (v17) {
+    const flight = saved.us.game.flights[wildcat];
+    assert.equal(flight.flightLevel, 2);
+    assert.equal(flight.elements[0].ammo, 10);
+    assert.ok(flight.elements[0].levelChangeAt > saved.us.game.time);
+    assert.equal(saved.jp.game.flights[kate].payload, "bombs");
+    assert.ok(!saved.jp.game.flights[wildcat] && !saved.us.game.flights[kate]);
+  }
   await websiteGames(host);
   await listed(host, "us");
   step("Return link for the assigned guest only");
@@ -511,8 +601,19 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
     assert.deepEqual(state.invitationQuota, saved[side].invitationQuota);
   }
 
+  if (v17) {
+    step("Recovered flight observations, recall and resume controls");
+    await selectFlight(us, "yorktown", wildcat);
+    await us.locator("#selection-detail").filter({ hasText: /next level in/ }).waitFor();
+    await selectFlight(jp, "kaga", kate);
+    await jp.locator("#selection-detail").filter({ hasText: "Payload: bombs" }).waitFor();
+  }
   step("Resume to minute 420 with " + (fast ? "assisted scheduling" : "normal scheduling"));
   await agree(host, guest, jp, false);
+  if (v17) {
+    const recall = await responseTo(host, "orden", () => orderButton(us, "return").press("Enter"));
+    assert.deepEqual(recall.accepted, [wildcat]);
+  }
   if (!fast) {
     for (const hour of ["05", "06", "07", "08", "09", "10", "11"]) {
       for (const scope of [us, jp]) {

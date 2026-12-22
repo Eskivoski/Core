@@ -20,7 +20,7 @@ function supportsLegacy({ deployment, counters, ...content }) {
 
 const isRecord = value => Boolean(value && Object.getPrototypeOf(value) === Object.prototype);
 
-function validState(state, mode, { deployment, units }, retired) {
+function validState(state, mode, { deployment, units }, retired, engine) {
   if (!isRecord(state) || !["setup", "play", "end"].includes(state.phase) || !Number.isFinite(state.time) ||
       state.demo !== (mode === "demo") || !Number.isInteger(state.randomState) ||
       !isRecord(state.bases) || !isRecord(state.flights)) return false;
@@ -43,11 +43,38 @@ function validState(state, mode, { deployment, units }, retired) {
   }) && Object.entries(state.flights).every(([id, group]) =>
     isRecord(group) && group.id === id && Array.isArray(group.elements) &&
     sides.includes(group.side) && state.bases[group.origin]?.side === group.side &&
-    state.bases[group.base]?.side === group.side && group.home === group.base) &&
+    state.bases[group.base]?.side === group.side &&
+    (engine.draftMissions ? state.bases[group.home]?.side === group.side : group.home === group.base)) &&
     isRecord(state.midwayIntel) && isRecord(state.intel) && isRecord(state.events) &&
     isRecord(state.airContactNumbers) && sides.every(side =>
       isRecord(state.intel[side]) && Array.isArray(state.events[side]) && state.airContactNumbers[side] instanceof Map) &&
     Array.isArray(state.engagements) && Array.isArray(state.reports) && Array.isArray(state.audit);
+}
+
+function validFlightProfiles({ flights, time }) {
+  const validLevel = level => Number.isInteger(level) && level >= 0 && level <= 2;
+  return Object.values(flights).every(g =>
+    (!Object.hasOwn(g, "flightLevel") || validLevel(g.flightLevel)) &&
+    (!Object.hasOwn(g, "maxSpeed") || typeof g.maxSpeed === "boolean") &&
+    g.elements.every(e => isRecord(e) && validLevel(e.level) && validLevel(e.levelTarget) &&
+      Number.isFinite(e.fuel) && e.fuel >= 0 &&
+      (e.levelChangeAt === null ? e.level === e.levelTarget :
+        e.level !== e.levelTarget && Number.isFinite(e.levelChangeAt) &&
+        (e.status !== "air" || e.engagement || e.levelChangeAt >= time) && e.levelChangeAt <= time + 3)));
+}
+
+function validMissionState(state, engine) {
+  const validAmmo = ammo => Number.isFinite(ammo) && ammo >= 0 && ammo <= engine.fighterAmmo;
+  return Object.values(state.flights).every(g =>
+    (!Object.hasOwn(g, "payload") || (g.type === "kate" && ["bombs", "torpedo"].includes(g.payload))) &&
+    (!Object.hasOwn(g, "serviceAmmo") || (engine.TYPES[g.type].fighter && validAmmo(g.serviceAmmo))) &&
+    (g.state !== "service" || (Number.isFinite(g.serviceRemaining) && g.serviceRemaining >= 0)) &&
+    g.elements.every(e => !engine.TYPES[g.type].fighter || validAmmo(e.ammo))) &&
+    state.engagements.every(fight => isRecord(fight) && Number.isFinite(fight.startedAt) &&
+      fight.startedAt <= state.time && Number.isFinite(fight.until) && fight.until > state.time &&
+      typeof fight.defenderArmed === "boolean" &&
+      [fight.a, fight.d, ...(fight.escort ? [fight.escort] : [])].every(e =>
+        e?.engagement === fight && state.flights[e.group]?.elements.includes(e)));
 }
 
 function validAirWaves(state, engine, retired) {
@@ -61,7 +88,8 @@ function validAirWaves(state, engine, retired) {
         typeof wave.withdrawing !== "boolean" || !Array.isArray(wave.ids) || !wave.ids.length ||
         wave.ids.length > 100 || new Set(wave.ids).size !== wave.ids.length ||
         !Array.isArray(wave.route) || wave.route.length > 33 || ![...wave.route].every(point) ||
-        (Object.hasOwn(wave, "meeting") && !point(wave.meeting))) return false;
+        (Object.hasOwn(wave, "meeting") && !point(wave.meeting)) ||
+        (Object.hasOwn(wave, "firstMeeting") && (!engine.draftMissions || !point(wave.firstMeeting)))) return false;
     const side = sides.find(candidate => key === candidate + ":" + wave.wave);
     if (!side || !Number.isSafeInteger(nextWave?.[side]) || wave.wave >= nextWave[side]) return false;
     const roster = wave.ids.map(id => typeof id === "string" && (Object.hasOwn(flights, id) ? flights[id] : retired?.get(id)));
@@ -75,8 +103,13 @@ function validAirWaves(state, engine, retired) {
         !Number.isFinite(startedAt) || startedAt < 0 || startedAt > time) return false;
     const members = roster.map((g, index) => {
       const approach = plan.approaches[index];
-      return approach?.id === g.id && point(approach.origin)
-        ? { id: g.id, pos: approach.origin, speed: engine.TYPES[g.type].speed } : null;
+      const legalSpeeds = [engine.flightPerformance({ type: g.type }).speed];
+      if (engine.draftFlight) {
+        legalSpeeds.push(engine.flightPerformance({ type: g.type, maxSpeed: true }, 0, true).speed,
+          engine.flightPerformance({ type: g.type, maxSpeed: true }).speed);
+      }
+      return approach?.id === g.id && point(approach.origin) && legalSpeeds.includes(approach.speed)
+        ? { id: g.id, pos: approach.origin, speed: approach.speed } : null;
     });
     if (members.includes(null)) return false;
     const expected = planFormationRoute({ members, waypoints: wave.route, resolveLeg: () => [] });
@@ -147,13 +180,15 @@ function createRecovery(scenario, engine, validateOrganization) {
     }
     const retired = validateOrganization?.({ scenario, engine }, room);
     if (!scenario.manifest.modes.includes(room.mode) || !sides.includes(room.hostSide) ||
-        !isRecord(room.seats?.[room.hostSide]) || !validState(room.state, room.mode, scenario, retired)) {
+        !isRecord(room.seats?.[room.hostSide]) || !validState(room.state, room.mode, scenario, retired, engine)) {
       throw new Error("Invalid Midway room or state for this definition");
     }
     if ((!validateOrganization && (Object.hasOwn(room.state, "taskForces") ||
         Object.hasOwn(room.state, "nextTaskForce"))) || !engine.taskForces.valid(room.state, sides)) {
       throw new Error("Invalid Midway task forces");
     }
+    if (engine.draftFlight && !validFlightProfiles(room.state)) throw new Error("Invalid Midway flight profiles");
+    if (engine.draftMissions && !validMissionState(room.state, engine)) throw new Error("Invalid Midway mission state");
     if (!validAirWaves(room.state, engine, retired)) throw new Error("Invalid Midway air waves");
     if (!validHistory(room.history, room.state, scenario.deployment, retired, engine)) throw new Error("Invalid Midway replay history");
     engine.attachRandom(room.state);

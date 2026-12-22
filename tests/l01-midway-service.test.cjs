@@ -11,11 +11,12 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { library: defaultLibrary, midway } = require("./scenario-fixture.cjs");
 const { loadScenario } = require("../server/scenario-content.cjs");
+const { definitionFor } = require("../server/room-format.cjs");
 const files = require("../scripts/midway-runtime-files.json");
 
 const prefix = "/play/midway";
 const library = process.env.M04_LIBRARY_DIR || defaultLibrary;
-const definition = "b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de";
+const definition = definitionFor(loadScenario(library, midway)).sha256;
 const write = (file, value) => fs.writeFileSync(file, JSON.stringify(value), { mode: 0o600 });
 
 function snapshot(root) {

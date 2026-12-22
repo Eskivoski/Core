@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const v8 = require("node:v8");
-const { fixture, midway } = require("./scenario-fixture.cjs");
+const { chartFlightFields, fixture, midway } = require("./scenario-fixture.cjs");
 
 const root = path.join(__dirname, "..");
 const output = process.env.B02_OUTPUT;
@@ -48,7 +48,7 @@ async function denseRooms(t) {
         point(137 + (i % 5) * 2, 99 + i % 4);
       g.state = "air";
       g.order = null;
-      g.elements = [{ id: g.id + "e1", group: g.id, status: "air", pos, heading: i * .38, count: g.count,
+      g.elements = [{ id: g.id + "e1", group: g.id, status: "air", ...chartFlightFields(saved, g), pos, heading: i * .38, count: g.count,
         fuel: 80, kind: "patrol", route: [], returning: false, engagement: g.id === parentId ? {} : null }];
     });
     s.intel.us = {

@@ -8,7 +8,12 @@ const { createCatalog } = require("../server/scenario-catalog.cjs");
 const { instances } = require("../server/adapters/midway-1942/content.cjs");
 
 const format = "eskivoski.midway.runtime.v1";
-const canonical = "b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de";
+// Only reviewed release definitions are eligible, even if a candidate
+// supplies a consistent manifest for a different simulation.
+const releases = new Map([
+  [1, { rulesVersion: 1, sha256: "b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de" }],
+  [4, { rulesVersion: 3, sha256: "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279" }]
+]);
 const inventory = "scripts/midway-runtime-files.json";
 const settings = "Website/midway-settings.js";
 const installedSettings = "Website/pilot-settings.js";
@@ -130,7 +135,11 @@ function selectLibrary(root, files, expected) {
 
   // Use only the operator's trusted Core, even when checking a complete V05.
   const { metadata } = createCatalog({ library: path.join(root, "Library") }).main.current.format;
-  if (metadata.definition.sha256 !== canonical || !same(metadata, expected)) fail("Unexpected Midway definition or format");
+  const release = releases.get(metadata.scenario.version);
+  if (!release || metadata.scenario.rulesVersion !== release.rulesVersion ||
+      metadata.definition.sha256 !== release.sha256 || !same(metadata, expected)) {
+    fail("Unexpected Midway definition or format");
+  }
   return [...selected];
 }
 

@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const v8 = require("node:v8");
-const { fixture, midway } = require("./scenario-fixture.cjs");
+const { chartFlightFields, fixture, midway } = require("./scenario-fixture.cjs");
 
 const output = process.env.B05_OUTPUT;
 const flight = "yorktown-wildcat-1";
@@ -35,7 +35,7 @@ async function rooms(t) {
     s.bases.akagi.pos = { x: 180, y: 112 };
     const f = s.flights[flight];
     f.state = "air";
-    f.elements = [{ id: flight + "-1", group: flight, status: "air", pos: { x: 149, y: 106 },
+    f.elements = [{ id: flight + "-1", group: flight, status: "air", ...chartFlightFields(save, f), pos: { x: 149, y: 106 },
       heading: .8, count: f.count, fuel: 80, kind: "patrol", route: [], returning: false, engagement: null }];
     if (phase === "replay") {
       const frame = {

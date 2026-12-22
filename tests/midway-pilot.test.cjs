@@ -13,6 +13,7 @@ const v8 = require("node:v8");
 const { test } = require("node:test");
 const { digest } = require("../server/authorization/policy.cjs");
 const { loadScenario } = require("../server/scenario-content.cjs");
+const { definitionFor } = require("../server/room-format.cjs");
 const { createSimulation } = require("../server/adapters/midway-1942/simulation.cjs");
 const { projectCounters } = require("../server/adapters/midway-1942/counters.cjs");
 
@@ -454,7 +455,8 @@ test("Midway counters preserve separate Wildcat IDs and assignments through land
     // Let the engine close a dispersed group after its elements recover at two bases.
     second.state = "air";
     second.elements = ["yorktown", "enterprise"].map(landing => ({
-      status: "landed", count: second.count / 2, landing, serviceRemaining: 25, landedAt: game.time
+      status: "landed", count: second.count / 2, landing, serviceRemaining: 25, landedAt: game.time,
+      ...(engine.draftMissions ? { ammo: engine.fighterAmmo } : {})
     }));
     engine.tick(game);
     const detached = Object.values(game.flights).find(group => group.name.diverted);
@@ -463,7 +465,8 @@ test("Midway counters preserve separate Wildcat IDs and assignments through land
     assert.equal(parts.get(detached.id).part, undefined);
     assert.equal(parts.get(detached.id).entryId, second.id);
     assert.equal(parts.get(detached.id).originId, "yorktown");
-    assert.equal(parts.get(detached.id).assignmentId, "enterprise");
+    assert.equal(detached.base, "enterprise");
+    assert.equal(parts.get(detached.id).assignmentId, engine.draftMissions ? "yorktown" : "enterprise");
     assert.equal(parts.get(detached.id).profile.id, original.profile.id);
     assert.equal(parts.get(first.id).part, undefined);
   });
@@ -541,9 +544,9 @@ test("the IC 004 ZIP's actual binary saves resume with their original seat and a
   });
 
 test("the extracted IC 004 and the Library-backed pilot reach the same final state in all modes",
-  { skip: !process.env.MIDWAY_LEGACY_SERVER, timeout: 15000 }, () => {
+  { skip: !process.env.MIDWAY_LEGACY_SERVER, timeout: 15000 }, t => {
     const original = require(path.join(path.dirname(process.env.MIDWAY_LEGACY_SERVER), "simulation.cjs")).engine;
-    const pilot = createSimulation(loadScenario(library, scenarioId)).engine;
+    const pilot = createSimulation(loadScenario(legacyLibrary(t), scenarioId)).engine;
     function run(engine, demo, human, computerSide) {
       let seed = 1642;
       const rng = () => {
@@ -567,6 +570,12 @@ test("the extracted IC 004 and the Library-backed pilot reach the same final sta
   });
 
 test("three modes use isolated access rules, and saved seats survive restart and base-path migration", { timeout: 20000 }, async t => {
+  const activeScenario = loadScenario(library, scenarioId);
+  const { id, version, ruleset, rulesVersion } = activeScenario.manifest;
+  const activeIdentity = { id, version, ruleset, rulesVersion };
+  const activeDefinition = definitionFor(activeScenario);
+  const compatible = legacyLibrary(t);
+  const legacyDefinition = definitionFor(loadScenario(compatible, scenarioId));
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "midway-access-"));
   const file = path.join(dataDir, "access.json");
   const fixture = {
@@ -608,7 +617,8 @@ test("three modes use isolated access rules, and saved seats survive restart and
     const api = "/api/partida/" + id;
     const hostSeat = [account, cookie(response)];
     const state = await (await request(server, api + "/estado", { cookies: hostSeat })).json();
-    assert.deepEqual(state.scenario, { id: scenarioId, version: 1, ruleset: "aeronaval.midway", rulesVersion: 1 });
+    assert.deepEqual(state.scenario, activeIdentity);
+    assert.deepEqual(state.definition, activeDefinition);
     if (rooms.pvp && mode === "pvp") {
       const wrongRoom = await request(server, api + "/entrar", {
         data: { invite: rooms.pvp.invite }, cookies: [guest]
@@ -618,7 +628,7 @@ test("three modes use isolated access rules, and saved seats survive restart and
     }
     const ready = await action(server, api, hostSeat, state, { kind: "ready" });
     assert.equal(ready.status, 200);
-    rooms[mode] = { api, id, hostSeat };
+    rooms[mode] = { api, hostSeat, definition: activeDefinition };
     if (mode === "pvp") {
       const invite = state.invite;
       rooms.pvp.invite = invite;
@@ -626,8 +636,7 @@ test("three modes use isolated access rules, and saved seats survive restart and
       assert.equal(join.status, 200);
       const guestSeat = [guest, cookie(join)];
       const guestState = await join.json();
-      const historical = loadScenario(library, scenarioId).counters;
-      if (historical.size) {
+      if (activeScenario.counters.size) {
         assert.equal(state.game.flights["yorktown-wildcat-1"].counter.designation, "VF-3");
         assert.equal(guestState.game.flights["akagi-zero-1"].counter.designation, "A6M2");
         assert.equal(guestState.game.bases.midway.counter, undefined);
@@ -645,8 +654,19 @@ test("three modes use isolated access rules, and saved seats survive restart and
   }
 
   await server.stop();
-  // Model the previous deployed .bin format, which had no account bindings or scenario metadata.
-  const legacyFile = path.join(dataDir, rooms.demo.id + ".bin");
+  // Create the pre-versioned demo with its own historical definition.
+  server = await start(file, dataDir, "", "", undefined, { LIBRARY_DIR: compatible });
+  const created = await createRoom(server, "demo", free);
+  assert.equal(created.status, 201);
+  const { id: legacyId } = await created.json();
+  const legacyApi = "/api/partida/" + legacyId;
+  const legacySeat = [free, cookie(created)];
+  const legacyState = await (await request(server, legacyApi + "/estado", { cookies: legacySeat })).json();
+  assert.deepEqual(legacyState.definition, legacyDefinition);
+  assert.equal((await action(server, legacyApi, legacySeat, legacyState, { kind: "ready" })).status, 200);
+  await server.stop();
+
+  const legacyFile = path.join(dataDir, legacyId + ".bin");
   const legacy = v8.deserialize(fs.readFileSync(legacyFile));
   delete legacy.players;
   delete legacy.scenario;
@@ -654,19 +674,19 @@ test("three modes use isolated access rules, and saved seats survive restart and
   delete legacy.saveVersion;
   delete legacy.historyVersion;
   fs.writeFileSync(legacyFile, v8.serialize(legacy));
-  const compatible = legacyLibrary(t);
   const catalog = path.join(dataDir, "catalog.json");
   fs.writeFileSync(catalog, JSON.stringify([{ id: scenarioId, launchBase: "./",
     previousLibraries: compatible === library ? [] : [compatible] }]));
   server = await start(file, dataDir, "/play", "/", undefined, { SCENARIO_CATALOG_FILE: catalog });
-  const legacyAccess = await request(server, rooms.demo.api + "/migrar", {
-    oldPath: true, data: {}, cookies: rooms.demo.hostSeat
+  const legacyAccess = await request(server, legacyApi + "/migrar", {
+    oldPath: true, data: {}, cookies: legacySeat
   });
   assert.equal(legacyAccess.status, 403);
-  fixture.legacyRooms = { [rooms.demo.id]: { us: "acct-free" } };
+  fixture.legacyRooms = { [legacyId]: { us: "acct-free" } };
   saveFixture();
 
-  for (const { api, hostSeat, guestSeat } of Object.values(rooms)) {
+  const legacyRoom = { api: legacyApi, hostSeat: legacySeat, definition: legacyDefinition };
+  for (const { api, hostSeat, guestSeat, definition } of [...Object.values(rooms), legacyRoom]) {
     let active;
     for (const seat of [hostSeat, guestSeat].filter(Boolean)) {
       const migrated = await request(server, api + "/migrar", { oldPath: true, data: {}, cookies: seat });
@@ -675,6 +695,7 @@ test("three modes use isolated access rules, and saved seats survive restart and
       const resumed = await request(server, api + "/estado", { cookies: [seat[0], cookie(migrated)] });
       assert.equal(resumed.status, 200);
       const snapshot = await resumed.json();
+      assert.deepEqual(snapshot.definition, definition);
       assert.equal(snapshot.game.phase, "play");
       assert.equal(snapshot.paused, true);
       if (seat === hostSeat) active = snapshot;

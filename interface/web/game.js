@@ -9,6 +9,7 @@
   const baseOf = side => side === "us" ? "yorktown" : "akagi";
   const isBase = id => Object.hasOwn(game.bases, id);
   const roster = () => Object.values(game.flights).filter(g => g.side === game.human);
+  const flightLevels = ["lowFlightLevel", "mediumFlightLevel", "highFlightLevel"];
   let fleetOrder = [], draggedBase = null;
   const bases = () => Object.values(game.bases).filter(b => b.side === game.human);
   const palette = getComputedStyle(canvas);
@@ -178,7 +179,7 @@
       if (unit.state === "air" || unit.state === "lost") return "";
       const base = displayedBase(unit.base);
       if (!base || base.side !== unit.side || !(base.hp > 0)) return "";
-      if (unit.state === "service" && !unit.serviceBlocked && (!base.island || base.installations > 0)) {
+      if (unit.state === "service" && !(replay ? unit.serviceBlocked : M.serviceBlocked(view, base))) {
         key = "counterService";
         deadline = unit.until;
       } else if (unit.state === "launching" && M.facility(view, base)) {
@@ -366,7 +367,7 @@
     if (g.firstLaunchAt > game.time && g.sorties === 0) return tr("availableAt", time(g.firstLaunchAt));
     if (g.state === "lost") return tr("lostUnit");
     if (g.state === "service") {
-      if (game.bases[g.base].island && game.bases[g.base].installations <= 0) return tr("serviceBlocked");
+      if (M.serviceBlocked(game, game.bases[g.base])) return tr("serviceBlocked");
       const service = tr(g.order ? "queued" : "rearming", rearmTimer(g.until - game.time));
       return g.order?.kind === "transfer" ? transferStatus(g) + " · " + service : service;
     }
@@ -571,8 +572,10 @@
       renderSelectionTitle(unitName(ship?.name) || (flight ? groupName(flight.name) : tr("ordersPane")), ship ?? flight);
       showSelectionDetail(ship ?
         (ship.hp <= 0 ? tr(ship.island ? "baseDestroyed" : "sunk") : tr(ship.island ? "facilities" : "hull", Math.ceil(ship.island ? M.installationsPercent(ship) : ship.hp))) :
-        flight ? tr(flight.state === "air" ? "airborne" :
-          flight.state === "lost" ? "lostUnit" : "replayOnBase") : tr("selectUnit"), flight);
+        flight ? [tr(flight.state === "air" ? "airborne" : flight.state === "lost" ? "lostUnit" :
+          flight.serviceBlocked ? "serviceBlocked" : flight.state === "service" ? "rearming" : "replayOnBase",
+          rearmTimer(flight.until - replay.time)), ...flightObservations(flight, flight.airborne, replay.time)] :
+          tr("selectUnit"), flight);
       $("feedback").hidden = true;
       updateHTML($("actions"), "");
       return;
@@ -1001,6 +1004,25 @@
     else sendOrganization(proposal.cmd);
   });
 
+  function flightControls(groups) {
+    if (!M.draftFlight) return "";
+    const owned = groups.filter(g => g.side === game.human && g.count > 0);
+    if (!owned.length) return "";
+    const option = (key, label, active) =>
+      '<button type="button" data-key="' + key + '" aria-pressed="' + active + '">' + esc(tr(label)) + '</button>';
+    const controls = (label, buttons) =>
+      '<div class="controls flight-controls" role="group" aria-label="' + esc(tr(label)) + '">' + buttons.join("") + '</div>';
+    const levels = flightLevels.map((label, level) =>
+      option("flightLevel-" + level, label, owned.every(g => g.flightLevel === level)));
+    const powers = [false, true].map(maxSpeed =>
+      option(maxSpeed ? "flightMaximum" : "flightCruise", maxSpeed ? "flightMaximum" : "flightCruise",
+        owned.every(g => g.maxSpeed === maxSpeed)));
+    const unit = owned[0];
+    const priority = groups.length === 1 && M.canPrioritizeLaunch(game, game.human, unit)
+      ? option("launchPriority", "launchPriority", Boolean(unit.launchPriority)) : "";
+    return controls("flightAltitude", levels) + controls("flightPower", powers) + priority;
+  }
+
   function actions() {
     const groups = selectedGroups();
     const ships = selectedShips();
@@ -1037,8 +1059,9 @@
       addSearchControls();
       if (mode) commands.push(action("back"));
       renderSelectionTitle(title, selection.size === 1 ? (groups[0] ?? selected) : null);
-      showSelectionDetail(detail, g, !g?.opening);
-      updateHTML($("actions"), organizationButton() + commands.join(""));
+      showSelectionDetail([detail, ...(g ? flightObservations(g, [], game.time) : [])], g, !g?.opening);
+      updateHTML($("actions"), organizationButton() + commands.join("") +
+        (!room.ready[game.human] ? flightControls(groups) : ""));
       return;
     }
     if (ships.length > 1) {
@@ -1112,11 +1135,15 @@
       commands.push(action("confirm", riskConfirmed ? "confirmRisk" : "confirm"));
       commands.push(action("undo"));
     }
+    if (draft.length && groups.length && (searchMode() || routeMode())) {
+      const order = { kind: searchMode() ? "search" : "route", route: draft };
+      detail = [detail].flat().concat(flightForecast(groups, order));
+    }
     if (mode) commands.push(action("back"));
     renderSelectionTitle(title, selection.size === 1 ? (groups[0] ?? selected) : null);
     showSelectionDetail(detail, groups.length === 1 && !selected ? groups[0] : null);
     updateHTML($("actions"), !room?.waitingForResume && (game.phase === "play" || loss)
-      ? organizationButton() + commands.join("") : "");
+      ? organizationButton() + commands.join("") + flightControls(groups) : "");
   }
 
   function renderSelectionTitle(title, unit) {
@@ -1191,6 +1218,46 @@
     updateHTML($("selection-detail"), count + lines.map(esc).join(" · "));
   }
 
+  function flightObservations(g, airborne, now) {
+    if (!M.draftFlight || g.flightLevel === undefined || g.state === "lost") return [];
+    const level = index => tr(flightLevels[index]);
+    const lines = [
+      tr("flightSetting", level(g.flightLevel), tr(g.maxSpeed ? "flightMaximum" : "flightCruise"))
+    ];
+    if (g.state === "air") {
+      const levels = airborne.filter(e => e.level !== undefined).map(e => e.levelChangeAt != null
+        ? tr("flightChangingLevel", level(e.level), level(e.levelTarget), timer(e.levelChangeAt - now))
+        : level(e.level));
+      if (levels.length) lines.push(tr("flightCurrentLevel", [...new Set(levels)].join(" / ")));
+    }
+    if (M.draftMissions) {
+      if (g.payload) lines.push(tr(g.payload === "torpedo" ? "flightTorpedo" : "flightBombs"));
+      if (g.launchPriority) lines.push(tr("launchPrioritized"));
+      if (M.TYPES[g.type].fighter) {
+        const ammo = airborne.map(e => e.ammo).filter(Number.isFinite);
+        const remaining = g.state === "air" ? Math.min(...ammo) : g.serviceAmmo ?? M.fighterAmmo;
+        if (Number.isFinite(remaining)) lines.push(tr("flightAmmo", timer(remaining)));
+      }
+    }
+    return lines;
+  }
+
+  function flightForecast(groups, order) {
+    if (!M.draftFlight) return [];
+    const estimates = groups.filter(g => g.side === game.human && M.validOrder(game, g, order))
+      .map(g => order === g.order && Object.hasOwn(g, "routeEstimate")
+        ? g.routeEstimate : M.flightEstimate(game, g, order)).filter(Boolean);
+    if (!estimates.length) return [];
+    const eta = Math.max(...estimates.map(estimate => estimate.eta ?? Infinity));
+    const meeting = Math.max(...estimates.map(estimate => estimate.rendezvousEta ?? -1));
+    const margin = Math.min(...estimates.map(estimate => estimate.returnMargin ?? -Infinity));
+    return [
+      meeting > 0 && tr("flightMeetingEta", timer(meeting)),
+      Number.isFinite(eta) && tr("flightEta", timer(eta)),
+      margin < 0 ? tr("flightFuelWarning") : tr("returnMargin", timer(Math.floor(margin)))
+    ].filter(Boolean);
+  }
+
   function groupDetail(g) {
     const spec = M.TYPES[g.type];
     const active = g.elements.some(e => e.status === "air" && !e.returning);
@@ -1208,6 +1275,8 @@
       else if (target) overview += " · " + tr("escortTarget", groupName(target.name));
     }
     if (g.state === "lost") return [overview];
+    const flight = flightObservations(g, g.elements.filter(e => e.status === "air"), game.time);
+    const forecast = g.order && !draft.length ? flightForecast([g], g.order) : [];
     if (g.state === "air") {
       const f = g.elements.filter(e => e.status === "air");
       const fuel = Math.min(...f.map(e => e.fuel));
@@ -1219,28 +1288,28 @@
       for (const e of transfers) {
         const base = game.bases[e.target];
         if (e.noBaseReported || !base) continue;
-        const eta = M.rendezvous(base, e.pos, spec.speed).eta;
-        transferMargins.set(base, Math.min(transferMargins.get(base) ?? Infinity, e.fuel - eta));
+        const leg = M.flightRendezvous(game, g, e, base);
+        transferMargins.set(base, Math.min(transferMargins.get(base) ?? Infinity, e.fuel - M.legFuel(leg)));
       }
       const returningMargins = f.filter(e => !transfers.includes(e)).map(e => {
         const leg = M.reachable(game, g, e);
-        return leg ? e.fuel - leg.eta : -1;
+        return leg ? e.fuel - M.legFuel(leg) : -1;
       });
       const activePairs = f.length > 1 ? tr("activePairs", f.length) : "";
       const detection = spec.scout ? tr(f.length > 1 ? "scoutRadiusApprox" : "scoutRadius",
-        f[0]?.kind === "search" && !f[0].returning && f[0].orbitSince == null ? g.searchPattern?.radius ?? spec.sea : spec.sea) : "";
+        f.length ? M.navalDetectionRadius(g, f[0]) : spec.sea) : "";
       const estimates = [...transferMargins].map(([base, margin]) => margin < 0
         ? tr("transferUnreachable", base.name) : tr("transferMargin", base.name, timer(margin)));
       if (transfers.length && !transferMargins.size) estimates.push(tr("noRecoveryBase"));
-      if (returningMargins.length) {
+      if (returningMargins.length && !forecast.length) {
         const margin = Math.min(...returningMargins);
         estimates.push(margin < 0 ? tr(f.length === 1 ? "noRecoveryBase" : "noBaseGroup")
           : tr("returnMargin", timer(margin)));
       }
-      return [overview, tr("minimumFuel", timer(fuel)), ...estimates,
+      return [overview, ...flight, tr("minimumFuel", timer(fuel)), ...forecast, ...estimates,
         activePairs, transfers.length ? "" : originLost, detection].filter(Boolean);
     }
-    return [overview, tr("groupSpeed", spec.speed), tr("groupEndurance", spec.fuel),
+    return [overview, ...flight, ...forecast, tr("groupSpeed", M.flightPerformance(g).speed), tr("groupEndurance", spec.fuel),
       tr("groupRearm", spec.service)];
   }
 
@@ -2409,8 +2478,7 @@
           const color = factionColor[g.side];
           const pairScale = airborne.length > 1 ? marker * .82 : marker;
           for (const e of airborne) {
-            const searching = e.kind === "search" && !e.returning && e.orbitSince == null;
-            range(e.pos, (searching ? g.searchPattern?.radius : null) ?? M.TYPES[g.type].sea, "#496982", [4, 4]);
+            range(e.pos, M.navalDetectionRadius(g, e), "#496982", [4, 4]);
             if (e.returning && e.landing) {
               route([e.pos, game.bases[e.landing].pos], "#496982", true);
             } else if (e.kind === "follow" && !e.returning) {
@@ -2615,6 +2683,24 @@
   }
 
   async function action(key, trigger) {
+    if (key.startsWith("flightLevel-") || key === "flightCruise" || key === "flightMaximum") {
+      const affected = selectedGroups().filter(g => g.side === game.human && g.count > 0);
+      const profile = key.startsWith("flightLevel-") ? { level: Number(key.slice("flightLevel-".length)) } :
+        { maxSpeed: key === "flightMaximum" };
+      const reply = await remote({ kind: "flightProfile", ids: affected.map(g => g.id), ...profile });
+      const accepted = reply?.accepted ?? [];
+      notice = message(accepted.length ? "flightProfileUpdated" : "cannotOrder");
+      if (accepted.length) describePartialOrder(affected, accepted);
+      renderPanels();
+      return;
+    }
+    if (key === "launchPriority") {
+      const reply = await remote({ kind: "launchPriority", id: first() });
+      notice = message(reply ? "launchPrioritized" : "cannotOrder");
+      renderPanels();
+      if (document.activeElement === document.body && !$("feedback").hidden) $("feedback").focus();
+      return;
+    }
     if (key === "waypoint-coordinates" && (routeMode() || searchMode())) return openChartPoint("waypoint", trigger);
     if (key === "deploy-coordinates") return openChartPoint("deploy", trigger);
     if (key === "patrol-coordinates") return openChartPoint(mode, trigger);

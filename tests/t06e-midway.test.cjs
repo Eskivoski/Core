@@ -219,7 +219,8 @@ test("T06E a Midway diversion keeps its identity while only a human split gets p
   const flight = game.flights[first];
   flight.state = "air";
   flight.elements = ["yorktown", "midway"].map((landing, index) => ({
-    landing, count: index ? 6 : flight.count - 6, status: "landed", serviceRemaining: 25, landedAt: game.time
+    landing, count: index ? 6 : flight.count - 6, status: "landed", serviceRemaining: 25, landedAt: game.time,
+    ...(engine.draftMissions ? { ammo: engine.fighterAmmo } : {})
   }));
   engine.tick(game);
   const diverted = Object.values(game.flights).find(group => group.name.diverted);
@@ -227,7 +228,8 @@ test("T06E a Midway diversion keeps its identity while only a human split gets p
   assert.equal(native.get(first).part, undefined);
   assert.equal(native.get(diverted.id).part, undefined);
   assert.equal(native.get(diverted.id).entryId, first);
-  assert.equal(native.get(diverted.id).assignmentId, "midway");
+  assert.equal(diverted.base, "midway");
+  assert.equal(native.get(diverted.id).assignmentId, engine.draftMissions ? "yorktown" : "midway");
   assert.equal(projectCounters(scenario, [], [{ ...diverted, name: flight.name }]).size, 0);
 
   const [unit] = family(room.current("ada"));
