@@ -16,7 +16,9 @@ function observeCounters() {
     }
   };
   const ctx = CanvasRenderingContext2D.prototype;
-  const { fillRect, fillText, fill, roundRect, rect, arc } = ctx;
+  const { fillRect, fillText, fill, roundRect, rect, arc, drawImage } = ctx;
+  const stock = new WeakMap();
+  let stockCount = 0;
   window.navalPaint = [];
   ctx.fillRect = function (x, y, width, height) {
     if (this.canvas.id === "map" && x === 0 && y === 0 &&
@@ -51,6 +53,21 @@ function observeCounters() {
       window.navalPaint.push({ face: [x, y] });
     }
     return roundRect.apply(this, arguments);
+  };
+  ctx.drawImage = function (source, x, y) {
+    if (this.canvas.id === "map" && source.width === 68 && source.height === 65 && x === 0 && y === 0) {
+      if (!stock.has(source)) {
+        const { data } = source.getContext("2d").getImageData(0, 0, 68, 65);
+        const red = (x, y) => data[(y * 68 + x) * 4];
+        const mean = (x, y) => Array.from({ length: 8 }, (_, i) => red(x + i, y))
+          .reduce((sum, value) => sum + value, 0) / 8;
+        const grain = Math.max(...Array.from({ length: 8 }, (_, i) => Math.abs(red(27 + i, 28) - red(28 + i, 28))));
+        stock.set(source, { id: ++stockCount, grain, lit: mean(9, 12), shaded: mean(50, 49), edge: mean(27, 63) });
+      }
+      const { a, e, f } = this.getTransform();
+      window.navalPaint.push({ stock: stock.get(source), center: [e + 34 * a, f + 32 * a] });
+    }
+    return drawImage.apply(this, arguments);
   };
 }
 
@@ -104,7 +121,7 @@ test("Midway paints one surface counter per visible group or Task Force in live 
       }
     }
 
-    async function counter(page, label, type, count, number) {
+    async function counter(page, label, type, count, number, highContrast = false) {
       const control = page.getByRole("button", { name: label, exact: true });
       await control.waitFor({ timeout: 5000 });
       assert.equal(await control.count(), 1);
@@ -112,9 +129,16 @@ test("Midway paints one surface counter per visible group or Task Force in live 
       assert.ok(draw.silhouette, "The representative uses the catalog silhouette");
       const index = draw.paint.findIndex(entry => entry.shape === draw.silhouette);
       assert.ok(index > 0, "The expected hull was drawn");
-      const shadow = draw.paint.findLastIndex((entry, i) => i < index && entry.face?.[1] === 3);
-      assert.deepEqual(draw.paint.slice(shadow, index).filter(entry => entry.face).map(entry => entry.face), [[0, 3], [0, 0]]);
+      const shadow = draw.paint.findLastIndex((entry, i) => i < index && (entry.stock || entry.face?.[1] === 3));
+      assert.ok(shadow >= 0);
       const face = draw.paint.slice(shadow, index);
+      if (highContrast) {
+        assert.deepEqual(face.filter(entry => entry.face).map(entry => entry.face), [[0, 3], [0, 0]]);
+      } else {
+        const { grain, lit, shaded, edge } = face[0].stock;
+        assert.ok(grain >= 5, "Adjacent pixels show fine-grained variation");
+        assert.ok(lit > shaded && shaded > edge, "The upper left catches the light above the cardboard edge");
+      }
       const indicators = face.filter(entry => entry.indicator);
       assert.deepEqual(indicators, [{ indicator: number ? "rectangle" : "circle" }]);
       assert.deepEqual(face.filter(entry => entry.x === 55 && entry.y === 13),
@@ -128,13 +152,27 @@ test("Midway paints one surface counter per visible group or Task Force in live 
     }
     async function zoomPair(page) {
       const group = "2 ships · United States · Enterprise";
-      await counter(page, group, "enterprise", 2);
+      const stockFor = paint => {
+        const hull = paint.findIndex(entry => entry.shape === enterprise);
+        return paint.findLast((entry, index) => index < hull && entry.stock)?.stock;
+      };
+      const enterprise = await page.evaluate(() => MidwayUnitArt.enterprise);
+      const original = stockFor(await counter(page, group, "enterprise", 2));
+      const contrast = page.locator("#map-contrast");
+      await contrast.click();
+      await counter(page, group, "enterprise", 2, undefined, true);
+      await contrast.click();
+      assert.deepEqual(stockFor(await counter(page, group, "enterprise", 2)), original);
       for (let i = 0; i < 8; i++) await page.locator("#zoom-in").press("Enter");
       assert.equal(await page.getByRole("button", { name: group, exact: true }).count(), 0);
-      assert.deepEqual(await page.evaluate(() => ["enterprise", "hornet"].map(id =>
-        window.navalPaint.some(entry => entry.shape === MidwayUnitArt[id]))), [true, true]);
+      assert.deepEqual(await page.evaluate(() => ["enterprise", "hornet"].map(id => {
+        const hull = window.navalPaint.find(entry => entry.shape === MidwayUnitArt[id]);
+        const background = window.navalPaint.find(entry => entry.center &&
+          Math.hypot(entry.center[0] - hull.e, entry.center[1] - hull.f) < .001);
+        return background?.stock?.id;
+      })), [original.id, original.id]);
       for (let i = 0; i < 8; i++) await page.locator("#zoom-out").press("Enter");
-      await counter(page, group, "enterprise", 2);
+      assert.deepEqual(stockFor(await counter(page, group, "enterprise", 2)), original);
     }
 
     await room.act(room.us, { kind: "organization", action: "split", from: "yorktown-wildcat-1", count: 2 });

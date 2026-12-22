@@ -1756,6 +1756,65 @@
       height: face.height + (4 + depth) * scale };
   }
 
+  const navalCardboard = new Map();
+  function navalCardboardFor(face) {
+    if (navalCardboard.has(face)) return navalCardboard.get(face);
+    // Bake the stock in counter coordinates so panning, replay and zoom reuse the same grain.
+    const tile = document.createElement("canvas");
+    tile.width = 68;
+    tile.height = 65;
+    const paper = tile.getContext("2d");
+    const thickness = paper.createLinearGradient(0, 60, 0, 65);
+    thickness.addColorStop(0, "#ac8960");
+    thickness.addColorStop(.55, "#8c6947");
+    thickness.addColorStop(1, "#624a35");
+    paper.beginPath();
+    paper.roundRect(0, 3, 68, 62, 4);
+    paper.fillStyle = thickness;
+    paper.fill();
+
+    paper.save();
+    paper.beginPath();
+    paper.roundRect(0, 0, 68, 62, 4);
+    paper.clip();
+    paper.fillStyle = face;
+    paper.fillRect(0, 0, 68, 62);
+    const light = paper.createLinearGradient(0, 0, 68, 62);
+    light.addColorStop(0, "#fff8de48");
+    light.addColorStop(.45, "#fff8de00");
+    light.addColorStop(1, "#79502a32");
+    paper.fillStyle = light;
+    paper.fillRect(0, 0, 68, 62);
+
+    // Fade the warm cut edges into the face over a few pixels.
+    for (const [x, y, dx, dy, shade] of [
+      [0, 0, 6, 0, "#8155263d"], [68, 0, -8, 0, "#81552658"],
+      [0, 0, 0, 6, "#81552636"], [0, 62, 0, -9, "#81552660"]
+    ]) {
+      const edge = paper.createLinearGradient(x, y, x + dx, y + dy);
+      edge.addColorStop(0, shade);
+      edge.addColorStop(1, "#81552600");
+      paper.fillStyle = edge;
+      paper.fillRect(0, 0, 68, 62);
+    }
+
+    // Seeded grain gives each face the same printed stock and never flickers on redraw.
+    let seed = 193;
+    for (let y = 0; y < 62; y++) {
+      for (let x = 0; x < 68; x++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        const tone = seed >>> 28;
+        if (tone < 4 || tone >= 12) {
+          paper.fillStyle = tone < 4 ? "#5d381816" : "#fff8df28";
+          paper.fillRect(x, y, 1, 1);
+        }
+      }
+    }
+    paper.restore();
+    navalCardboard.set(face, tile);
+    return tile;
+  }
+
   function paintChartCounter(sprite, { x, y }, { name, assignment, part, scale, depth, badge, count, footer }) {
     const { unit } = sprite;
     const { face, ink } = unit.counter?.profile ?? { face: "#eee6d4", ink: sprite.color };
@@ -1764,36 +1823,48 @@
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(scale, scale);
-    for (let offset = depth; offset >= 0; offset -= 5) {
-      ctx.beginPath();
-      ctx.roundRect(offset, offset + 3, 68, 62, 4);
-      ctx.fillStyle = "#342c24";
-      ctx.fill();
-      if (offset > 0) {
+    const vintage = sprite.family === "naval" && !highContrast;
+    if (vintage) {
+      ctx.drawImage(navalCardboardFor(face), 0, 0);
+      if (sprite.selected || sprite.engaged) {
         ctx.beginPath();
-        ctx.roundRect(offset, offset, 68, 62, 4);
-        ctx.fillStyle = face;
-        ctx.fill();
+        ctx.roundRect(0, 0, 68, 62, 4);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = sprite.selected ? selectionColor : "#ff716d";
+        ctx.stroke();
       }
+    } else {
+      for (let offset = depth; offset >= 0; offset -= 5) {
+        ctx.beginPath();
+        ctx.roundRect(offset, offset + 3, 68, 62, 4);
+        ctx.fillStyle = "#342c24";
+        ctx.fill();
+        if (offset > 0) {
+          ctx.beginPath();
+          ctx.roundRect(offset, offset, 68, 62, 4);
+          ctx.fillStyle = face;
+          ctx.fill();
+        }
+      }
+      ctx.beginPath();
+      ctx.roundRect(0, 0, 68, 62, 4);
+      ctx.fillStyle = face;
+      ctx.fill();
+      const finish = ctx.createLinearGradient(0, 0, 50, 62);
+      finish.addColorStop(0, "#ffffff36");
+      finish.addColorStop(.42, "#ffffff00");
+      finish.addColorStop(1, "#39230e46");
+      ctx.fillStyle = finish;
+      ctx.fill();
+      ctx.lineWidth = sprite.selected || sprite.engaged ? 2 : 1;
+      ctx.strokeStyle = sprite.selected ? selectionColor : sprite.engaged ? "#ff716d" : "#534330";
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.roundRect(2, 2, 64, 58, 3);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "#ffffff65";
+      ctx.stroke();
     }
-    ctx.beginPath();
-    ctx.roundRect(0, 0, 68, 62, 4);
-    ctx.fillStyle = face;
-    ctx.fill();
-    const finish = ctx.createLinearGradient(0, 0, 50, 62);
-    finish.addColorStop(0, "#ffffff36");
-    finish.addColorStop(.42, "#ffffff00");
-    finish.addColorStop(1, "#39230e46");
-    ctx.fillStyle = finish;
-    ctx.fill();
-    ctx.lineWidth = sprite.selected || sprite.engaged ? 2 : 1;
-    ctx.strokeStyle = sprite.selected ? selectionColor : sprite.engaged ? "#ff716d" : "#534330";
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.roundRect(2, 2, 64, 58, 3);
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = "#ffffff65";
-    ctx.stroke();
     ctx.fillStyle = ink;
     ctx.textBaseline = "alphabetic";
     ctx.textAlign = "left";
