@@ -1,0 +1,38 @@
+# Human acceptance record
+
+For demo and full AI games, first follow [solo acceptance](MODES.md) as each side. Use the same incident fields and replace the guest with computer observations. Mark invitations and mutual consent as inapplicable. Record completion independently for all five runs.
+
+## Two-player game
+
+**Open.** Use two people, two accounts and distinct networks. Reserve more than two hours. An earlier decisive finish should be documented. Keep the revision fixed throughout the run. Use the actual lab at [Eskivoski Games](https://eskivoski.infotec.cc/). Do not publish account names, addresses, tokens, invitation links or private logs.
+
+## Checklist
+
+1. Confirm the served revision against [the release matrix](BASELINE.md). Record the date, time zone and two aliases. Verify code delivery to both players. Record any retry without recording the code.
+2. Enter from Play. Pick Midway, two players and a side. Copy the invitation twice. Admit one guest. Confirm both players see the saved room and only the host sees the delete action. Preserve the game.
+3. Deploy privately. Move a ship inside its permitted area. Withdraw readiness before the other vote and then confirm both sides. Check the shared clock, visibility and opening forces.
+4. Compare independent courses with a three-point TF for Enterprise and Hornet. Inspect rendezvous, zoom, crossing aircraft, composition and route editing. Test withdrawal or separation when tactically appropriate. Use a separate rehearsal for disruptive checks.
+5. Give at least one air order per side. Record mission, payload, altitude and fuel. Check a compatible wave, the outbound and withdrawal legs and the absence of enemy plans.
+6. Agree to pause. Record the minute, positions, fuel, payload and orders. Leave and return through My Games with the guest first. Check read-only waiting, seat ownership and both resume votes.
+7. Reach the scheduled end or an early victory. Record the reason, result and minute for both players. Compare both replays at the recorded moments, allowing for different intelligence. Record any external help.
+8. Keep failed attempts. Record the last confirmed state and recovery outcome. Distinguish an observed problem from a suspected cause. A missed check stays unverified.
+
+## Copy into a private test record
+
+| Field | Host or solo player | Guest or AI observations |
+| --- | --- | --- |
+| Mode and starting speed | Pending | Pending |
+| Alias, side and network type | Pending | Pending |
+| Revision, date, time zone and login | Pending | Pending |
+| Seat, deployment and clock | Pending | Pending |
+| Formation, orders and privacy | Pending | Pending |
+| Pause and recovery minute | Pending | Pending |
+| End condition, result and replay | Pending | Pending |
+
+For each incident record alias, wall-clock time with zone, game minute, action, visible outcome, expected result and recovery. Confirm controls with keyboard, physical phone and a real screen reader separately. Record whether the browser actually restored the page from its back-forward cache. Leave renewal unobserved if no natural timeout occurs.
+
+## Exit decision
+
+The central reviewer checks both accounts' observations and the tested revision. Classify blocking failures, nonblocking defects and design questions separately. Escalate a loss of control, wrong seat, broken recovery, private-data leak or inconsistent result before feature work. A technical rehearsal alone cannot close human acceptance.
+
+[Return to the master](README.md) · M42-E01 · Master 5.4.1 · 22 December 2026

@@ -1,5 +1,7 @@
 # Eskivoski Games Core
 
+[Master 5.4.1](https://github.com/Eskivoski/Core/tree/main/docs/master) · [Pinned documentation](https://github.com/Eskivoski/Core/tree/master-v5.4.1/docs/master) · [Playtest](https://github.com/Eskivoski/Core/blob/main/docs/master/PLAYTEST.md)
+
 The shared game engine and common in-game interface live together in this repository as two modules.
 
 ## Repository structure
@@ -9,7 +11,7 @@ The shared game engine and common in-game interface live together in this reposi
 | **Core** | Shared game engine and common in-game interface. |
 | [Website](https://github.com/Eskivoski/Website) | Website, its server and deployment work. |
 | [Library](https://github.com/Eskivoski/Library) | Reusable content pack: units, terrain, capabilities, rules, themes and artwork. |
-| [scenarios](https://github.com/Eskivoski/scenarios) | Published scenario packages and previous scenario sources. |
+| [Midway scenario](https://github.com/Eskivoski/Library/tree/main/scenarios/midway-1942) | Versioned map, starting forces, objectives and balance for Edition 1. |
 | [Branding](https://github.com/Eskivoski/Branding) | Official Eskivoski Games brand assets. |
 
 ## Core repository layout
@@ -23,8 +25,10 @@ The [Midway authorization pilot](server/) loads its scenario and units from Libr
 
 ## Boundaries
 
-Midway's map, deployment, objectives and balance live in [Library's scenario directory](https://github.com/Eskivoski/Library/tree/main/scenarios/midway-1942). Library also owns reusable unit definitions and artwork. Core owns shared rules and their execution. The Scenarios repository retains the published downloadable editions.
+Midway's map, deployment, objectives and balance live in [Library's scenario directory](https://github.com/Eskivoski/Library/tree/main/scenarios/midway-1942). Library also owns reusable unit definitions and artwork. Core owns shared rules and their execution.
 
 ## Current implementation status
 
-The active web interface lives in [interface/web](interface/web/). Run it with the [local server](server/). The separate [Midway 1942 download](https://github.com/Eskivoski/scenarios/tree/main/midway-1942) provides the published offline and server editions.
+The active web interface lives in [interface/web](interface/web/). Run it with the [local server](server/).
+
+For **Midway 1942 · Edition 1**, use the [release matrix](docs/master/BASELINE.md) to identify the three deployed commits. The [master](docs/master/README.md) records capabilities, design decisions, tests and open work. Documentation commits may be newer than the running game. Full acceptance remains open for demo, computer play and two human players.
