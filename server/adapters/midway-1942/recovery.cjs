@@ -68,6 +68,7 @@ function validMissionState(state, engine) {
     [...route].every(p => Number.isFinite(p?.x) && Number.isFinite(p?.y) && engine.inMap(p));
   const validAmmo = ammo => Number.isFinite(ammo) && ammo >= 0 && ammo <= engine.fighterAmmo;
   return Object.values(state.flights).every(g =>
+    (g.order?.requiresStrike === undefined || (g.order.kind === "route" && g.order.requiresStrike === true)) &&
     (g.order?.payload === undefined || (g.order.kind === "route" && g.type === "kate" &&
       g.state !== "air" && ["bombs", "torpedo"].includes(g.order.payload))) &&
     (g.order?.kind !== "attack" || g.order.route === undefined || points(g.order.route, 1)) &&
@@ -100,6 +101,24 @@ function validAirWaves(state, engine, retired) {
     if (!side || !Number.isSafeInteger(nextWave?.[side]) || wave.wave >= nextWave[side]) return false;
     const roster = wave.ids.map(id => typeof id === "string" && (Object.hasOwn(flights, id) ? flights[id] : retired?.get(id)));
     if (!roster.every(g => g?.side === side && engine.TYPES[g.type])) return false;
+    if (Object.hasOwn(wave, "appointment")) {
+      const { appointment } = wave;
+      if (!engine.draftMissions || wave.withdrawing || !wave.firstMeeting || !isRecord(appointment) ||
+          !Number.isFinite(appointment.orderedAt) || appointment.orderedAt < 0 || appointment.orderedAt > time ||
+          !Number.isFinite(appointment.at) || appointment.at < appointment.orderedAt ||
+          typeof appointment.requiresStrike !== "boolean" || !isRecord(appointment.departures) ||
+          Object.keys(appointment.departures).length !== roster.length ||
+          !wave.ids.every(id => Object.hasOwn(appointment.departures, id) &&
+            Number.isFinite(appointment.departures[id]) &&
+            appointment.departures[id] >= appointment.orderedAt && appointment.departures[id] <= appointment.at) ||
+          Object.hasOwn(wave, "plan")) return false;
+      if (Object.hasOwn(appointment, "cruiseIds")) {
+        const { cruiseIds } = appointment;
+        if (!Array.isArray(cruiseIds) || new Set(cruiseIds).size !== cruiseIds.length ||
+            ![...cruiseIds].every(id => wave.ids.includes(id)) || appointment.at > time ||
+            !isDeepStrictEqual(wave.meeting, wave.firstMeeting)) return false;
+      } else if (wave.meeting || !isDeepStrictEqual(wave.route[0], wave.firstMeeting)) return false;
+    }
     if (!Object.hasOwn(wave, "plan")) {
       if (Object.hasOwn(wave, "startedAt")) return false;
       continue;
@@ -125,7 +144,8 @@ function validAirWaves(state, engine, retired) {
     const withdrawing = g.order?.kind === "return" && g.order.formation === true;
     if (g.package == null || (!withdrawing && g.order?.kind !== "route")) return true;
     const wave = airWaves.get(g.side + ":" + g.package);
-    return wave?.withdrawing === withdrawing && wave.ids.includes(g.id);
+    return wave?.withdrawing === withdrawing && wave.ids.includes(g.id) &&
+      (wave.appointment?.requiresStrike ?? false) === (g.order.requiresStrike === true);
   });
 }
 

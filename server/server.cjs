@@ -457,7 +457,7 @@ function visibleState(room, side) {
       ...(M.draftMissions ? fields(g, ["payload", "serviceAmmo", "serviceRemaining", "launchPriority"]) : {}),
       counter: counters.get(g.id),
       classification: classifications.get(g.id),
-      order: g.order && { ...fields(g.order, ["kind", "route", "pos", "escortPackage", "payload"]),
+      order: g.order && { ...fields(g.order, ["kind", "route", "pos", "escortPackage", "payload", "requiresStrike"]),
         target: target(g.order.target) },
       elements: g.elements.map(e => ({
         ...fields(e, ["id", "group", "status", "pos", "heading", "count", "fuel", "kind", "route", "returning",
@@ -654,8 +654,9 @@ function action(room, side, cmd) {
     const { kind, target, route: points } = cmd.order;
     if (typeof kind !== "string") return false;
     const selected = ids(cmd.ids).filter(flight);
-    const { payload } = cmd.order;
+    const { payload, requiresStrike } = cmd.order;
     if (payload !== undefined && (!M.draftMissions || kind !== "route" || !["bombs", "torpedo"].includes(payload))) return false;
+    if (requiresStrike !== undefined && (!M.draftMissions || kind !== "route" || requiresStrike !== true)) return false;
     if (kind === "retarget") {
       const resolved = target === "midway" ? target : contact(target);
       return resolved && flight(cmd.id) ? M.retargetWave(s, side, cmd.id, resolved) : false;
@@ -665,6 +666,7 @@ function action(room, side, cmd) {
       if (!route(points) || !points.length) return false;
       order.route = points;
       if (payload !== undefined) order.payload = payload;
+      if (requiresStrike) order.requiresStrike = true;
     } else if (kind === "escort" || kind === "transfer") {
       if (!(kind === "escort" ? flight(target) : ship(target))) return false;
       order.target = target;

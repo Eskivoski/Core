@@ -1,7 +1,9 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const { test } = require("node:test");
+const v8 = require("node:v8");
 const { openRoom, attack, pair, engine } = require("./fixtures/g01/midway.cjs");
 
 const control = key => '#actions [data-key="' + key + '"]';
@@ -231,6 +233,41 @@ test("A player can plot a strike before spotting a ship and only the owner sees 
   assert.equal((await room.view(room.us)).game.flights[id], undefined);
   const restored = await room.advance(10);
   assert.deepEqual(restored.game.flights[id].order.route, route);
+});
+
+test("A route can require strike aircraft and shows the confirmed appointment after ordering", {
+  skip: !process.env.CHROME_BIN || !engine.draftMissions, timeout: 90000
+}, async t => {
+  const { chromium } = require("playwright");
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+  t.after(() => browser.close());
+  const room = await openRoom(t);
+  const ids = ["kaga-zero-1", "kaga-val-1"];
+  await room.server.stop();
+  const saved = room.read();
+  const enemy = saved.state.bases.yorktown;
+  saved.state.intel.jp.yorktown = { id: enemy.id, kind: "naval", unitType: "carrier",
+    seen: saved.state.time, live: false, pos: { ...enemy.pos }, velocity: point(0, 0) };
+  fs.writeFileSync(room.file, v8.serialize(saved));
+  await room.restart();
+  await room.resume();
+  const page = await openChart(t, browser, room);
+  await page.locator(row("expand-kaga")).click();
+  await page.locator(row(ids[0])).click();
+  await page.locator("#multi").check();
+  await page.locator(row(ids[1])).click();
+  await page.getByRole("button", { name: "Plot wave route", exact: true }).click();
+  const route = [point(68, 96), point(77, 97)];
+  for (const p of route) await addWaypoint(page, p);
+  const requirement = page.getByRole("button", { name: "Wave requires strike aircraft" });
+  assert.equal(await requirement.getAttribute("aria-pressed"), "false");
+  await requirement.press("Enter");
+  assert.equal(await requirement.getAttribute("aria-pressed"), "true");
+  const result = await confirm(page, "order");
+  assert.deepEqual(result.request.order, { kind: "route", route, requiresStrike: true });
+  assert.deepEqual(result.reply.accepted, ids);
+  assert.match(await page.locator("#feedback").innerText(), /Rendezvous confirmed for \d\d:\d\d:\d\d/);
+  assert.ok(result.reply.game.flights[ids[0]].routeEstimate.confirmedRendezvousAt > saved.state.time);
 });
 
 test("The Kate load buttons send distinct private orders and canceled flights locate their report", {
