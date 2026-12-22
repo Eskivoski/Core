@@ -194,10 +194,11 @@ async function visit(browser, session, seat, width, height, metrics) {
     await page.locator("#language").selectOption("en");
     const start = live[0].units[0].ref.instanceId;
     await activate(row(page, start));
-    for (let i = 0; i < 4; i++) await activate(page.locator("#zoom-in"));
+    // The nine-step viewport first reaches the counter threshold at step five from overview.
+    for (let i = 0; i < 5; i++) await activate(page.locator("#zoom-in"));
     await activate(page.locator("#map-center"));
     if (observing) await capture("play-opening-compact", live[0]);
-    for (let i = 4; i < (touch ? 7 : 6); i++) await activate(page.locator("#zoom-in"));
+    for (let i = 5; i < (touch ? 8 : 7); i++) await activate(page.locator("#zoom-in"));
   }
 
   try {
