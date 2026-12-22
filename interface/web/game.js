@@ -3036,6 +3036,8 @@
         notice = null;
         renderPanels();
         $("actions").querySelector('[data-key="waypoint-coordinates"]')?.focus({ preventScroll: true });
+        // The approach controls can resize the chart before the next animation frame.
+        renderMap();
         return;
       }
       notice = message("cannotOrder");

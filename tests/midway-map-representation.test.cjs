@@ -177,7 +177,16 @@ async function chartRooms(server, cookie, cases) {
         count: flight.count, fuel: 80, kind: "patrol", route: [], returning: false, engagement: null }
     ] });
     airborne(state.flights[flightId], { x: 137.5, y: 110 });
-    if (side === "us") airborne(state.flights["midway-marauder-1"], { x: 151, y: 108 });
+    if (side === "us") {
+      const marauder = state.flights["midway-marauder-1"];
+      airborne(marauder, { x: 151, y: 108 });
+      // Keep a second counter profile in view without adding the Marauder
+      // to the single-marker Wildcat's visual group.
+      const [lead] = marauder.elements;
+      const count = Math.floor(lead.count / 2);
+      lead.count -= count;
+      marauder.elements.push({ ...lead, id: marauder.id + "-2", count, pos: { x: 160, y: 108 } });
+    }
     state.time = 12;
     if (replay) {
       const frame = {
@@ -330,6 +339,11 @@ test("The Library modes scale and layer selectable symbols in play and replay",
           ...window.t06f(), paints: window.mapPaint, metrics: window.mapMetrics
         }))));
         const map = page.locator("#map");
+        async function clickMarker({ width, height }, bounds) {
+          const rect = await map.boundingBox();
+          await map.click({ position: { x: (bounds.x + bounds.width / 2) * rect.width / width,
+            y: (bounds.y + bounds.height / 2) * rect.height / height } });
+        }
         for (let level = 1; level <= 9; level++) {
           const view = await read();
           const ship = view.cards.find(card => card.id === shipId);
@@ -338,13 +352,11 @@ test("The Library modes scale and layer selectable symbols in play and replay",
           assert.ok(ship.lines.every(line => line.align === "left" || line.y < 20));
           assert.ok(!ship.lines.some(line => /\d+:\d\d/.test(line.text)));
           assert.ok(!view.cards.some(card => card.id === flightId), "Air counters are disabled");
-          for (const unitId of [shipId, flightId]) {
+          for (const unitId of [flightId, shipId]) {
             const painted = await read();
             const bounds = painted.marks.find(mark => mark.id === unitId)?.bounds;
             assert.ok(bounds, "Expected visible map marker for " + unitId);
-            const rect = await map.boundingBox();
-            await map.click({ position: { x: (bounds.x + bounds.width / 2) * rect.width / painted.width,
-              y: (bounds.y + bounds.height / 2) * rect.height / painted.height } });
+            await clickMarker(painted, bounds);
             assert.deepEqual((await read()).selected, [unitId]);
           }
           await page.evaluate(ids => {
@@ -360,6 +372,8 @@ test("The Library modes scale and layer selectable symbols in play and replay",
           assert.equal(air.onAnchor, true);
           assert.equal(air.bounds.x + air.bounds.width / 2, air.p.x);
           assert.equal(air.bounds.y + air.bounds.height / 2, air.p.y);
+          await clickMarker(crossing, air.bounds);
+          assert.deepEqual((await read()).selected, [flightId]);
 
           const screenshots = process.env.MAP_SCREENSHOTS;
           await page.evaluate(() => window.setAirMode("counter"));

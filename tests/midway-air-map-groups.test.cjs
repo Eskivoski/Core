@@ -153,10 +153,32 @@ test("Air counts follow the chart scale while wave badges and individual selecti
             await page.locator('#fleet [data-key="expand-kaga"]').click();
             await page.locator('.flight-button[data-key="kaga-kate-1"]').click();
             await page.locator('#actions [data-key="plotAttack"]').press("Enter");
-            await page.locator('#contacts [data-key="midway"]').press("Enter");
-            const probe = await read();
-            assert.ok(probe.markers.find(m => m.id === ids[0])?.members?.includes(ids[1]));
-            await page.locator("#map").click({ position: probe.center });
+            const contact = page.locator('#contacts [data-key="midway"]');
+            await contact.evaluate(button => button.closest("#contacts").addEventListener("click", () => {
+              const canvas = document.getElementById("map");
+              window.approachChartSize = {
+                bitmap: [canvas.width, canvas.height], layout: [canvas.clientWidth, canvas.clientHeight]
+              };
+            }, { once: true }));
+            await contact.press("Enter");
+            const approachSize = await page.evaluate(() => window.approachChartSize);
+            assert.deepEqual(approachSize.bitmap, approachSize.layout, "The approach redraws before another input");
+            const map = page.locator("#map");
+            await map.scrollIntoViewIfNeeded();
+            const target = await map.evaluate(canvas => {
+              const { center, markers } = window.airMapProbe;
+              const rect = canvas.getBoundingClientRect();
+              return {
+                bitmap: [canvas.width, canvas.height], layout: [canvas.clientWidth, canvas.clientHeight],
+                members: markers.find(marker => marker.position?.x === 137.5 && marker.position?.y === 100)?.members,
+                x: rect.left + center.x * rect.width / canvas.width,
+                y: rect.top + center.y * rect.height / canvas.height
+              };
+            });
+            assert.deepEqual(target.bitmap, target.layout, "The approach chart uses the current layout");
+            assert.ok(target.members?.includes(ids[1]));
+            if (mobile) await page.touchscreen.tap(target.x, target.y);
+            else await page.mouse.click(target.x, target.y);
             await page.waitForFunction(() => window.airMapProbe.draft.length === 1);
             const [waypoint] = (await read()).draft;
             assert.ok(Math.hypot(waypoint.x - center.x, waypoint.y - center.y) < 2, JSON.stringify(waypoint));
