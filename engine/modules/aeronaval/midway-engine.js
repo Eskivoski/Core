@@ -1095,6 +1095,31 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
 
   const waveKey = (side, wave) => side + ":" + wave;
 
+  // BEGIN SERVER SIMULATION
+  function airWaveRoutes(s, side) {
+    const routes = [];
+    for (const [key, wave] of s.airWaves ?? []) {
+      if (key !== waveKey(side, wave.wave)) continue;
+      const groups = wave.ids.map(id => s.flights[id]).filter(g =>
+        g?.side === side && g.package === wave.wave && (waitingToLaunch(g) && !wave.withdrawing ||
+          g.elements.some(e => e.status === "air" && !e.engagement &&
+            e.kind === (wave.withdrawing ? "return" : "route") && e.returning === wave.withdrawing)));
+      if (!groups.length) continue;
+      let route = wave.plan
+        ? flightOperations.remainingWaveRoute(wave.plan, s.time - wave.startedAt)
+        : wave.route;
+      // Older withdrawal orders prepend the wave's current position as a
+      // formation anchor just before the first tick.
+      if (!draftMissions && wave.withdrawing && !wave.plan && route.length && groups.length > 1 &&
+          groups.every(g => distance(g.elements[0].pos, route[0]) === 0)) {
+        route = route.slice(1);
+      }
+      routes.push({ number: wave.wave, memberIds: groups.map(g => g.id), withdrawing: wave.withdrawing, route });
+    }
+    return routes;
+  }
+  // END SERVER SIMULATION
+
   function launchDelay(s, g) {
     const base = s.bases[g.base];
     const openAt = draftMissions ? Math.max(s.time, base.disabledUntil) : s.time;
@@ -2512,7 +2537,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
 
   // BEGIN SERVER SIMULATION
   Object.assign(api, { taskForces, create, attachRandom, nextAircraftNumber, normalizeLoadedMidway, start, deploy, tick, point, shadow,
-    returnWave, sectorPoint, setCourse, setCourses, order, retargetWave, cancelOrder, score, launchCanReach, setFlightProfile, setLaunchPriority });
+    returnWave, airWaveRoutes, sectorPoint, setCourse, setCourses, order, retargetWave, cancelOrder, score, launchCanReach, setFlightProfile, setLaunchPriority });
   // END SERVER SIMULATION
   return api;
 }
