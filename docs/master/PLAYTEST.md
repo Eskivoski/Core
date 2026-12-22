@@ -10,7 +10,7 @@ For demo and full AI games, first follow [solo acceptance](MODES.md) as each sid
 
 1. Confirm the served revision against [the release matrix](BASELINE.md). Record the date, time zone and two aliases. Verify code delivery to both players. Record any retry without recording the code.
 2. Enter from Play. Pick Midway, two players and a side. Copy the invitation twice. Admit one guest. Confirm both players see the saved room and only the host sees the delete action. Preserve the game.
-3. Deploy privately. Move a ship inside its permitted area. Withdraw readiness before the other vote and then confirm both sides. Check the shared clock, visibility and opening forces.
+3. Deploy privately. Move a ship within its zone and restore your own starting positions. Check the opponent cannot see the edit. Withdraw readiness before the other vote, then confirm both sides. Check the shared clock and that reset is unavailable.
 4. Compare independent courses with a three-point TF for Enterprise and Hornet. Inspect rendezvous, zoom, crossing aircraft, composition and route editing. Test withdrawal or separation when tactically appropriate. Use a separate rehearsal for disruptive checks.
 5. Give at least one air order per side. Record mission, payload, altitude and fuel. Check a compatible wave, the outbound and withdrawal legs and the absence of enemy plans.
 6. Agree to pause. Record the minute, positions, fuel, payload and orders. Leave and return through My Games with the guest first. Check read-only waiting, seat ownership and both resume votes.
@@ -19,10 +19,12 @@ For demo and full AI games, first follow [solo acceptance](MODES.md) as each sid
 
 ## Edition 1 checks for each eligible side
 
-1. Use a new room. Split four ready fighters from Yorktown or Akagi. Check both parts and the total before launch. Verify the [mode-specific TF case](MODES.md) and an individual ship course.
+1. Use a new room. Split four ready fighters from Yorktown or Akagi. Check both parts and the total before launch. Verify the [mode-specific TF case](MODES.md) and an individual ship course. Before launch, also split three aircraft from the original part. Reunite 1 and 2 and verify that 3 keeps its number and aircraft after re-entry and in replay.
 2. Select an eligible strike group and target, plot two turns and confirm. Check the last leg and return warning. Compare direct attack, retargeting and withdrawal when the situation allows.
 3. As Japan, once carrier routes unlock, use a grounded Kate with an untargeted route. Test the two loads in separate sorties. Check that the selected load survives departure and recovery of a saved game.
 4. Check the reported location of any friendly loss or cancellation. A missing event is unobserved. Keep enemy orders and reports private until replay.
+
+5. Open and close the historical inset. Change zoom and select a visible aircraft cluster. Check that the wave badge represents an order and that aircraft remain selectable above ships. If a launch is delayed, compare the appointment with the new estimate. Check that the mission timer stays blank without a known end.
 
 ## Copy into a private test record
 
@@ -43,4 +45,4 @@ For each incident record alias, wall-clock time with zone, game minute, action, 
 
 The central reviewer checks both accounts' observations and the tested revision. Classify blocking failures, nonblocking defects and design questions separately. Escalate a loss of control, wrong seat, broken recovery, private-data leak or inconsistent result before feature work. A technical rehearsal alone cannot close human acceptance.
 
-[Return to the master](README.md) · M42-E01 · Master 5.5 · 22 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6 · 22 December 2026

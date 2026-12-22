@@ -1,14 +1,14 @@
 # Midway 1942 · Edition 1
 
-**M42-E01 · Master 5.5 · 22 December 2026** · [Versioned copy](https://github.com/Eskivoski/Core/tree/master-v5.5/docs/master) · [Release and downloads](https://github.com/Eskivoski/Core/releases/tag/master-v5.5)
+**M42-E01 · Master 5.6 · 22 December 2026** · [Versioned copy](https://github.com/Eskivoski/Core/tree/master-v5.6/docs/master) · [Release and downloads](https://github.com/Eskivoski/Core/releases/tag/master-v5.6)
 
-**Play [Midway](https://eskivoski.infotec.cc/) on Core `20d72450c`.** The lab now supports plotted strikes, a choice of Kate payload on eligible routes and location of loss and cancellation reports. Players can organize eligible units in demo, against the computer and in two-player games. US demo has one ship, so it cannot form a Task Force.
+**Play [Midway](https://eskivoski.infotec.cc/) on Core `e55304254`.** Restore historical starts, distinguish aircraft clusters from ordered waves and inspect the optional historical inset. Confirmed navigation meetings stay fixed. Reuniting parts 1 and 2 leaves part 3 unchanged.
 
-**Next step.** Run the five human playtests below. REUNIÓN, DESPLIEGUE and AIRE are separate local assignments. Their changes are outside this release.
+**Next step.** Run the five human checks on this release. The automated sessions passed for both solo modes and both sides, plus two-player play. Record human results separately.
 
 | Question | Read first |
 | --- | --- |
-| What changed after 5.4.1? | [Air orders, rendezvous and map trials](AIR-OPERATIONS.md) |
+| What changed in 5.6? | [Release history](HISTORY.md) and [air orders and rendezvous](AIR-OPERATIONS.md) |
 | What is deployed? | [Version matrix, checksums and test evidence](BASELINE.md) |
 | What works in demo, against AI and in PvP? | [Mode matrix and solo test plan](MODES.md) |
 | What can I do in the game? | [Game and architecture](GAME.md) |
