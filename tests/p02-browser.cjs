@@ -8,6 +8,12 @@ const { exercise, seats } = require("./p02-room.cjs");
 
 const sides = Object.keys(seats);
 const other = side => side === "us" ? "jp" : "us";
+// Fixed checkpoints for the two fixture timelines. At low cruise, six
+// minutes of fuel at the 1.1 burn rate runs out on the 5.5-minute tick.
+const reportTimes = {
+  1: { fuelLoss: 6, deckHit: { us: 51, jp: 45 } },
+  3: { fuelLoss: 5.5, deckHit: { us: 47.5, jp: 47.5 } }
+};
 const output = process.env.P02_OUTPUT;
 async function shot(page, selector, name) {
   if (output) await page.locator(selector).screenshot({ path: path.join(output, name + ".png") });
@@ -109,7 +115,7 @@ async function empty(page) {
   assert.equal(await page.locator("#contacts .empty").innerText(), "No contacts.");
 }
 
-async function inspectLive(page, side, game, saved) {
+async function inspectLive(page, side, game, saved, expected) {
   const { time } = game;
   const mine = seats[side], rival = seats[other(side)];
   const contacts = checkProjection(game, side);
@@ -140,6 +146,8 @@ async function inspectLive(page, side, game, saved) {
   await row.press("Enter");
   assert.equal(await row.getAttribute("aria-pressed"), "true");
   if (time === 1) {
+    const alert = game.events[side].find(e => e.key === "evNoBase");
+    assert.deepEqual([alert?.time, alert?.unit], [0.25, mine.flight]);
     assert.equal(ship.label, undefined);
     assert.equal(ship.unitType, undefined);
     assert.equal(ship.damage, undefined);
@@ -167,7 +175,8 @@ async function inspectLive(page, side, game, saved) {
   assert.equal(await detail.locator("[data-note-contact]").count(), 1);
   const group = game.flights[mine.flight];
   assert.deepEqual(Object.values(game.flights).filter(g => g.type === mine.type).map(g => g.id), [mine.flight]);
-  assert.deepEqual([group.state, group.count, group.lostAt], ["lost", 0, 6]);
+  assert.deepEqual([group.state, group.count, group.lostAt], ["lost", 0, expected.fuelLoss]);
+  assert.deepEqual(game.events[side].filter(e => e.key === "evFuelLoss").map(e => e.time), [expected.fuelLoss]);
   assert.ok((await page.locator('#log [data-tone="loss"]').innerText()).includes(group.name.title));
   if (time < 55) {
     assert.equal(ship.seen, 3.5);
@@ -191,6 +200,8 @@ async function inspectLive(page, side, game, saved) {
       } else assert.equal(radar, undefined);
     }
   } else {
+    const hit = game.events[side].find(e => e.key === "evHitClosed");
+    assert.deepEqual([hit?.time, hit?.unit], [expected.deckHit[side], mine.carrier]);
     assert.ok(ship.seen > 34 && ship.closed);
     assert.notDeepEqual(ship.pos, saved[6].intel[side][ship.id].pos);
     assert.match(await detail.innerText(), /Flight operations suspended/);
@@ -248,6 +259,8 @@ async function checkLayout(page, side, minute) {
 
 test("P02 keeps Midway contacts, reports and references within the seat and replay time", async t => {
   const room = await exercise(t);
+  const expected = reportTimes[room.rulesVersion];
+  assert.ok(expected, "P02 needs a reviewed report timeline for this rules version");
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
   t.after(() => browser.close());
   t.diagnostic("Chrome " + browser.version());
@@ -266,13 +279,15 @@ test("P02 keeps Midway contacts, reports and references within the seat and repl
     t.diagnostic("Re-entering at minute " + minute);
     for (const side of sides) {
       const page = pages[side];
-      await enter(page, room, side);
       const { game } = await room.view(side);
       assert.equal(game.time, minute);
+      await enter(page, room, side);
       if (minute === room.limit) {
         assert.equal(game.phase, "end");
         checkProjection(game, side);
-        assert.equal(game.replayLosses.filter(e => e.key === "evFlightDestroyed").length, 2);
+        const losses = game.replayLosses.filter(e => e.key === "evFlightDestroyed");
+        assert.deepEqual(losses.map(e => e.side).sort(), sides.slice().sort());
+        assert.deepEqual(losses.map(e => e.time), [expected.fuelLoss, expected.fuelLoss]);
         const { data } = await room.server.request(room.api + "/repeticion", room.cookies[side]);
         await review(page, side, live, guide, data.frames);
         await checkLog(page, game.events[side], side);
@@ -280,7 +295,7 @@ test("P02 keeps Midway contacts, reports and references within the seat and repl
         const denied = await room.server.request(room.api + "/repeticion", room.cookies[side], undefined, 403);
         assert.deepEqual(denied.data, { error: "unfinished" });
         live[side][minute] = game;
-        await inspectLive(page, side, game, live[side]);
+        await inspectLive(page, side, game, live[side], expected);
         if ([0, 6, 55].includes(minute)) guide = await checkGuide(page, guide);
         if (minute === 0 || minute === 6) await checkLayout(page, side, minute);
         if (minute === 6) {
