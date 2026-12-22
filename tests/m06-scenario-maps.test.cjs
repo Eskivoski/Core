@@ -39,8 +39,12 @@ function copy(t, id) {
 }
 
 test("M06 resolves the local map reference through the selected rules and preserves all three definitions", t => {
+  const midwayHashes = {
+    1: digests[midway],
+    4: "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279"
+  };
   const hashes = {
-    ...digests,
+    [air]: digests[air],
     [circuit]: "04792bf78c5fccb67993491d06124af38b5ddd18f66b7d0eb39eefb76e700639"
   };
   for (const id of [midway, air, circuit]) {
@@ -49,14 +53,16 @@ test("M06 resolves the local map reference through the selected rules and preser
       assert.throws(() => loadScenarioWithAdapter(root, id, selectAdapter), /Unsupported ruleset or version/);
     }
     const { scenario } = load();
+    const expectedHash = id === midway ? midwayHashes[scenario.manifest.version] : hashes[id];
+    assert.ok(expectedHash, "Missing pinned definition for " + id + " v" + scenario.manifest.version);
     assert.deepEqual(scenario.map, read(asset("map")));
-    assert.equal(definitionFor(scenario).sha256, hashes[id]);
+    assert.equal(definitionFor(scenario).sha256, expectedHash);
     const original = asset("map");
     edit("manifest", data => { data.map.file = "local.json"; });
     fs.renameSync(original, asset("map"));
     const relocated = load().scenario;
     assert.deepEqual(relocated.map, scenario.map);
-    assert.notEqual(definitionFor(relocated).sha256, hashes[id]);
+    assert.notEqual(definitionFor(relocated).sha256, expectedHash);
     simulate();
     edit("map", map => { map.id = "other.map"; });
     assert.throws(load, /Data ID does not match manifest/);
