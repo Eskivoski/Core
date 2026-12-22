@@ -67,12 +67,16 @@ resolved definition in both processes.
 | Input | Tested source |
 | --- | --- |
 | Previous Core | `125dc5ac01ee017995cba18ae0ee7663130bd7ec` |
-| Current Core | Wave 12 `7e8e7d288d0dc42138759fc2e53e11df6ae74244` plus the V13 tests and guide |
+| Wave 12 Core with V13 tests | `d5da1e710911717f15e159202684b5a21d317597` adds only the V13 tests and guide to `7e8e7d288d0dc42138759fc2e53e11df6ae74244` |
 | Shared Library | `00ed36102d7815570edfbf25724b50d47bd74ef4`, reviewed Midway-only subset with the units catalog |
 | Definition SHA-256 | `b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de` |
 
-From the current Core checkout, adjust the example paths. Set `NODE_PATH`
-if Playwright is installed outside Node's module search path.
+Run these commands from the **wave 12 checkout with V13 tests** listed above.
+This historical comparison checks the exact My Games response from those
+two releases. Later versions include additional seat and pause information.
+Use [T06H](t06h-midway-organization.md) for current organization recovery.
+Adjust the example paths and set `NODE_PATH` if Playwright is installed
+outside Node's module search path.
 
 ```powershell
 $env:TMP = $env:TEMP = $env:TMPDIR = (Resolve-Path ../scratch).Path

@@ -140,8 +140,7 @@ async function continuity(t, writer, middle, recorded) {
     s.flights[id].home === "hornet" && s.flights[id].state === "ready"));
   await room.restart(next);
   const joined = await room.act("us", organize("merge", parent, { to: child }));
-  const [retired, survivor] = next.core.previous ? [parent, child] : [child, parent];
-  const single = [unit(survivor, 13, "hornet")];
+  const single = [unit(child, 13, "hornet")];
   assert.deepEqual(live(joined.result), single);
   assert.deepEqual(live((await room.restart(writer)).us), single);
   await room.advance(finished);
@@ -152,7 +151,7 @@ async function continuity(t, writer, middle, recorded) {
   assert.deepEqual(events.map(e => e.action), ["split", "reorganize", "reassign", "reassign", "merge"]);
   assert.equal(events[0].childId, child);
   assert.equal(events[3].from, parent);
-  assert.deepEqual([events[4].from, events[4].to], [retired, survivor]);
+  assert.deepEqual([events[4].from, events[4].to], [parent, child]);
   const minute = frames.findIndex(f => f.time === 7);
   assert.deepEqual(events.slice(0, 3).map(e => [e.time, e.frame]), [1, 2, 3].map(n => [7, minute + n]));
   assert.deepEqual(frames.filter(f => f.time === 7).map(f => roster(f.flights)), sameMinute);
