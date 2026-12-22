@@ -436,7 +436,8 @@ function visibleState(room, side) {
     Object.hasOwn(intel, id) ? contactId(room, side, id) : null;
   const friendlyBases = Object.values(s.bases).filter(b => b.side === side);
   const friendlyFlights = Object.values(s.flights).filter(g => g.side === side);
-  const counters = projectCounters(scenario, friendlyBases, friendlyFlights);
+  const partNumbers = room.organization ? organization.partNumbers(s.audit) : undefined;
+  const counters = projectCounters(scenario, friendlyBases, friendlyFlights, partNumbers);
   const classifications = projectClassifications(scenario, friendlyBases, friendlyFlights);
   const bases = Object.fromEntries(friendlyBases.map(b =>
     [b.id, { ...b, ...deckOccupancy(M, s, b), followTarget: target(b.followTarget),
@@ -527,13 +528,20 @@ function capture(room) {
   return frame;
 }
 
-function replayCounters(scenario, frame) {
-  const counters = projectCounters(scenario, frame.ships, frame.flights);
+function replayCounters(scenario, frame, partNumbers) {
+  const counters = projectCounters(scenario, frame.ships, frame.flights, partNumbers);
   const classifications = projectClassifications(scenario, frame.ships, frame.flights);
   const withCounter = unit => ({ ...unit, counter: counters.get(unit.id), classification: classifications.get(unit.id) });
   const { taskForces, ...sample } = frame.activeWaves || frame.activeAirRoutes ? grouping.replay(frame, groupingEnabled) : frame;
   if (groupingEnabled && taskForces) sample.taskForces = taskForces;
   return { ...sample, ships: frame.ships.map(ship => ({ ...withCounter(ship), navalVisual: scenario.navalVisuals?.get(ship.id) })), flights: frame.flights.map(withCounter) };
+}
+
+function roomReplay(scenario, room) {
+  const { audit, reports } = room.state;
+  const partNumbersAt = room.organization ? organization.partNumbersAt(audit) : undefined;
+  const frames = room.history.map((frame, index) => replayCounters(scenario, frame, partNumbersAt?.(index)));
+  return { roomId: room.id, ...roomMetadata(room), frames, reports, audit };
 }
 
 function seat(secret) {
@@ -1342,8 +1350,7 @@ async function dispatch(req, res) {
   if (endpoint === "estado" && req.method === "GET") return json(res, 200, snapshot(room, side));
   if (endpoint === "repeticion" && req.method === "GET") {
     if (room.state.phase !== "end") return json(res, 403, { error: "unfinished" });
-    return json(res, 200, { roomId: room.id, ...roomMetadata(room),
-      frames: room.history.map(frame => replayCounters(context.scenario, frame)), reports: room.state.reports, audit: room.state.audit });
+    return json(res, 200, roomReplay(context.scenario, room));
   }
   if (endpoint === "chat" && req.method === "POST") {
     if (waitingForResume(room)) return json(res, 422, snapshot(room, side));

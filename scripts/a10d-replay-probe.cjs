@@ -19,7 +19,7 @@ function binding(room, side) {
 function loadServer(deliver) {
   const filename = require.resolve("../server/server.cjs");
   const source = fs.readFileSync(filename, "utf8").replaceAll("\r\n", "\n");
-  const anchor = /^(    if \(room\.state\.phase !== "end"\) return json\(res, 403, \{ error: "unfinished" \}\);\n)    return json\(res, 200, (\{ roomId: room\.id, \.\.\.roomMetadata\(room\),\n      frames: room\.history\.map\(frame => replayCounters[^\n]+\})\);$/gm;
+  const anchor = /^(    if \(room\.state\.phase !== "end"\) return json\(res, 403, \{ error: "unfinished" \}\);\n)    return json\(res, 200, (roomReplay\(context\.scenario, room\))\);$/gm;
   assert.equal(source.match(anchor)?.length, 1, "Review the replay delivery hook");
   const script = source.replace(anchor, `$1    return deliver(res, room, side, json, () => ($2),
       () => rooms.get(room.id) === room && seatedSide(req, room) === side && access.room(req, room, side));`);

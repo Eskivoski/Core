@@ -35,7 +35,8 @@ function mount() {
 }
 
 function chartAssets(scenario) {
-  const { clientScript } = createSimulation(scenario);
+  // This isolated legacy exercise checks individual subdivision cards.
+  const { clientScript } = createSimulation({ ...scenario, mapRepresentation: undefined });
   const config = clientScript + "const MidwayUnitArt = " + JSON.stringify(scenario.artwork) + ";\n" +
     "const Midway = { MAP: MidwayUnitConfiguration.map.dimensions, TYPES: MidwayUnitConfiguration.types };\n";
   let source = web("game.js");

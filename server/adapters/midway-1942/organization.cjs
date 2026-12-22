@@ -74,7 +74,38 @@ function validCommand(cmd) {
     (!extra.includes("assignmentId") || typeof cmd.assignmentId === "string");
 }
 
-// The target survives a reunion, even when the source was a deployment ID.
+function partNumbersAt(audit) {
+  const parts = new Map(), lastNumber = new Map();
+  let cursor = 0;
+  return (frame = Infinity) => {
+    for (; cursor < audit.length; cursor++) {
+      const event = audit[cursor];
+      if (event.kind !== "organization") continue;
+      if (event.frame > frame) break;
+      const from = parts.get(event.from) ?? { entryId: event.from, number: 1 };
+      if (event.action === "split") {
+        const number = (lastNumber.get(from.entryId) ?? 1) + 1;
+        lastNumber.set(from.entryId, number);
+        parts.set(event.childId, { entryId: from.entryId, number });
+      } else if (event.action === "merge") {
+        // Historical reunions keep the ID they saved. Its ordinal follows
+        // the lower of the two from this frame forward.
+        const to = parts.get(event.to) ?? { entryId: event.to, number: 1 };
+        parts.set(event.to, { entryId: to.entryId, number: Math.min(from.number, to.number) });
+        parts.delete(event.from);
+      }
+    }
+    return parts;
+  };
+}
+
+const livePartNumbers = new WeakMap();
+function partNumbers(audit) {
+  if (!livePartNumbers.has(audit)) livePartNumbers.set(audit, partNumbersAt(audit));
+  return livePartNumbers.get(audit)();
+}
+
+// For a recorded reunion, "from" is the retired part and "to" the survivor.
 // Move only surviving aircraft on a partial transfer. Earlier losses remain
 // with their source until a whole-part merge transfers that history too.
 function move(engine, { flights, aircraftNumbers }, source, cmd, childId) {
@@ -120,10 +151,17 @@ function apply(context, room, side, cmd) {
       do { event.childId = randomUUID(); } while (Object.hasOwn(state.flights, event.childId) ||
         Object.hasOwn(state.bases, event.childId) || state.audit.some(item => item.childId === event.childId));
     }
-    move(context.engine, state, source, cmd, event.childId);
+    if (action === "merge") {
+      const numbers = partNumbers(state.audit);
+      if ((numbers.get(from)?.number ?? 1) < (numbers.get(to)?.number ?? 1)) {
+        event.from = to;
+        event.to = from;
+      }
+    }
+    move(context.engine, state, state.flights[event.from], event, event.childId);
   }
   state.audit.push(event);
   return true;
 }
 
-module.exports = { entries, entryOf, available, validCommand, move, apply };
+module.exports = { entries, entryOf, available, validCommand, move, apply, partNumbers, partNumbersAt };
