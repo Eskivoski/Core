@@ -62,3 +62,26 @@ Touch uses Chrome emulation. Use a phone and human inspection to evaluate
 readability and touch operation on a physical screen. The current zoom
 threshold is a presentation choice. The test records the existing behavior
 and leaves historical grouping criteria to G01.
+
+
+## Visual groups
+
+`EskivoskiInterface.midwayVisualGroups(state, options)` is the read-only
+map layout input for visual grouping. Pass the live game's seat projection
+or an authorized replay frame, along with the active `projection`, `width`
+and `height`. For replay, pass the active `perspective` (`us`, `jp` or
+`all`). Pass the current `scaleBar` when it is already available. The
+optional `radiusPercent` defaults to 45.
+
+The result partitions in-view ship and airborne flight IDs, including
+singletons, by side and family. The unit at `centerId` defines the radius
+test. Each round picks the center with the most free neighbors, breaking
+ties by instance ID. A renderer can supply `representedIds` for units
+already represented by an operational marker in that view. Sightings and
+fixed bases keep their own markers.
+
+The function has no drawing or order side effects. G03 checks its result on
+real seat snapshots and replay frames. Run
+`node --test tests/midway-visual-groups.test.cjs` to check the nine zoom
+stops on two map sizes. Set `VISUAL_GROUPS_OUTPUT` to an external path to
+write the synthetic membership table as JSON.

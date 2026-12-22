@@ -67,6 +67,34 @@ async function visit(browser, room, screen, cookie, inspect) {
   }
 }
 
+async function assertVisualPair(page, state, perspective, focus, visible) {
+  const levels = await page.evaluate(({ state, perspective, focus }) => {
+    const { width, height } = document.querySelector("#map");
+    const { createMapViewport, midwayVisualGroups } = EskivoskiInterface;
+    const viewport = createMapViewport({ width, height }, Midway.MAP);
+    // Keep the native fixture position on screen at all nine zoom stops.
+    viewport.camera.x = Midway.MAP.width / 2 - focus.x;
+    viewport.camera.y = Midway.MAP.height / 2 - focus.y;
+    const sample = () => midwayVisualGroups(state, { perspective, projection: viewport.projection(), width, height });
+    const results = [sample()];
+    for (let level = 2; level <= 9; level++) viewport.zoomByStep(1, () => {}, () => results.push(sample()));
+    return results;
+  }, { state, perspective, focus });
+  assert.equal(levels.length, 9);
+  for (const groups of levels) {
+    const ids = groups.flatMap(group => group.memberIds);
+    assert.equal(new Set(ids).size, ids.length);
+    assert.ok(groups.every(group => group.side === perspective));
+    if (visible) {
+      const match = groups.filter(group => pair.every(id => group.memberIds.includes(id)));
+      assert.equal(match.length, 1);
+      assert.equal(match[0].family, "air");
+    } else {
+      assert.ok(pair.every(id => !ids.includes(id)));
+    }
+  }
+}
+
 function chart(page) {
   const el = id => page.locator("#" + id);
   const map = el("map");
@@ -241,6 +269,7 @@ test("G03 inspects authentic Midway stacks in a private room and recovered repla
     for (const screen of screens) {
       await t.test(`recovered live room at ${screen[0]} px`, () => visit(browser, room, screen, room.jp, async view => {
         assertLivePair(view.state, groups);
+        await assertVisualPair(view.page, view.state.game, "jp", live.game.flights[pair[0]].elements[0].pos, true);
         await exerciseStack(view, "live-" + screen[0]);
       }));
     }
@@ -253,6 +282,7 @@ test("G03 inspects authentic Midway stacks in a private room and recovered repla
       await room.replay(room.us, 403);
       await visit(browser, room, screens[0], room.us, async ({ page, state }) => {
         assert.deepEqual(state.game.operationalGroups, []);
+        await assertVisualPair(page, state.game, "us", live.game.flights[pair[0]].elements[0].pos, false);
         assert.ok(pair.every(id => !JSON.stringify(state.game).includes(id)));
         const { stack, members, row, zoom } = chart(page);
         await zoom(6);
@@ -277,6 +307,7 @@ test("G03 inspects authentic Midway stacks in a private room and recovered repla
     await t.test("distinct orders yield separate counters at the same live position", () =>
       visit(browser, room, screens[0], room.jp, async view => {
         assertLivePair(view.state, []);
+        await assertVisualPair(view.page, view.state.game, "jp", live.game.flights[pair[0]].elements[0].pos, true);
         await exerciseOverlap(view, "live-separate-waves");
       }));
     // An organization decision takes a snapshot while the clock is paused.
@@ -298,6 +329,10 @@ test("G03 inspects authentic Midway stacks in a private room and recovered repla
       await t.test(`recovered replay at ${screen[0]} px`, t => visit(browser, room, screen, room.jp, async view => {
         assert.equal(view.state.game.phase, "end");
         await openReplay(view, grouped);
+        const frame = frames[grouped];
+        const focus = frame.flights.find(f => f.id === pair[0]).pos;
+        await assertVisualPair(view.page, frame, "jp", focus, true);
+        await assertVisualPair(view.page, frame, "us", focus, false);
         const ui = await exerciseStack(view, name);
         const { el, stack, members, row, selected, select, zoom, center } = ui;
         await zoom(6);
@@ -326,6 +361,8 @@ test("G03 inspects authentic Midway stacks in a private room and recovered repla
     await t.test("same-minute replay frame with distinct orders draws separate counters", () =>
       visit(browser, room, screens[0], room.jp, async view => {
         await openReplay(view, independent);
+        const frame = frames[independent];
+        await assertVisualPair(view.page, frame, "jp", frame.flights.find(f => f.id === pair[0]).pos, true);
         await exerciseOverlap(view, "replay-separate-waves");
       }));
     await t.test("disabling grouping hides the recorded stack in replay", async () => {
@@ -335,6 +372,10 @@ test("G03 inspects authentic Midway stacks in a private room and recovered repla
       assert.equal(disabledFrames[grouped].operationalGroups, undefined);
       await visit(browser, room, screens[0], room.jp, async view => {
         await openReplay(view, grouped);
+        const frame = disabledFrames[grouped];
+        const focus = frame.flights.find(f => f.id === pair[0]).pos;
+        await assertVisualPair(view.page, frame, "jp", focus, true);
+        await assertVisualPair(view.page, frame, "us", focus, false);
         await exerciseOverlap(view, "replay-grouping-off");
       });
     });
