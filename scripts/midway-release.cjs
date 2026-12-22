@@ -93,7 +93,8 @@ function selectLibrary(root, files, expected) {
   const scenario = base + "scenario.json";
   const manifest = json(root, files, scenario);
   const selected = new Set([scenario, "Library/units/visual-profiles.json", "Library/units/naval/silhouettes/carrier.svg"]);
-  for (const key of ["Library/units/roles.json", base + "deployment/roles.json", base + "map-representation.json"]) {
+  for (const key of ["Library/units/roles.json", "Library/units/naval-visual-priorities.json",
+    base + "deployment/roles.json", base + "map-representation.json"]) {
     if (Object.hasOwn(files, key)) {
       read(root, files, key);
       selected.add(key);

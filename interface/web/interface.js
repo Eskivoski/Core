@@ -161,7 +161,7 @@ const EskivoskiInterface = (() => {
   // separate from identified units and never contribute to a unit count.
   function midwayVisualGroups(state, {
     projection, width, height, perspective = state.human,
-    scaleBar = mapScaleBar(projection), radiusPercent = 45, representedIds = new Set()
+    scaleBar = mapScaleBar(projection), radiusPercent = 45, representedIds = new Set(), navalOnly = false
   }) {
     const replay = Array.isArray(state.ships);
     if ((perspective !== "us" && perspective !== "jp" && !(replay && perspective === "all")) ||
@@ -189,7 +189,7 @@ const EskivoskiInterface = (() => {
     for (const ship of replay ? state.ships : Object.values(state.bases)) {
       if (!ship.island && ship.hp > 0) add(ship, "naval", ship.pos);
     }
-    for (const flight of Object.values(state.flights)) {
+    if (!navalOnly) for (const flight of Object.values(state.flights)) {
       if (flight.state === "air" && (perspective === "all" || flight.side === perspective)) {
         add(flight, "air", replay ? flight.pos : Midway.getPosition(flight));
       }

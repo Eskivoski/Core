@@ -3,7 +3,7 @@
 const { isDeepStrictEqual: same } = require("node:util");
 const { planFormationRoute, formationPositions } = require("./formation-route.js");
 
-function createTaskForces({ inMap, resolveLeg, returnPoints = {} }) {
+function createTaskForces({ inMap, resolveLeg, returnPoints = {}, navalPriority = () => undefined }) {
   // Midway's navigable area is the bounded sea map. Its chart illustration
   // is schematic and supplies no navigation geometry.
   function leg(query) {
@@ -23,6 +23,24 @@ function createTaskForces({ inMap, resolveLeg, returnPoints = {} }) {
   const end = plan => plan.rendezvousAt + plan.shared.duration;
   const remaining = (track, elapsed) => track.stops.filter(stop => stop.at > elapsed);
   const idsOf = force => force.plan.approaches.map(({ id }) => id);
+
+  function representative(ids, flagshipId, previousId) {
+    const ranked = ids.filter(id => navalPriority(id) !== undefined);
+    if (!ranked.length) return undefined;
+    const best = Math.min(...ranked.map(navalPriority));
+    const eligible = ranked.filter(id => navalPriority(id) === best);
+    if (eligible.includes(flagshipId)) return flagshipId;
+    if (eligible.includes(previousId)) return previousId;
+    return eligible.sort()[0];
+  }
+
+  function presentation(ids, flagshipId, previousId) {
+    const representativeId = representative(ids, flagshipId, previousId);
+    return {
+      ...(ids.includes(flagshipId) ? { flagshipId } : {}),
+      ...(representativeId === undefined ? {} : { representativeId })
+    };
+  }
 
   function motion(force, approach, elapsed) {
     const { plan } = force;
@@ -78,7 +96,7 @@ function createTaskForces({ inMap, resolveLeg, returnPoints = {} }) {
     if (force.withdrawing && !end(force.plan)) dissolve(state, side, force, true);
   }
 
-  function command(state, side, { action, number, ids, route, stop = false }) {
+  function command(state, side, { action, number, ids, route, stop = false, flagshipId }) {
     if (state.phase !== "play") return false;
     const prior = find(state, side, number);
     if (action === "dissolve") {
@@ -87,6 +105,14 @@ function createTaskForces({ inMap, resolveLeg, returnPoints = {} }) {
       return true;
     }
     if (action === "create" ? number !== undefined : !prior) return false;
+    if (action === "flagship") {
+      const members = idsOf(prior);
+      if (flagshipId !== null && !members.includes(flagshipId)) return false;
+      const { flagshipId: previousFlagship, representativeId, ...force } = prior;
+      const visual = presentation(members, flagshipId, representativeId);
+      state.taskForces[side] = forces(state, side).map(entry => entry === prior ? { ...force, ...visual } : entry);
+      return true;
+    }
     if (!["create", "course", "join", "withdraw"].includes(action)) return false;
     const adds = action === "create" || action === "join";
     const ships = adds ? ids : [];
@@ -96,6 +122,10 @@ function createTaskForces({ inMap, resolveLeg, returnPoints = {} }) {
           forces(state, side).some(force => idsOf(force).includes(id)))) return false;
     const memberIds = [...(prior ? idsOf(prior) : []), ...ships];
     if (!memberIds.every(id => ownShip(state, side, id))) return false;
+
+    if (flagshipId !== undefined && flagshipId !== null && !memberIds.includes(flagshipId)) return false;
+    const visual = presentation(memberIds, flagshipId === undefined ? prior?.flagshipId : flagshipId,
+      prior ? representative(idsOf(prior), prior.flagshipId, prior.representativeId) : undefined);
 
     const withdrawing = action === "withdraw";
     const waypoints = route ?? [];
@@ -113,7 +143,7 @@ function createTaskForces({ inMap, resolveLeg, returnPoints = {} }) {
     install(state, side, {
       number: prior?.number ?? next,
       meeting: withdrawing ? prior.meeting : plan.shared.origin,
-      startedAt: state.time, withdrawing, waypoints: path.map(({ x, y }) => ({ x, y })), plan
+      startedAt: state.time, withdrawing, waypoints: path.map(({ x, y }) => ({ x, y })), plan, ...visual
     }, prior);
     if (!prior) {
       state.nextTaskForce ??= { jp: 1, us: 1 };
@@ -140,7 +170,9 @@ function createTaskForces({ inMap, resolveLeg, returnPoints = {} }) {
         continue;
       }
       for (const id of lost) release(state.bases[id], false);
-      install(state, side, { ...force, startedAt: state.time, waypoints, plan }, force);
+      const { flagshipId, representativeId, ...remainingForce } = force;
+      const visual = presentation(members.map(({ id }) => id), flagshipId, representativeId);
+      install(state, side, { ...remainingForce, startedAt: state.time, waypoints, plan, ...visual }, force);
     }
   }
 
@@ -163,6 +195,7 @@ function createTaskForces({ inMap, resolveLeg, returnPoints = {} }) {
     side, number: force.number, memberIds: idsOf(force), meeting: force.meeting,
     phase: force.withdrawing ? "withdrawing" :
       state.time - force.startedAt < force.plan.rendezvousAt ? "assembling" : "formed",
+    ...presentation(idsOf(force), force.flagshipId, force.representativeId),
     cruiseSpeed: force.plan.cruiseSpeed
   }));
 
@@ -190,6 +223,7 @@ function createTaskForces({ inMap, resolveLeg, returnPoints = {} }) {
           id: approach?.id, pos: approach?.origin, speed: state.bases[approach?.id]?.speed
         }));
         if (members.some(({ id, pos }) => !ownShip(state, side, id) || !point(pos) || assigned.has(id))) return false;
+        if ([force.flagshipId, force.representativeId].some(id => id !== undefined && !members.some(member => member.id === id))) return false;
         if (!validRoute(force.waypoints) || !same(compile(members, force.waypoints), plan)) return false;
         const elapsed = state.time - startedAt;
         if (withdrawing && elapsed >= end(plan)) return false;
@@ -219,6 +253,7 @@ function createTaskForces({ inMap, resolveLeg, returnPoints = {} }) {
           !Array.isArray(memberIds) || !memberIds.length || !point(meeting) ||
           !["formed", "assembling", "withdrawing"].includes(phase) ||
           !Number.isFinite(cruiseSpeed) || cruiseSpeed <= 0) return false;
+      if ([force.flagshipId, force.representativeId].some(id => id !== undefined && !memberIds.includes(id))) return false;
       numbers.add(key);
       for (const id of memberIds) {
         const ship = ships.get(id);

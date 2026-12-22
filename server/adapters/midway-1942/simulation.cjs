@@ -118,7 +118,9 @@ function createSimulation(scenario) {
       pos.x >= 0 && pos.x <= map.width && pos.y >= 0 && pos.y <= map.height,
     "Invalid naval return point for " + side);
   }
-  const engine = createMidwayEngine({ units, deployment, computerFactory, flightOperations, createTaskForces, formationRoute,
+  const engine = createMidwayEngine({ units, deployment, computerFactory, flightOperations, formationRoute,
+    createTaskForces: options => createTaskForces({ ...options,
+      navalPriority: id => scenario.navalVisuals?.get(id)?.priority }),
     configuration: { map: clientConfig.map, navalReturnPoints, objectives, types: serverTypes,
       surface: balance.surface, airCombat: balance.airCombat, patrol } });
   // Only the client gets the validated presentation layers. Keep the engine
