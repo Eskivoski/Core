@@ -373,6 +373,8 @@
 
   function init(view) {
     chart = MidwayChart.create(room.scenario?.id, MidwayUnitConfiguration.map);
+    historicalInsetDialog.close();
+    historicalInsetButton.hidden = !historicalInset;
     game = view;
     clearMapStatus();
     resetChat();
@@ -3448,6 +3450,15 @@
   const pointSubmit = $("chart-point-submit");
   const measureButton = $("chart-measure");
   const measureClear = $("chart-measure-clear");
+  const historicalInset = MidwayUnitConfiguration.historicalInset;
+  const historicalInsetDialog = $("historical-inset");
+  const historicalInsetButton = $("historical-inset-open");
+  historicalInsetButton.addEventListener("click", () => {
+    if (!historicalInset) return;
+    $("historical-inset-image").src = historicalInset.image;
+    historicalInsetDialog.showModal();
+  });
+  window.addEventListener("pagehide", () => historicalInsetDialog.close());
   let pointRequest = null;
 
   function updateMeasurement() {
@@ -4533,6 +4544,7 @@
     showPlayWarning(null);
     if (organizationDialog.open) organizationDialog.close();
     closeChartPoint(false);
+    historicalInsetDialog.close();
     if (switchDialog.open && !switching) switchDialog.close();
     controlRevision = payload.transfer;
     transferControl.hidden = Boolean(room) || !controlRevision;
@@ -4589,6 +4601,7 @@
     }
     if (!playWarning.open) {
       closeChartPoint(false);
+      historicalInsetDialog.close();
       $("play-session-status").textContent = "";
       playWarning.showModal();
       warningTimer = setInterval(countdown, 250);
@@ -4960,6 +4973,7 @@
     syncStackControls([]);
     if (organizationDialog.open) organizationDialog.close();
     closeChartPoint(false);
+    historicalInsetDialog.close();
     clearMapStatus();
     mapView.textContent = "";
     connected = false;
@@ -5217,6 +5231,12 @@
     $("help-approach").hidden = !M.draftMissions;
     for (const node of document.querySelectorAll("[data-i18n-label]")) node.setAttribute("aria-label", tr(node.dataset.i18nLabel));
     for (const node of document.querySelectorAll("[data-i18n-title]")) node.title = tr(node.dataset.i18nTitle);
+    if (historicalInset) {
+      const { chartNumber, chartYear, battleYear, boundaryYear, sourceUrl } = historicalInset;
+      $("historical-inset-image").alt = tr("historicalInsetAlt");
+      $("historical-inset-caption").textContent = tr("historicalInsetCaption", battleYear, chartNumber, chartYear, boundaryYear);
+      $("historical-inset-source").href = sourceUrl;
+    }
     chatInput.placeholder = tr("chatInput");
     chatList.innerHTML = chatMessages.map(chatMarkup).join("");
     chatList.scrollTop = chatList.scrollHeight;

@@ -105,6 +105,13 @@ function selectLibrary(root, files, expected) {
       selected.add(key);
     }
   }
+  if (Object.hasOwn(files, base + "historical-inset.json")) {
+    for (const name of ["historical-inset.json", "historical-inset.svg"]) {
+      const key = base + name;
+      read(root, files, key);
+      selected.add(key);
+    }
+  }
   const assets = { deployment: "deployment/units.json", balance: "deployment/balance.json",
     map: "map.json", objectives: "objectives.json" };
   for (const [field, file] of Object.entries(assets)) {

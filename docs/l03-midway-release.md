@@ -62,6 +62,9 @@ commits and protect the external digest.
   licenses. Only `Website/` is a static web root.
 - The optional `units/naval-visual-priorities.json` is copied byte for byte
   when present in V05. It does not participate in the room definition.
+- Historical inset metadata and its adjacent SVG are copied
+  together when configured. Both are presentation content outside the
+  saved room definition.
 - The trusted catalog reads both the source Library and the reduced
   Library. The builder checks deployment type IDs, the Midway data
   references, each silhouette, the shared carrier shape and the shared

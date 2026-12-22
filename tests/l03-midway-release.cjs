@@ -299,6 +299,27 @@ test("re-pinned data still needs the actual Midway references, room format and c
   build(dir, edit(dir, {}, m => { m.scenarios["midway-1942"] = alternate; }), out, /Unexpected Midway definition/);
 });
 
+test("L03 keeps both historical inset files and rejects incomplete content", () => {
+  const dir = copy(source, "historical inset");
+  const base = "Library/scenarios/midway-1942/historical-inset";
+  const config = base + ".json", image = base + ".svg";
+  const picture = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><circle cx="1" cy="1" r="1"/></svg>';
+  const metadata = { schemaVersion: 1, scenarioId: "midway-1942", chartNumber: "4188",
+    chartYear: 1943, battleYear: 1942, boundaryYear: 1959, sourceUrl: "https://example.test/chart" };
+  const digest = edit(dir, { [config]: metadata, [image]: picture });
+  verify(dir, digest, null, "pilot-release");
+  const out = local("runtime historical inset");
+  const result = build(dir, digest, out);
+  assert.deepEqual(verify(out, result.manifestSha256), result);
+  for (const key of [config, image]) assert.deepEqual(bytes(out, key), bytes(dir, key));
+  assert.equal(read(out).scenario.definition.sha256, midway);
+  const { scenario } = createCatalog({ library: path.join(out, "Library") }).main.current;
+  assert.equal(scenario.historicalInset.image, "data:image/svg+xml;base64," + Buffer.from(picture).toString("base64"));
+  build(dir, edit(dir, { [config]: { ...metadata, sourceUrl: "javascript:alert(1)" } }),
+    local("invalid inset"), /Invalid historical inset source URL/);
+  build(dir, edit(dir, { [config]: metadata, [image]: null }), local("incomplete inset"), /Missing reviewed file/);
+});
+
 test("Draft v17 accepts the reviewed missions and rejects a re-pinned balance change", {
   skip: !process.env.L03_V17_SOURCE && !process.env.L03_V17_SHA256
 }, () => {

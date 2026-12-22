@@ -59,6 +59,13 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 .map-shell{display:flex;flex-direction:column;min-height:0}
 .chart-measure{flex:none;padding:0 .6rem .35rem;background:var(--panel)}
 .chart-measure button{min-height:44px}
+#historical-inset{width:min(32rem,calc(100% - 1rem));box-sizing:border-box;color:var(--text);overflow-wrap:anywhere}
+#historical-inset h2{margin:0;font:700 1.3rem Georgia,serif}
+#historical-inset button{min-height:44px}
+#historical-inset figure{margin:0}
+#historical-inset img{display:block;width:100%;height:auto;border-radius:.25rem}
+#historical-inset figcaption{line-height:1.45;margin-top:.65rem}
+#historical-inset a{display:inline-flex;align-items:center;min-height:44px;color:var(--teal)}
 .map-head,.legend{flex:none;background:var(--panel);padding:.35rem .6rem}
 /* Match the zoom row's original line box on desktop. Extend the touch
    targets into the header padding without taking space from the chart. */
@@ -495,6 +502,7 @@ canvas.placing-note{cursor:crosshair}
       <button id="chart-measure" type="button" aria-haspopup="dialog" data-text="controlsMeasureHeading">Measure distances</button>
       <button id="chart-measure-clear" type="button" data-text="clearMeasurement" hidden>Clear measurement</button>
       <span id="chart-measure-result" class="small" role="status"></span>
+      <button id="historical-inset-open" type="button" aria-haspopup="dialog" aria-controls="historical-inset" data-text="historicalInset" hidden>Historical inset</button>
     </div>
     <div class="chart-body">
       <div class="map-viewport"><canvas id="map" width="900" height="497" role="img" tabindex="0" aria-describedby="map-view map-keys" aria-label="Operations map. Select units in the Units panel. Sightings appear in the Contacts panel." data-i18n-label="mapAria"></canvas>
@@ -641,6 +649,17 @@ canvas.placing-note{cursor:crosshair}
     <button id="play-session-renew" type="button" autofocus data-text="playSessionRenew">Renew session</button>
     <button id="play-session-leave" type="button" data-text="backToLobby">Back to lobby</button>
   </div>
+</dialog>
+<dialog id="historical-inset" class="reference-dialog" aria-labelledby="historical-inset-title">
+  <div class="reference-header">
+    <h2 id="historical-inset-title" data-text="historicalInset">Historical inset</h2>
+    <form method="dialog"><button type="submit" data-text="closeReference" autofocus>Close</button></form>
+  </div>
+  <figure>
+    <img id="historical-inset-image" width="480" height="360" alt="">
+    <figcaption id="historical-inset-caption"></figcaption>
+  </figure>
+  <a id="historical-inset-source" target="_blank" rel="noopener noreferrer" data-text="historicalInsetSource">Historical chart reference (new tab)</a>
 </dialog>
 <dialog id="chart-point" class="reference-dialog" aria-labelledby="chart-point-title" aria-describedby="chart-point-hint">
   <form id="chart-point-form">

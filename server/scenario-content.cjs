@@ -12,6 +12,26 @@ const navalPriorityPath = "units/naval-visual-priorities.json";
 const counterColor = /^#[0-9a-f]{6}$/i;
 const counterLabel = /^[^\s\p{C}](?:[^\p{C}]{0,22}[^\s\p{C}])?$/u;
 
+function loadHistoricalInset(data, id, readImage) {
+  const keys = ["schemaVersion", "scenarioId", "chartNumber", "chartYear", "battleYear", "boundaryYear", "sourceUrl"];
+  assert.ok(data && Object.getPrototypeOf(data) === Object.prototype &&
+    Object.keys(data).length === keys.length && keys.every(key => Object.hasOwn(data, key)),
+    "Invalid historical inset fields");
+  assert.equal(data.schemaVersion, 1, "Unsupported historical inset schema");
+  assert.equal(data.scenarioId, id, "Historical inset scenario ID does not match manifest");
+  const { chartNumber, chartYear, battleYear, boundaryYear, sourceUrl } = data;
+  assert.match(chartNumber, /^[A-Za-z0-9][A-Za-z0-9 -]{0,23}$/, "Invalid historical chart number");
+  assert.ok([chartYear, battleYear, boundaryYear].every(year => Number.isInteger(year) && year >= 1000 && year <= 9999),
+    "Invalid historical inset year");
+  const source = typeof sourceUrl === "string" && URL.parse(sourceUrl);
+  assert.ok(source && source.protocol === "https:" && !source.username && !source.password && sourceUrl.length <= 2048,
+    "Invalid historical inset source URL");
+  const image = readImage();
+  assert.ok(Buffer.byteLength(image) <= 32 * 1024 && /^<svg\b/.test(image), "Invalid historical inset image");
+  return { chartNumber, chartYear, battleYear, boundaryYear, sourceUrl: source.href,
+    image: "data:image/svg+xml;base64," + Buffer.from(image).toString("base64") };
+}
+
 function resolveMapRepresentation(data, id) {
   const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
   assert.ok(record(data) && Object.keys(data).length === 3, "Invalid map representation");
@@ -111,6 +131,7 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
   // of the simulation definition used to look up saved games.
   const representation = optional(scenarioDirectory + "map-representation.json");
   const mapRepresentation = representation === undefined ? undefined : resolveMapRepresentation(representation, id);
+  const inset = optional(scenarioDirectory + "historical-inset.json");
 
   const registry = new Map();
   for (const category of fs.readdirSync(path.join(root, "units"), { withFileTypes: true })) {
@@ -188,6 +209,9 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
     scenario.navalVisuals = resolveNavalVisuals(optional(navalPriorityPath), deployment.surface, registry);
   }
   if (mapRepresentation !== undefined) scenario.mapRepresentation = mapRepresentation;
+  if (inset !== undefined) {
+    scenario.historicalInset = loadHistoricalInset(inset, id, () => read(scenarioDirectory + "historical-inset.svg"));
+  }
   return { scenario, adapter };
 }
 

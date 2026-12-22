@@ -138,6 +138,7 @@ function createSimulation(scenario) {
   // map and the original definition (including an absent chart) intact.
   if (map.chart) clientConfig.map = { ...clientConfig.map, chart: map.chart };
   if (scenario.mapRepresentation !== undefined) clientConfig.mapRepresentation = scenario.mapRepresentation;
+  if (scenario.historicalInset !== undefined) clientConfig.historicalInset = scenario.historicalInset;
 
   return {
     engine,
