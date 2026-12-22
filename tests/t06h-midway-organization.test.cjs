@@ -362,7 +362,8 @@ test("T06H keeps native recovery groups outside player numbering and preserves l
   const source = state.flights[child];
   source.state = "air";
   source.elements = ["yorktown", "enterprise"].map((landing, index) => ({
-    landing, count: index ? 2 : 4, status: "landed", serviceRemaining: 25, landedAt: state.time
+    landing, count: index ? 2 : 4, status: "landed", serviceRemaining: 25, landedAt: state.time,
+    ...(engine.draftMissions ? { ammo: engine.fighterAmmo } : {})
   }));
   engine.tick(state);
   capture(saved);
@@ -376,7 +377,8 @@ test("T06H keeps native recovery groups outside player numbering and preserves l
   await p.restart();
   let view = await resumeRecoveredPlay(p, room.api, p.host, p.guest);
   assert.equal(view.game.flights[detached.id].counter.entryId, first);
-  assert.equal(view.game.flights[detached.id].counter.assignmentId, "enterprise");
+  assert.equal(view.game.flights[detached.id].base, "enterprise");
+  assert.equal(view.game.flights[detached.id].counter.assignmentId, engine.draftMissions ? "yorktown" : "enterprise");
   assert.equal(view.game.flights[detached.id].counter.part, undefined);
   assert.equal(view.game.flights[child].counter.part.total, 2);
   assert.equal(choices(view, detached.id), undefined);

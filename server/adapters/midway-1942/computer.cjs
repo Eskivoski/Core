@@ -4,7 +4,8 @@ module.exports = ({
   timeLimit, RESERVE, TYPES, INTERCEPT, LAUNCH, advanceBase, assignedHome, canFollow, clamp, compatibleLandingBase,
   distance, facility, hasLandingSpace, holdingStrike, inCombat, known, landingPlan, launchCanReach, lead, log,
   navalReference, order, other, pendingStrike, reachable, retargetWave, returnWave, routeRisk, sectorPoint,
-  setCourse, targetElement, validOrder, visualScouts, waveGroups, waveReturnGroups
+  setCourse, targetElement, validOrder, visualScouts, waveGroups, waveReturnGroups, draftFlight, flightEstimate,
+  flightPerformance, withReserve, flightBudget, flightPlan
 }) => {
   function strikeRecoveryFits(s, g, e, target, outboundTime) {
     const arrival = s.time + outboundTime;
@@ -42,6 +43,12 @@ module.exports = ({
         if (groups.some(unit => !validOrder(s, unit, attack))) continue;
         let timeToTarget = 0;
         const viable = groups.every(unit => {
+          if (draftFlight) {
+            const estimate = flightEstimate(s, unit, attack);
+            if (!estimate || !unit.elements.some(pendingStrike)) return false;
+            timeToTarget = Math.max(timeToTarget, estimate.eta);
+            return estimate.returnMargin > 0 && s.time + estimate.eta < timeLimit(s);
+          }
           const pending = unit.elements.filter(pendingStrike);
           return pending.length > 0 && pending.every(e => {
             const eta = distance(e.pos, contact.pos) * 60 / speed;
@@ -138,6 +145,13 @@ module.exports = ({
                 !e.returning && e.kind === "intercept" && e.target === c.id))) return false;
           if (defending && (distance(c.pos, anchor) > 8 ||
               airborne.some(threat => !TYPES[threat.unitType]?.scout && distance(threat.pos, anchor) < 22))) return false;
+          if (draftFlight) {
+            const plan = flightPlan(fighter, unit, s.time);
+            const approach = lead(unit.pos, c, plan[0].speed);
+            const trip = flightBudget(plan, distance(unit.pos, approach), true);
+            return unit.fuel > withReserve(reserve) + trip.fuelCost +
+              INTERCEPT * flightPerformance(fighter, trip.level, false, true).rate;
+          }
           const approach = lead(unit.pos, c, TYPES[fighter.type].speed);
           const eta = distance(unit.pos, approach) * 60 / TYPES[fighter.type].speed;
           return unit.fuel > reserve.eta + RESERVE + INTERCEPT + eta;
@@ -182,22 +196,29 @@ module.exports = ({
       const options = priorities.map(c => {
         const miles = distance(b.pos, c.pos);
         const viable = attackers.filter(g => {
+          const attack = { kind: "attack", target: c.id };
+          if (!validOrder(s, g, attack)) return false;
+          if (draftFlight) {
+            const estimate = flightEstimate(s, g, attack);
+            return estimate?.returnMargin > 0 && s.time + estimate.eta < timeLimit(s);
+          }
           const type = TYPES[g.type];
-          return validOrder(s, g, { kind: "attack", target: c.id }) &&
-            (g.state === "air" ? g.elements.some(e => !e.returning && e.status === "air" &&
+          return (g.state === "air" ? g.elements.some(e => !e.returning && e.status === "air" &&
               (distance(e.pos, c.pos) + miles) * 60 / type.speed + RESERVE < e.fuel &&
               s.time + distance(e.pos, c.pos) * 60 / type.speed < timeLimit(s)) :
               miles * 120 / type.speed + RESERVE < type.fuel && s.time + miles * 60 / type.speed + LAUNCH < timeLimit(s));
         }).slice(0, c.id === "midway" ? remainingMidwayRaid : 4);
-        return { target: c.id, miles, viable };
+        return { target: c.id, pos: c.pos, miles, viable };
       });
       const strike = options.find(option => option.viable.length);
       if (!strike) continue;
-      const { target, miles, viable } = strike;
+      const { target, pos, miles, viable } = strike;
       const wave = b.island ? viable.filter(g => (g.type === "fortress") === viable.some(unit => unit.type === "fortress")) : viable;
       const sent = order(s, side, wave.map(g => g.id), { kind: "attack", target });
       committed.set(target, (committed.get(target) || 0) + sent.length);
-      const escort = fighters.find(g => available(g) && miles * 120 / TYPES[g.type].speed + 16 < TYPES[g.type].fuel);
+      const escort = fighters.find(g => available(g) && (draftFlight
+        ? flightEstimate(s, g, { kind: "route", pos })?.returnMargin > 11
+        : miles * 120 / TYPES[g.type].speed + 16 < TYPES[g.type].fuel));
       if (escort && sent.length) order(s, side, [escort.id], { kind: "escort", target: sent[0] });
     }
   }

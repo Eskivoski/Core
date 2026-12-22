@@ -451,6 +451,10 @@ function visibleState(room, side) {
     g.id, {
       ...fields(g, ["id", "type", "name", "side", "base", "origin", "home", "count", "initial",
         "state", "until", "launchReadyAt", "spent", "armed", "sorties", "package", "opening", "firstLaunchAt", "searchPattern", "transferDestination", "lostPosition", "lostAt", "searchSorties"]),
+      ...(M.draftFlight ? { flightLevel: g.flightLevel ?? 0, maxSpeed: Boolean(g.maxSpeed) } : {}),
+      ...(M.draftFlight && g.order?.kind === "route" && g.package != null
+        ? { routeEstimate: M.flightEstimate(s, g, g.order) } : {}),
+      ...(M.draftMissions ? fields(g, ["payload", "serviceAmmo", "serviceRemaining", "launchPriority"]) : {}),
       counter: counters.get(g.id),
       classification: classifications.get(g.id),
       order: g.order && { ...fields(g.order, ["kind", "route", "pos", "escortPackage"]),
@@ -458,6 +462,8 @@ function visibleState(room, side) {
       elements: g.elements.map(e => ({
         ...fields(e, ["id", "group", "status", "pos", "heading", "count", "fuel", "kind", "route", "returning",
           "last", "landing", "recoveryBase", "orbitSince", "escortPackage", "deniedLanding", "posOrder", "routeEnd", "noBaseReported"]),
+        ...(M.draftFlight ? fields(e, ["level", "levelTarget", "levelChangeAt"]) : {}),
+        ...(M.draftMissions ? fields(e, ["ammo"]) : {}),
         engagement: Boolean(e.engagement),
         opponents: e.engagement ? (e.engagement.a === e ? [e.engagement.d, e.engagement.escort] : [e.engagement.a])
           .map(opponent => opponent && target(opponent.id)).filter(Boolean) : undefined,
@@ -494,14 +500,20 @@ function capture(room) {
   const flights = Object.values(game.flights).map(g => ({
     id: g.id, side: g.side, name: g.name, type: g.type, base: g.base, home: g.home, origin: g.origin,
     ...(g.lineage ? { lineage: g.lineage } : {}),
-    ...(room.organization && g.transferDestination ? { transferDestination: g.transferDestination } : {}),
+    ...((room.organization || M.draftMissions) && g.transferDestination ? { transferDestination: g.transferDestination } : {}),
     count: g.count, initial: g.initial, state: g.state,
+    ...(M.draftFlight ? { flightLevel: g.flightLevel ?? 0, maxSpeed: Boolean(g.maxSpeed) } : {}),
     pos: g.state === "air" ? M.getPosition(g) : null,
     lostAt: g.lostAt, lostPosition: g.lostPosition,
-    serviceBlocked: g.state === "service" && game.bases[g.base].island && !game.bases[g.base].installations,
+    serviceBlocked: g.state === "service" && M.serviceBlocked(game, game.bases[g.base]),
+    ...(M.draftMissions ? { payload: g.payload, serviceAmmo: g.serviceAmmo, serviceRemaining: g.serviceRemaining,
+      launchPriority: g.launchPriority } : {}),
     until: g.until,
     airborne: g.elements.filter(e => e.status === "air").map(e => ({
-      pos: { ...e.pos }, heading: e.heading, fuel: e.fuel, count: e.count, kind: e.kind, engaged: Boolean(e.engagement)
+      pos: { ...e.pos }, heading: e.heading, fuel: e.fuel, count: e.count, kind: e.kind, engaged: Boolean(e.engagement),
+      ...(M.draftMissions && e.ammo !== undefined ? { ammo: e.ammo } : {}),
+      ...(M.draftFlight ? { level: e.level, levelTarget: e.levelTarget, levelChangeAt: e.levelChangeAt,
+        maxSpeed: Boolean(g.maxSpeed) } : {})
     })),
     heading: g.elements.find(e => e.status === "air")?.heading ?? 0
   }));
@@ -622,6 +634,13 @@ function action(room, side, cmd) {
     if (cmd.kind === "deploy") return ship(cmd.id) && mapPoint(cmd.pos) && M.deploy(s, s.bases[cmd.id], cmd.pos);
     if (cmd.kind === "patrolSetup") return flight(cmd.id) && mapPoint(cmd.pos) &&
       M.setOpeningPatrol(s, s.flights[cmd.id], cmd.field, cmd.pos);
+    if (cmd.kind === "flightProfile") {
+      const { level, maxSpeed } = cmd;
+      if ((level !== undefined) === (maxSpeed !== undefined)) return false;
+      return M.setFlightProfile(s, side, ids(cmd.ids).filter(flight),
+        level === undefined ? { maxSpeed } : { level });
+    }
+    if (cmd.kind === "launchPriority") return flight(cmd.id) && M.setLaunchPriority(s, side, cmd.id);
     if (cmd.kind === "cancel") return ids(cmd.ids).filter(flight).filter(id => M.cancelOrder(s.flights[id]));
     if (cmd.kind === "course") return route(cmd.route) && M.setCourses(s, side, ids(cmd.ids), cmd.route);
     if (cmd.kind === "returnWave") {

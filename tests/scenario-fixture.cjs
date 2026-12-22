@@ -45,11 +45,23 @@ function variant(root, tag, version, minutes) {
   return directory;
 }
 
-// M04 only added the chart. Reconstruct e908087 exclusively in a disposable
-// fixture, and only for this exact input/output pair of resolved definitions.
 function legacyLibrary(t) {
   const hash = dir => definitionFor(loadScenario(dir, midway)).sha256;
-  if (hash(library) !== "b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de") return library;
+  const original = "cb01841b472b6908579da6bb2a624e66c9fc088a57b21b8ca01beddbc7c0cc31";
+  const pilot = "f803bcc05c2db6a54c3f75b8db08931e40d857d123da1225719dcc59143b43fd";
+  const current = hash(library);
+  if (current === original || current === pilot) return library;
+
+  if (process.env.M05_ORIGINAL_LIBRARY !== undefined) {
+    const archive = path.resolve(process.env.M05_ORIGINAL_LIBRARY);
+    assert.equal(hash(archive), original, "M05_ORIGINAL_LIBRARY must point to Library db385da");
+    return archive;
+  }
+
+  // M04 only added the chart. Reconstruct e908087 in a disposable fixture
+  // exclusively for this exact input/output pair of resolved definitions.
+  assert.equal(current, "b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de",
+    "Set M05_ORIGINAL_LIBRARY to Library db385da when testing another active definition");
   const copy = temporary(t);
   for (const dir of ["units", "scenarios/" + midway]) {
     fs.cpSync(path.join(library, dir), path.join(copy, dir), { recursive: true, dereference: true });
@@ -58,7 +70,7 @@ function legacyLibrary(t) {
   const map = JSON.parse(fs.readFileSync(file));
   delete map.chart;
   write(file, map);
-  assert.equal(hash(copy), "f803bcc05c2db6a54c3f75b8db08931e40d857d123da1225719dcc59143b43fd");
+  assert.equal(hash(copy), pilot);
   return copy;
 }
 
