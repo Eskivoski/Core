@@ -86,8 +86,14 @@
   const ignoredScouts = new Set();
   let finalFrame = null;
   const replayFrame = () => finalFrame ?? (replayIndex === null ? null : history[replayIndex]);
-  const routeMode = () => mode === "route" || mode === "withdrawalRoute";
+  const navalWithdrawalMode = () => mode === "navalWithdrawal";
+  const navalFormationMode = () => navalWithdrawalMode() ||
+    mode === "navalCreate" || mode === "navalCourse" || mode === "navalJoin";
+  const navalActions = { navalCreate: "create", navalCourse: "course", navalJoin: "join",
+    navalWithdrawal: "withdraw", navalDissolve: "dissolve" };
+  const routeMode = () => mode === "route" || mode === "withdrawalRoute" || navalFormationMode();
   const searchMode = () => (game.phase === "play" || game.phase === "setup") && mode === "search";
+  let navalDraft;
 
   const profiles = {
     ...MidwayUnitArt,
@@ -289,7 +295,36 @@
   const first = () => [...selection][0];
   const selectedGroups = () => [...selection].map(id => game.flights[id]).filter(Boolean);
   const selectedShips = () => [...selection].map(id => game.bases[id]).filter(Boolean);
-  const movableShip = id => game.bases[id]?.hp > 0 && !game.bases[id].island;
+  const movableShip = id => game.bases[id]?.side === game.human && game.bases[id].hp > 0 && !game.bases[id].island;
+
+  function navalSelection() {
+    // The live view only exposes operational groups when organization and
+    // grouping are both enabled. taskForces can be absent until the first creation.
+    if (!Array.isArray(game.operationalGroups) || game.phase !== "play" || replayFrame() ||
+        room.waitingForResume || !selection.size || ![...selection].every(movableShip)) return null;
+    const forces = (game.taskForces ?? []).filter(force =>
+      force.side === game.human && force.memberIds.some(id => selection.has(id)));
+    const free = [...selection].filter(id => !forces.some(force => force.memberIds.includes(id)));
+    return { forces, free };
+  }
+
+  function navalOptions(selected) {
+    if (!selected) return [];
+    const { forces, free } = selected;
+    if (!forces.length && free.length >= 2) return ["navalCreate"];
+    if (forces.length !== 1) return [];
+    return free.length ? ["navalJoin"] : ["navalCourse", "navalWithdrawal", "navalDissolve"];
+  }
+
+  function currentNavalDraft() {
+    if (!navalDraft || navalDraft.epoch !== room.epoch) return null;
+    const selected = navalSelection();
+    if (!navalOptions(selected).includes(mode)) return null;
+    const force = selected.forces[0];
+    if (force?.number !== navalDraft.number || selected.free.length !== navalDraft.free.length ||
+        selected.free.some(id => !navalDraft.free.includes(id))) return null;
+    return selected;
+  }
   const followScouts = () => game.phase === "play" && (!mode || mode === "follow") ?
     selectedGroups().filter(g => M.TYPES[g.type].scout && g.state === "air") : [];
   function selectedWaveMember() {
@@ -450,6 +485,9 @@
   }
 
   function renderPanels() {
+    if ((navalFormationMode() || mode === "navalDissolve") && !currentNavalDraft()) {
+      mode = null; draft = []; navalDraft = null; notice = message("onlineStateChanged");
+    }
     rememberSelection();
     const organizing = organizationDialog.open || document.activeElement?.dataset.key === "organization";
     if (organizationDialog.open) checkOrganization();
@@ -488,6 +526,8 @@
     }
     const instructions = {
       route: "mapRoute", withdrawalRoute: "mapRoute", search: "mapSearchRoute", bearing: "mapBearing", heading: "mapHeading", retarget: "mapAttack",
+      navalCreate: "navalMeetingRoute", navalCourse: "navalMeetingRoute", navalJoin: "navalMeetingRoute",
+      navalWithdrawal: "navalWithdrawalHelp", navalDissolve: "navalDissolveHelp",
       attack: "mapAttack", intercept: "mapIntercept", escort: "mapEscort", transfer: "mapTransfer", follow: "mapFollow", shadow: "mapShadow"
     };
     const selectedName = unitName(game.bases[first()]?.name) || groupName(game.flights[first()]?.name) || tr(game.human);
@@ -1027,6 +1067,7 @@
     const groups = selectedGroups();
     const ships = selectedShips();
     const selected = game.bases[first()];
+    const naval = navalSelection();
     const action = (key, text = key, active = mode === key, blocked = false) =>
       '<button type="button" data-key="' + key + '" class="' + (active ? "active" : "") + '"' +
       (blocked ? ' disabled title="' + esc(tr(key === "route" ? "needEnemyContact" : game.human === "jp" ? "needEnemyCarrier" : "needEnemyShip")) + '"' : "") + '>' +
@@ -1066,9 +1107,9 @@
     }
     if (ships.length > 1) {
       title = tr("shipsSelected", ships.length);
-      detail = tr("fleetConvergence");
+      detail = mode === "route" || !naval ? tr("fleetConvergence") : [];
       if (ships.every(b => movableShip(b.id))) {
-        commands.push(action("route"));
+        commands.push(action("route", naval ? "navalIndividualCourse" : "route"));
         if (ships.some(b => b.route.length || b.followTarget)) commands.push(action("stop"));
       }
     } else if (selected) {
@@ -1082,7 +1123,7 @@
         if (selected.kind === "carrier") {
           detail += " · " + tr("carrierOccupancy", M.aboard(game, selected), M.carrierCapacity(selected));
         }
-        commands.push(action("route"));
+        commands.push(action("route", naval?.forces.length ? "navalIndividualCourse" : "route"));
         if (selected.route.length || selected.followTarget) commands.push(action("stop"));
         if (selected.kind === "cruiser" && selected.side === "jp") {
           detail += " · " + tr("scoutRadius", M.shipVisualRange(selected));
@@ -1128,6 +1169,20 @@
           esc(tr("interceptScout", contactName(contact))) + '</button>');
       }
       if (scouts.some(c => !ignoredScouts.has(groups[0].id + ":" + c.id))) commands.push(action("keepOrders", "maintainOrders"));
+    }
+    if (naval) {
+      const { forces, free } = naval;
+      const names = ids => ids.map(id => unitName(game.bases[id].name)).join(", ");
+      const formations = forces.map(force => tr("navalForceMembers", force.number, names(force.memberIds)));
+      if (free.length && (forces.length || ships.length > 1)) formations.push(tr("navalSelectedFreeShips", names(free)));
+      detail = [detail, ...formations];
+      if (navalFormationMode() || mode === "navalDissolve") {
+        commands.length = 0;
+        if (mode === "navalDissolve") commands.push(action("navalKeepCourse"), action("navalStopShips"));
+        if (navalWithdrawalMode() && !draft.length) commands.push(action("navalWithdrawAuto"));
+      } else {
+        commands.push(...navalOptions(naval).map(key => action(key)));
+      }
     }
     addSearchControls();
     if (routeMode()) commands.push(action("waypoint-coordinates", "waypointCoordinates"));
@@ -2256,13 +2311,18 @@
   $("stack-members").addEventListener("click", event => {
     const id = event.target.closest("button")?.dataset.key;
     renderMap();
-    const member = stackControls.get(activeStack)?.stack.members.find(s => s.id === id);
+    const stack = stackControls.get(activeStack)?.stack;
+    const member = stack?.members.find(s => s.id === id);
     if (!member) return;
     closeStack();
     // Never enter select's escort/transfer dispatch, even with a pending order.
-    selection = new Set([id]);
-    if (member.unit.base) expanded.add(member.unit.base);
-    finishSelection(true);
+    if (stack.naval && !replayFrame() && movableShip(id)) {
+      chooseUnit(id, event.shiftKey || $("multi").checked, true);
+    } else {
+      selection = new Set([id]);
+      if (member.unit.base) expanded.add(member.unit.base);
+      finishSelection(true);
+    }
     renderMap();
   });
 
@@ -2591,9 +2651,25 @@
       const g = game.flights[first()];
       const origin = b?.pos || (g && (M.getPosition(g) || game.bases[g.base].pos));
       if (b && !searchMode()) {
-        const plans = M.coursePlan(game, game.human, [...selection], draft);
-        for (const plan of plans ?? []) {
-          route([plan.pos, ...plan.route], M.validCourses(plans) ? selectionColor : "#a13d2f", true);
+        if (navalFormationMode()) {
+          const selected = currentNavalDraft();
+          if (selected) {
+            const force = selected.forces[0];
+            if (navalWithdrawalMode()) {
+              const origin = force.phase === "assembling" ? force.meeting : b.pos;
+              route([origin, ...draft], selectionColor, true);
+            } else {
+              for (const id of [...(force?.memberIds ?? []), ...selected.free]) {
+                route([game.bases[id].pos, draft[0]], selectionColor, false);
+              }
+              route(draft, selectionColor, false);
+            }
+          }
+        } else {
+          const plans = M.coursePlan(game, game.human, [...selection], draft);
+          for (const plan of plans ?? []) {
+            route([plan.pos, ...plan.route], M.validCourses(plans) ? selectionColor : "#a13d2f", true);
+          }
         }
       } else if (origin && !searchMode()) route([origin, ...draft], selectionColor, true);
       draft.forEach((p, index) => {
@@ -2623,6 +2699,10 @@
   function select(id, multi, fromMap = false) {
     if ((mode === "escort" && !isBase(id) && !selection.has(id)) ||
         (mode === "transfer" && game.bases[id]?.side === game.human)) return contactAction(id);
+    chooseUnit(id, multi, fromMap);
+  }
+
+  function chooseUnit(id, multi, fromMap) {
     const naval = isBase(id) || isBase(first());
     const deselectLoss = selection.has(id) && (game.flights[id]?.state === "lost" || game.bases[id]?.hp <= 0);
     if (!multi || (naval && (game.phase !== "play" || !movableShip(id) ||
@@ -2635,6 +2715,7 @@
   function finishSelection(fromMap) {
     marked = null;
     mode = null; draft = []; notice = null; searchAim = null; riskConfirmed = false;
+    navalDraft = null;
     if (fromMap) showTab("units");
     renderPanels();
   }
@@ -2753,7 +2834,46 @@
     return true;
   }
 
+  async function submitNavalOrder(trigger, fields) {
+    if (!currentNavalDraft() || busy) return false;
+    const { control, number, free } = navalDraft;
+    const task = navalActions[control];
+    const cmd = { kind: "taskForce", action: task, ...fields };
+    if (number !== undefined) cmd.number = number;
+    if (free.length) cmd.ids = free;
+    const hadFocus = document.activeElement === trigger;
+    const accepted = await remote(cmd);
+    if (leaving) return false;
+    if (accepted) {
+      const created = task === "create" && accepted.game.taskForces?.find(force =>
+        free.every(id => force.memberIds.includes(id)));
+      const label = number ?? created?.number;
+      mode = null; draft = []; navalDraft = null;
+      notice = label === undefined ? message("organizationAccepted") : message("navalOrderAccepted", label);
+    } else {
+      notice = message("navalOrderRejected");
+    }
+    renderPanels();
+    if (accepted && hadFocus && document.activeElement === document.body) $("feedback").focus();
+    return Boolean(accepted);
+  }
+
   async function action(key, trigger) {
+    if (Object.hasOwn(navalActions, key)) {
+      const selected = navalSelection();
+      if (!navalOptions(selected).includes(key)) return;
+      navalDraft = { control: key, epoch: room.epoch, number: selected.forces[0]?.number, free: selected.free };
+      mode = key;
+      draft = []; notice = null; riskConfirmed = false;
+      renderPanels();
+      const next = mode === "navalDissolve" ? "navalKeepCourse" : "waypoint-coordinates";
+      if (document.activeElement === document.body) $("actions").querySelector('[data-key="' + next + '"]')?.focus();
+      return;
+    }
+    if (key === "navalWithdrawAuto" && navalWithdrawalMode() && !draft.length) return submitNavalOrder(trigger, {});
+    if ((key === "navalKeepCourse" || key === "navalStopShips") && mode === "navalDissolve") {
+      return submitNavalOrder(trigger, { stop: key === "navalStopShips" });
+    }
     if (key.startsWith("flightLevel-") || key === "flightCruise" || key === "flightMaximum") {
       const affected = selectedGroups().filter(g => g.side === game.human && g.count > 0);
       const profile = key.startsWith("flightLevel-") ? { level: Number(key.slice("flightLevel-".length)) } :
@@ -2796,12 +2916,21 @@
       return;
     }
     if (key === "undo") { draft.pop(); riskConfirmed = false; notice = null; }
-    else if (key === "back") { mode = null; draft = []; notice = null; riskConfirmed = false; searchAim = null; }
-    else if (key === "confirm") {
+    else if (key === "back") {
+      const origin = (navalFormationMode() || mode === "navalDissolve") && navalDraft?.control;
+      mode = null; draft = []; notice = null; riskConfirmed = false; searchAim = null;
+      navalDraft = null;
+      renderPanels();
+      if (origin && (document.activeElement === document.body || $("actions").contains(document.activeElement))) {
+        $("actions").querySelector('[data-key="' + origin + '"]')?.focus();
+      }
+      return;
+    } else if (key === "confirm") {
       if (!draft.length) return;
       const hadFocus = trigger && document.activeElement === trigger;
       const route = draft.slice();
       let accepted;
+      if (navalFormationMode()) return submitNavalOrder(trigger, { route });
       if (mode === "withdrawalRoute") accepted = await recallWave(route);
       else if (searchMode()) accepted = await send({ kind: "search", route });
       else accepted = await course(route);
@@ -3024,6 +3153,11 @@
 
   function addWaypoint(point, announce = false) {
     const search = searchMode();
+    if (navalFormationMode() && draft.length >= 32) {
+      notice = message("navalWaypointLimit", 32);
+      renderPanels();
+      return;
+    }
     const added = M.inMap(point) && (!draft.length || M.distance(draft.at(-1), point) > .1);
     if (added) draft.push(point);
     if (search) searchAim = point;
@@ -3079,7 +3213,8 @@
       selection: [...selection], trigger: trigger?.dataset.key };
     $("chart-point-title").textContent = tr(title);
     $("chart-point-hint").textContent = tr("chartCoordinateHint", M.MAP.width, M.MAP.height);
-    $("chart-point-end-label").textContent = tr(measuring ? "measurementEnd" : "chartPoint");
+    const meeting = kind === "waypoint" && navalFormationMode() && !navalWithdrawalMode() && !draft.length;
+    $("chart-point-end-label").textContent = tr(measuring ? "measurementEnd" : meeting ? "navalMeetingPoint" : "chartPoint");
     pointSubmit.textContent = tr(measuring ? "measureApply" : kind === "waypoint" ? "waypointAdd" : "applyCoordinates");
     pointStart.hidden = pointStart.disabled = !measuring;
     for (const [field, value, max] of [
@@ -3329,6 +3464,7 @@
     const stack = spritesAt(click)[0]?.stack;
     // A moved or dissolved stack must not turn a tap into a map order.
     if (pressed && pressed !== stack?.key) return;
+    if (navalFormationMode() && M.inMap(world)) return addWaypoint(world);
     if (stack) return openStack(stack.key);
     if (searchMode()) return addWaypoint(world);
     if (game.phase === "setup") {
@@ -3481,6 +3617,10 @@
     if (!game || event.key !== "Escape" || event.defaultPrevented || event.target.closest?.("dialog[open]")) return;
     if (mapNotes.cancelPlacement() || mapNotes.dismiss()) return;
     if (measure) clearMeasurement();
+    else if (navalFormationMode() || mode === "navalDissolve") {
+      event.preventDefault();
+      action("back");
+    }
   });
 
   function downloadJson(data, filename, replacer) {
@@ -4497,6 +4637,7 @@
       deploymentDrag = null;
       mapNotes.clearPlacement();
       mode = null; draft = []; marked = null; notice = null;
+      navalDraft = null;
     }
     const messages = room.chat ?? [];
     for (const entry of messages) {
