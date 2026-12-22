@@ -480,6 +480,7 @@ function visibleState(room, side) {
   });
   return {
     time: s.time, phase: s.phase, human: side, bases, flights,
+    airWaveRoutes: M.airWaveRoutes(s, side),
     ...(room.organization ? { organization: { units: organization.available(contextOf(room), room, side) } } : {}),
     ...(room.organization && groupingEnabled ? { operationalGroups: grouping.live(M, friendlyFlights) } : {}),
     ...(room.organization && groupingEnabled && s.taskForces ? { taskForces: M.taskForces.view(s, side) } : {}),

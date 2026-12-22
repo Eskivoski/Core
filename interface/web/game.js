@@ -86,8 +86,14 @@
   const ignoredScouts = new Set();
   let finalFrame = null;
   const replayFrame = () => finalFrame ?? (replayIndex === null ? null : history[replayIndex]);
-  const routeMode = () => mode === "route" || mode === "withdrawalRoute";
+  const navalWithdrawalMode = () => mode === "navalWithdrawal";
+  const navalFormationMode = () => navalWithdrawalMode() ||
+    mode === "navalCreate" || mode === "navalCourse" || mode === "navalJoin";
+  const navalActions = { navalCreate: "create", navalCourse: "course", navalJoin: "join",
+    navalWithdrawal: "withdraw", navalDissolve: "dissolve" };
+  const routeMode = () => mode === "route" || mode === "withdrawalRoute" || navalFormationMode();
   const searchMode = () => (game.phase === "play" || game.phase === "setup") && mode === "search";
+  let navalDraft;
 
   const profiles = {
     ...MidwayUnitArt,
@@ -289,7 +295,41 @@
   const first = () => [...selection][0];
   const selectedGroups = () => [...selection].map(id => game.flights[id]).filter(Boolean);
   const selectedShips = () => [...selection].map(id => game.bases[id]).filter(Boolean);
-  const movableShip = id => game.bases[id]?.hp > 0 && !game.bases[id].island;
+  const hasSelectedScout = groups => groups.some(g => M.TYPES[g.type].scout && g.state !== "lost");
+  const plottingAirWave = (groups = selectedGroups()) => !hasSelectedScout(groups) &&
+    groups.filter(g => g.count > 0 && !M.strikeNeedsContact(game, g) &&
+      (g.state !== "air" || g.elements.length === 1 && g.elements[0].status === "air" &&
+        !M.inCombat(g))).length > 1;
+  const movableShip = id => game.bases[id]?.side === game.human && game.bases[id].hp > 0 && !game.bases[id].island;
+
+  function navalSelection() {
+    // The live view only exposes operational groups when organization and
+    // grouping are both enabled. taskForces can be absent until the first creation.
+    if (!Array.isArray(game.operationalGroups) || game.phase !== "play" || replayFrame() ||
+        room.waitingForResume || !selection.size || ![...selection].every(movableShip)) return null;
+    const forces = (game.taskForces ?? []).filter(force =>
+      force.side === game.human && force.memberIds.some(id => selection.has(id)));
+    const free = [...selection].filter(id => !forces.some(force => force.memberIds.includes(id)));
+    return { forces, free };
+  }
+
+  function navalOptions(selected) {
+    if (!selected) return [];
+    const { forces, free } = selected;
+    if (!forces.length && free.length >= 2) return ["navalCreate"];
+    if (forces.length !== 1) return [];
+    return free.length ? ["navalJoin"] : ["navalCourse", "navalWithdrawal", "navalDissolve"];
+  }
+
+  function currentNavalDraft() {
+    if (!navalDraft || navalDraft.epoch !== room.epoch) return null;
+    const selected = navalSelection();
+    if (!navalOptions(selected).includes(mode)) return null;
+    const force = selected.forces[0];
+    if (force?.number !== navalDraft.number || selected.free.length !== navalDraft.free.length ||
+        selected.free.some(id => !navalDraft.free.includes(id))) return null;
+    return selected;
+  }
   const followScouts = () => game.phase === "play" && (!mode || mode === "follow") ?
     selectedGroups().filter(g => M.TYPES[g.type].scout && g.state === "air") : [];
   function selectedWaveMember() {
@@ -450,6 +490,9 @@
   }
 
   function renderPanels() {
+    if ((navalFormationMode() || mode === "navalDissolve") && !currentNavalDraft()) {
+      mode = null; draft = []; navalDraft = null; notice = message("onlineStateChanged");
+    }
     rememberSelection();
     const organizing = organizationDialog.open || document.activeElement?.dataset.key === "organization";
     if (organizationDialog.open) checkOrganization();
@@ -487,7 +530,10 @@
       $("replay-play").textContent = tr(replayCursor === null ? "replayPlay" : "pause");
     }
     const instructions = {
-      route: "mapRoute", withdrawalRoute: "mapRoute", search: "mapSearchRoute", bearing: "mapBearing", heading: "mapHeading", retarget: "mapAttack",
+      route: plottingAirWave() ? "mapAirWaveRoute" : "mapRoute", withdrawalRoute: "mapAirWaveWithdrawal",
+      search: "mapSearchRoute", bearing: "mapBearing", heading: "mapHeading", retarget: "mapAttack",
+      navalCreate: "navalMeetingRoute", navalCourse: "navalMeetingRoute", navalJoin: "navalMeetingRoute",
+      navalWithdrawal: "navalWithdrawalHelp", navalDissolve: "navalDissolveHelp",
       attack: "mapAttack", intercept: "mapIntercept", escort: "mapEscort", transfer: "mapTransfer", follow: "mapFollow", shadow: "mapShadow"
     };
     const selectedName = unitName(game.bases[first()]?.name) || groupName(game.flights[first()]?.name) || tr(game.human);
@@ -1027,6 +1073,7 @@
     const groups = selectedGroups();
     const ships = selectedShips();
     const selected = game.bases[first()];
+    const naval = navalSelection();
     const action = (key, text = key, active = mode === key, blocked = false) =>
       '<button type="button" data-key="' + key + '" class="' + (active ? "active" : "") + '"' +
       (blocked ? ' disabled title="' + esc(tr(key === "route" ? "needEnemyContact" : game.human === "jp" ? "needEnemyCarrier" : "needEnemyShip")) + '"' : "") + '>' +
@@ -1066,9 +1113,9 @@
     }
     if (ships.length > 1) {
       title = tr("shipsSelected", ships.length);
-      detail = tr("fleetConvergence");
+      detail = mode === "route" || !naval ? tr("fleetConvergence") : [];
       if (ships.every(b => movableShip(b.id))) {
-        commands.push(action("route"));
+        commands.push(action("route", naval ? "navalIndividualCourse" : "route"));
         if (ships.some(b => b.route.length || b.followTarget)) commands.push(action("stop"));
       }
     } else if (selected) {
@@ -1082,7 +1129,7 @@
         if (selected.kind === "carrier") {
           detail += " · " + tr("carrierOccupancy", M.aboard(game, selected), M.carrierCapacity(selected));
         }
-        commands.push(action("route"));
+        commands.push(action("route", naval?.forces.length ? "navalIndividualCourse" : "route"));
         if (selected.route.length || selected.followTarget) commands.push(action("stop"));
         if (selected.kind === "cruiser" && selected.side === "jp") {
           detail += " · " + tr("scoutRadius", M.shipVisualRange(selected));
@@ -1095,7 +1142,7 @@
       detail = groups.length === 1 ? groupDetail(groups[0]) : tr("groupOrderHelp");
       const activeGroups = groups.filter(g => g.state !== "lost");
       const specs = activeGroups.map(g => M.TYPES[g.type]);
-      if (specs.length) commands.push(action("route", "route", mode === "route",
+      if (specs.length) commands.push(action("route", plottingAirWave(groups) ? "plotAirWaveRoute" : "route", mode === "route",
         activeGroups.every(g => M.strikeNeedsContact(game, g))));
       if (groups.some(g => M.TYPES[g.type].scout && g.state === "air")) commands.push(action("follow"));
       if (specs.some(s => s.fighter)) commands.push(action("patrol"), action("intercept"), action("escort"));
@@ -1108,7 +1155,11 @@
       const wave = selectedReturnWave();
       if (wave != null) {
         commands.push(action("returnWave"));
-        if (M.waveReturnGroups(game, game.human, wave).some(g => g.order?.kind === "route" && g.state === "air")) {
+        const returning = M.waveReturnGroups(game, game.human, wave);
+        const formation = game.airWaveRoutes?.find(route => route.number === wave);
+        if (returning.some(g => g.state === "air") && !returning.some(M.inCombat) &&
+            (formation ? !formation.withdrawing :
+              M.draftMissions && returning.every(g => g.state !== "air" || g.elements.length === 1))) {
           commands.push(action("withdrawalRoute"));
         }
       }
@@ -1129,13 +1180,27 @@
       }
       if (scouts.some(c => !ignoredScouts.has(groups[0].id + ":" + c.id))) commands.push(action("keepOrders", "maintainOrders"));
     }
+    if (naval) {
+      const { forces, free } = naval;
+      const names = ids => ids.map(id => unitName(game.bases[id].name)).join(", ");
+      const formations = forces.map(force => tr("navalForceMembers", force.number, names(force.memberIds)));
+      if (free.length && (forces.length || ships.length > 1)) formations.push(tr("navalSelectedFreeShips", names(free)));
+      detail = [detail].flat().concat(formations);
+      if (navalFormationMode() || mode === "navalDissolve") {
+        commands.length = 0;
+        if (mode === "navalDissolve") commands.push(action("navalKeepCourse"), action("navalStopShips"));
+        if (navalWithdrawalMode() && !draft.length) commands.push(action("navalWithdrawAuto"));
+      } else {
+        commands.push(...navalOptions(naval).map(key => action(key)));
+      }
+    }
     addSearchControls();
     if (routeMode()) commands.push(action("waypoint-coordinates", "waypointCoordinates"));
     if (routeMode() && draft.length) {
       commands.push(action("confirm", riskConfirmed ? "confirmRisk" : "confirm"));
       commands.push(action("undo"));
     }
-    if (draft.length && groups.length && (searchMode() || routeMode())) {
+    if (draft.length && groups.length && (searchMode() || mode === "route")) {
       const order = { kind: searchMode() ? "search" : "route", route: draft };
       detail = [detail].flat().concat(flightForecast(groups, order));
     }
@@ -2256,13 +2321,18 @@
   $("stack-members").addEventListener("click", event => {
     const id = event.target.closest("button")?.dataset.key;
     renderMap();
-    const member = stackControls.get(activeStack)?.stack.members.find(s => s.id === id);
+    const stack = stackControls.get(activeStack)?.stack;
+    const member = stack?.members.find(s => s.id === id);
     if (!member) return;
     closeStack();
     // Never enter select's escort/transfer dispatch, even with a pending order.
-    selection = new Set([id]);
-    if (member.unit.base) expanded.add(member.unit.base);
-    finishSelection(true);
+    if (stack.naval && !replayFrame() && movableShip(id)) {
+      chooseUnit(id, event.shiftKey || $("multi").checked, true);
+    } else {
+      selection = new Set([id]);
+      if (member.unit.base) expanded.add(member.unit.base);
+      finishSelection(true);
+    }
     renderMap();
   });
 
@@ -2399,11 +2469,39 @@
     // before the chart chooses any marginal labels.
     const overlays = [];
     const traces = [];
+    const waypointLabels = [];
+    const routePaths = new Set();
     function route(points, color, dashed) {
       if (points.length < 2) return;
       const path = points.map(t.to);
       traces.push(box => path.some((p, i) => i && crosses(box, path[i - 1], p)));
       overlays.push(() => line(points, t, color, dashed));
+    }
+
+    function activeRoute(points, color, dashed) {
+      if (points.length < 2) return;
+      const key = JSON.stringify([color, dashed, points.map(({ x, y }) => [x, y])]);
+      if (routePaths.has(key)) return;
+      routePaths.add(key);
+      route(points, color, dashed);
+    }
+
+    function numberWaypoints(points, color) {
+      if (routeMode() && draft.length && points !== draft) return;
+      points.forEach((point, index) => {
+        const p = t.to(point);
+        if (p.x < 0 || p.x > width || p.y < 0 || p.y > height) return;
+        const label = String(index + 1);
+        if (waypointLabels.some(entry => entry.label === label && M.distance(entry.p, p) < .01)) return;
+        waypointLabels.push({ p, label, color });
+      });
+    }
+
+    function waveRoute(origins, points, color, dashed) {
+      if (!points.length) return;
+      for (const origin of origins) activeRoute([origin, points[0]], color, dashed);
+      activeRoute(points, color, dashed);
+      numberWaypoints(points, color);
     }
 
     function range(pos, radius, color, dash) {
@@ -2431,7 +2529,28 @@
       const markers = paintOperationalMarkers(furniture, symbolMetrics);
       updateMapNavigation();
       const hover = hoverLabel(markers.occupied);
-      const coordinates = layer?.draw(box => markers.blocked(box) || traces.some(crossesLabel => crossesLabel(box)),
+      const labels = [];
+      for (const { p, label, color } of waypointLabels) {
+        const size = captionWidth(label, 13);
+        const at = [{ x: 0, y: -13 }, { x: 0, y: 13 }, ...markerOffsets].map(offset =>
+          ({ x: p.x + offset.x, y: p.y + offset.y })).find(at => {
+          const box = centeredBox(at, size, 17);
+          if (!withinMap(box) || markers.blocked(box) || labels.some(other => overlaps(box, other))) return false;
+          labels.push(box);
+          return true;
+        });
+        overlays.push(() => {
+          ring(p, screen, 4, oceanColor);
+          ring(p, screen, 3, color);
+          if (!at) return;
+          const gap = 8 / M.distance(p, at);
+          const end = { x: at.x + (p.x - at.x) * gap, y: at.y + (p.y - at.y) * gap };
+          line([p, end], screen, color);
+          caption(label, { x: at.x - (size - 5) / 2, y: at.y + 4 }, color, 13);
+        });
+      }
+      const coordinates = layer?.draw(box => markers.blocked(box) || labels.some(label => overlaps(box, label)) ||
+        traces.some(crossesLabel => crossesLabel(box)),
         highContrast) ?? [];
       for (const draw of overlays) draw(coordinates);
       markers.draw(coordinates);
@@ -2501,9 +2620,38 @@
       paintLayers();
       return;
     }
+    const formationShips = new Set();
+    for (const force of game.taskForces ?? []) {
+      if (force.side !== game.human) continue;
+      const members = force.memberIds.map(id => game.bases[id]).filter(b => b?.side === force.side && b.hp > 0);
+      if (!members.length) continue;
+      const color = factionColor[force.side];
+      const dashed = force.phase === "withdrawing";
+      const tracks = members.map(b => {
+        formationShips.add(b.id);
+        // A scheduled departure can repeat the ship's current position.
+        const remaining = b.route[0] && M.distance(b.pos, b.route[0]) === 0 ? b.route.slice(1) : b.route;
+        return [b.pos, ...remaining];
+      });
+      // Draw the common suffix once so different approach lengths cannot
+      // superimpose out-of-phase dashes along the shared track.
+      const [reference] = tracks;
+      let shared = 0;
+      for (let i = 1; i <= reference.length && tracks.every(track =>
+        track.length >= i && M.distance(track.at(-i), reference.at(-i)) === 0); i++) shared = i;
+      for (const track of tracks) activeRoute(track.slice(0, track.length - shared + 1), color, dashed);
+      if (shared) activeRoute(reference.slice(-shared), color, dashed);
+      if (members.some(b => selection.has(b.id))) {
+        const longest = tracks.reduce((longest, track) => track.length > longest.length ? track : longest);
+        numberWaypoints(longest.slice(1), color);
+      }
+    }
     for (const b of bases()) {
       if (b.island || b.hp <= 0) continue;
-      route([b.pos, ...b.route], factionColor[b.side], !selection.has(b.id));
+      if (!formationShips.has(b.id)) {
+        route([b.pos, ...b.route], factionColor[b.side], !selection.has(b.id));
+        if (selection.has(b.id)) numberWaypoints(b.route, factionColor[b.side]);
+      }
       if (selection.has(b.id) && b.hp > 0 && b.kind === "cruiser" && b.side === "jp") {
         range(b.pos, M.shipVisualRange(b), factionColor[b.side], [4, 6]);
       }
@@ -2532,6 +2680,16 @@
       }
     }
     const scouts = followScouts();
+    const chartedWaveMembers = new Set();
+    if (game.phase === "play" && !searchMode()) {
+      for (const wave of game.airWaveRoutes ?? []) {
+        if (!wave.route.length || !wave.memberIds.some(id => selection.has(id))) continue;
+        const members = wave.memberIds.map(id => game.flights[id]).filter(g => g?.side === game.human);
+        members.forEach(g => chartedWaveMembers.add(g.id));
+        const origins = members.map(g => M.getPosition(g) ?? game.bases[g.base]?.pos).filter(Boolean);
+        waveRoute(origins, wave.route, factionColor[game.human], wave.withdrawing);
+      }
+    }
     for (const g of roster()) {
       const selected = selection.has(g.id);
       const airborne = g.elements.filter(e => e.status === "air");
@@ -2540,6 +2698,12 @@
         const pattern = active ? g.searchPattern :
           g.state !== "air" ? M.searchPreview(game, g, g.order) : null;
         paintSearchPattern(route, pattern, factionColor[g.side]);
+      }
+      if (selected && !searchMode() && g.state !== "air" && !chartedWaveMembers.has(g.id) &&
+          g.order?.kind === "route") {
+        const base = game.bases[g.base];
+        activeRoute(base ? [base.pos, ...g.order.route] : g.order.route, factionColor[g.side], false);
+        numberWaypoints(g.order.route, factionColor[g.side]);
       }
       if (g.state !== "air" || !airborne.length) continue;
       if (M.TYPES[g.type].scout) {
@@ -2557,8 +2721,9 @@
               const c = game.intel[g.side][e.target];
               if (c?.live && M.scoutSeesContact(g, e, c)) route([e.pos, c.pos], followColor);
               else if (e.last) route([e.pos, e.last], followColor, true);
-            } else if (e.kind !== "search" && !searchMode() && e.route.length) {
-              route([e.pos, ...e.route], color);
+            } else if (e.kind !== "search" && !searchMode() && e.route.length && !chartedWaveMembers.has(g.id)) {
+              activeRoute([e.pos, ...e.route], color, e.returning);
+              if (!e.returning && e.kind === "route") numberWaypoints(e.route, color);
             }
             paintFlight(g, e.pos, e.heading, t, pairScale, true, Boolean(e.engagement), airborne.length === 1);
           }
@@ -2569,11 +2734,12 @@
       }
       for (const e of airborne) {
         const color = factionColor[g.side];
-        if (selected) {
+        if (selected && !chartedWaveMembers.has(g.id)) {
           if (e.returning && e.landing) {
             route([e.pos, game.bases[e.landing].pos], "#496982", true);
           } else if (e.kind !== "search" && e.route.length) {
-            route([e.pos, ...e.route], color);
+            activeRoute([e.pos, ...e.route], color, e.returning);
+            if (!e.returning && e.kind === "route") numberWaypoints(e.route, color);
           } else if (e.kind !== "search" && e.last) {
             route([e.pos, e.last], "#765436", true);
           }
@@ -2586,17 +2752,38 @@
     for (const b of selectedShips()) if (!b.island && b.hp <= 0) paintLoss(t, b.pos, b.lostAt, unitName(b.name), true);
     for (const g of selectedGroups()) if (g.state === "lost") paintLoss(t, g.lostPosition, g.lostAt, groupName(g.name));
     paintContactLoss(t, game.intel[game.human][marked]);
-    if ((routeMode() || searchMode()) && draft.length) {
+    if (routeMode() && draft.length && !game.bases[first()]) {
+      const groups = mode === "withdrawalRoute"
+        ? M.waveReturnGroups(game, game.human, selectedReturnWave()) : selectedGroups();
+      const origins = groups.map(g => M.getPosition(g) ??
+        (mode === "route" && g.count > 0 ? game.bases[g.base]?.pos : null)).filter(Boolean);
+      waveRoute(origins, draft, selectionColor, mode === "withdrawalRoute");
+    } else if ((routeMode() || searchMode()) && draft.length) {
       const b = game.bases[first()];
-      const g = game.flights[first()];
-      const origin = b?.pos || (g && (M.getPosition(g) || game.bases[g.base].pos));
       if (b && !searchMode()) {
-        const plans = M.coursePlan(game, game.human, [...selection], draft);
-        for (const plan of plans ?? []) {
-          route([plan.pos, ...plan.route], M.validCourses(plans) ? selectionColor : "#a13d2f", true);
+        if (navalFormationMode()) {
+          const selected = currentNavalDraft();
+          if (selected) {
+            const force = selected.forces[0];
+            if (navalWithdrawalMode()) {
+              const origin = force.phase === "assembling" ? force.meeting : b.pos;
+              route([origin, ...draft], selectionColor, true);
+            } else {
+              for (const id of [...(force?.memberIds ?? []), ...selected.free]) {
+                route([game.bases[id].pos, draft[0]], selectionColor, false);
+              }
+              route(draft, selectionColor, false);
+            }
+          }
+        } else {
+          const plans = M.coursePlan(game, game.human, [...selection], draft);
+          for (const plan of plans ?? []) {
+            route([plan.pos, ...plan.route], M.validCourses(plans) ? selectionColor : "#a13d2f", true);
+          }
         }
-      } else if (origin && !searchMode()) route([origin, ...draft], selectionColor, true);
-      draft.forEach((p, index) => {
+      }
+      if (routeMode()) numberWaypoints(draft, selectionColor);
+      else draft.forEach((p, index) => {
         const v = t.to(p);
         furniture.push(centeredBox(v, Math.max(16, 3.8 * t.scale + 3)));
         range(p, 1.9, selectionColor);
@@ -2623,6 +2810,10 @@
   function select(id, multi, fromMap = false) {
     if ((mode === "escort" && !isBase(id) && !selection.has(id)) ||
         (mode === "transfer" && game.bases[id]?.side === game.human)) return contactAction(id);
+    chooseUnit(id, multi, fromMap);
+  }
+
+  function chooseUnit(id, multi, fromMap) {
     const naval = isBase(id) || isBase(first());
     const deselectLoss = selection.has(id) && (game.flights[id]?.state === "lost" || game.bases[id]?.hp <= 0);
     if (!multi || (naval && (game.phase !== "play" || !movableShip(id) ||
@@ -2635,6 +2826,7 @@
   function finishSelection(fromMap) {
     marked = null;
     mode = null; draft = []; notice = null; searchAim = null; riskConfirmed = false;
+    navalDraft = null;
     if (fromMap) showTab("units");
     renderPanels();
   }
@@ -2753,7 +2945,46 @@
     return true;
   }
 
+  async function submitNavalOrder(trigger, fields) {
+    if (!currentNavalDraft() || busy) return false;
+    const { control, number, free } = navalDraft;
+    const task = navalActions[control];
+    const cmd = { kind: "taskForce", action: task, ...fields };
+    if (number !== undefined) cmd.number = number;
+    if (free.length) cmd.ids = free;
+    const hadFocus = document.activeElement === trigger;
+    const accepted = await remote(cmd);
+    if (leaving) return false;
+    if (accepted) {
+      const created = task === "create" && accepted.game.taskForces?.find(force =>
+        free.every(id => force.memberIds.includes(id)));
+      const label = number ?? created?.number;
+      mode = null; draft = []; navalDraft = null;
+      notice = label === undefined ? message("organizationAccepted") : message("navalOrderAccepted", label);
+    } else {
+      notice = message("navalOrderRejected");
+    }
+    renderPanels();
+    if (accepted && hadFocus && document.activeElement === document.body) $("feedback").focus();
+    return Boolean(accepted);
+  }
+
   async function action(key, trigger) {
+    if (Object.hasOwn(navalActions, key)) {
+      const selected = navalSelection();
+      if (!navalOptions(selected).includes(key)) return;
+      navalDraft = { control: key, epoch: room.epoch, number: selected.forces[0]?.number, free: selected.free };
+      mode = key;
+      draft = []; notice = null; riskConfirmed = false;
+      renderPanels();
+      const next = mode === "navalDissolve" ? "navalKeepCourse" : "waypoint-coordinates";
+      if (document.activeElement === document.body) $("actions").querySelector('[data-key="' + next + '"]')?.focus();
+      return;
+    }
+    if (key === "navalWithdrawAuto" && navalWithdrawalMode() && !draft.length) return submitNavalOrder(trigger, {});
+    if ((key === "navalKeepCourse" || key === "navalStopShips") && mode === "navalDissolve") {
+      return submitNavalOrder(trigger, { stop: key === "navalStopShips" });
+    }
     if (key.startsWith("flightLevel-") || key === "flightCruise" || key === "flightMaximum") {
       const affected = selectedGroups().filter(g => g.side === game.human && g.count > 0);
       const profile = key.startsWith("flightLevel-") ? { level: Number(key.slice("flightLevel-".length)) } :
@@ -2796,12 +3027,21 @@
       return;
     }
     if (key === "undo") { draft.pop(); riskConfirmed = false; notice = null; }
-    else if (key === "back") { mode = null; draft = []; notice = null; riskConfirmed = false; searchAim = null; }
-    else if (key === "confirm") {
+    else if (key === "back") {
+      const origin = (navalFormationMode() || mode === "navalDissolve") && navalDraft?.control;
+      mode = null; draft = []; notice = null; riskConfirmed = false; searchAim = null;
+      navalDraft = null;
+      renderPanels();
+      if (origin && (document.activeElement === document.body || $("actions").contains(document.activeElement))) {
+        $("actions").querySelector('[data-key="' + origin + '"]')?.focus();
+      }
+      return;
+    } else if (key === "confirm") {
       if (!draft.length) return;
       const hadFocus = trigger && document.activeElement === trigger;
       const route = draft.slice();
       let accepted;
+      if (navalFormationMode()) return submitNavalOrder(trigger, { route });
       if (mode === "withdrawalRoute") accepted = await recallWave(route);
       else if (searchMode()) accepted = await send({ kind: "search", route });
       else accepted = await course(route);
@@ -2826,8 +3066,7 @@
       }
     } else {
       searchAim = null;
-      const scoutsSelected = selectedGroups().some(g => M.TYPES[g.type].scout && g.state !== "lost");
-      mode = key === "route" && scoutsSelected ? "search" : key;
+      mode = key === "route" && hasSelectedScout(selectedGroups()) ? "search" : key;
       draft = []; notice = null; riskConfirmed = false;
       if (["attack", "retarget", "intercept", "follow", "shadow"].includes(key)) showTab("contacts");
       if (key === "escort" || key === "transfer") showTab("units");
@@ -3023,6 +3262,11 @@
   }, { passive: false });
 
   function addWaypoint(point, announce = false) {
+    if (draft.length >= 32) {
+      notice = message("waypointLimit", 32);
+      renderPanels();
+      return;
+    }
     const search = searchMode();
     const added = M.inMap(point) && (!draft.length || M.distance(draft.at(-1), point) > .1);
     if (added) draft.push(point);
@@ -3079,7 +3323,8 @@
       selection: [...selection], trigger: trigger?.dataset.key };
     $("chart-point-title").textContent = tr(title);
     $("chart-point-hint").textContent = tr("chartCoordinateHint", M.MAP.width, M.MAP.height);
-    $("chart-point-end-label").textContent = tr(measuring ? "measurementEnd" : "chartPoint");
+    const meeting = kind === "waypoint" && navalFormationMode() && !navalWithdrawalMode() && !draft.length;
+    $("chart-point-end-label").textContent = tr(measuring ? "measurementEnd" : meeting ? "navalMeetingPoint" : "chartPoint");
     pointSubmit.textContent = tr(measuring ? "measureApply" : kind === "waypoint" ? "waypointAdd" : "applyCoordinates");
     pointStart.hidden = pointStart.disabled = !measuring;
     for (const [field, value, max] of [
@@ -3329,6 +3574,7 @@
     const stack = spritesAt(click)[0]?.stack;
     // A moved or dissolved stack must not turn a tap into a map order.
     if (pressed && pressed !== stack?.key) return;
+    if (navalFormationMode() && M.inMap(world)) return addWaypoint(world);
     if (stack) return openStack(stack.key);
     if (searchMode()) return addWaypoint(world);
     if (game.phase === "setup") {
@@ -3481,6 +3727,10 @@
     if (!game || event.key !== "Escape" || event.defaultPrevented || event.target.closest?.("dialog[open]")) return;
     if (mapNotes.cancelPlacement() || mapNotes.dismiss()) return;
     if (measure) clearMeasurement();
+    else if (navalFormationMode() || mode === "navalDissolve") {
+      event.preventDefault();
+      action("back");
+    }
   });
 
   function downloadJson(data, filename, replacer) {
@@ -4497,6 +4747,7 @@
       deploymentDrag = null;
       mapNotes.clearPlacement();
       mode = null; draft = []; marked = null; notice = null;
+      navalDraft = null;
     }
     const messages = room.chat ?? [];
     for (const entry of messages) {
