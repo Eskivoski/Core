@@ -149,11 +149,21 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   const withinMap = p => point(Math.max(0, Math.min(MAP.width, p.x)), Math.max(0, Math.min(MAP.height, p.y)));
 
   // BEGIN SERVER SIMULATION
+  function surfaceStart({ side, fixed, start, demo }, isDemo) {
+    return fixed ? copy(fixed) : sectorPoint(side, start.fraction, isDemo ? demo.range : start.range);
+  }
+
+  function openingPatrolStart({ side, fraction }) {
+    const zone = ZONES[side];
+    const bearing = zone.axis + (2 * fraction - 1) * zone.half;
+    return { bearing, heading: bearing };
+  }
+
   function base(entry, demo) {
-    const { id, side, typeId, fixed, start } = entry;
+    const { id, side, typeId } = entry;
     const { label: name, kind, speed } = units[typeId];
     const island = kind === "island";
-    const pos = fixed ? copy(fixed) : sectorPoint(side, start.fraction, demo ? entry.demo.range : start.range);
+    const pos = surfaceStart(entry, demo);
     return { id, name, side, pos, kind, island, speed: speed ?? legacySpeed,
       route: [], hp: surface.initialHull, deck: surface.initialDeck, disabledUntil: 0, closedTime: 0, ...(island ? {
         installations: initialInstallations, runways: runways.slice(), runwayRepairAt: 0, launchBatchSize: 0, nextLaunchBatch: 0
@@ -200,11 +210,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         const { side, fraction, range } = openingSearch;
         flight.order = { kind: "search", pos: sectorPoint(side, fraction, range) };
       }
-      if (openingPatrol) {
-        const zone = ZONES[openingPatrol.side];
-        const bearing = zone.axis + (2 * openingPatrol.fraction - 1) * zone.half;
-        flight.opening = { bearing, heading: bearing };
-      }
+      if (openingPatrol) flight.opening = openingPatrolStart(openingPatrol);
       flights[id] = flight;
     }
     const state = {
@@ -254,27 +260,30 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     return report;
   }
 
-  function deployComputerFleet(s, opponent) {
-    const fleet = Object.values(s.bases).filter(b => b.side === opponent && !b.island);
-    const reverse = s.rng() < .5;
-    const split = opponent === "jp" && s.rng() < .4;
-    const near = .10 + s.rng() * .13;
-    const far = .77 + s.rng() * .13;
-    const lanes = opponent === "jp"
-      ? [near, near + .035, far, split ? .5 : far - .035, near, far]
-      : [near, near + .04, far];
-    for (const [index, ship] of fleet.entries()) {
-      const lane = reverse ? 1 - lanes[index] : lanes[index];
-      const radius = s.demo ? (ship.kind === "cruiser" ? 68 : 73 + s.rng() * 9) :
-        ship.kind === "cruiser" ? 98 : 105 + s.rng() * 9;
-      ship.pos = sectorPoint(opponent, lane, radius);
-      ship.stationLane = lane;
+  function restoreDeployment(s) {
+    if (s.phase !== "setup") return false;
+    const placements = [];
+    for (const entry of deployment.surface) {
+      const ship = s.bases[entry.id];
+      if (!ship || ship.side !== s.human || ship.island || entry.fixed) continue;
+      const pos = surfaceStart(entry, s.demo);
+      if (!inZone(ship.side, pos)) return false;
+      placements.push({ ship, pos });
     }
+    for (const { ship, pos } of placements) ship.pos = pos;
+    for (const { id, openingPatrol } of deployment.groups) {
+      const flight = s.flights[id];
+      if (openingPatrol && flight?.side === s.human) flight.opening = openingPatrolStart(openingPatrol);
+    }
+    return true;
   }
 
   function start(s) {
     if (s.phase !== "setup") return false;
-    if (s.computerSide) deployComputerFleet(s, s.computerSide);
+    for (const { id, start } of deployment.surface) {
+      const ship = s.bases[id];
+      if (start && ship && ship.side === s.computerSide && !ship.island) ship.stationLane = start.fraction;
+    }
     for (const g of Object.values(s.flights).filter(g => g.opening)) {
       const { pos, heading, aim, fuel } = patrolStart(g);
       g.state = "air";
@@ -2714,7 +2723,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     scoutSeesContact: (g, e, c) => Boolean(c?.live && !e.engagement && searchCanSee({ e, g }, c.pos)) };
 
   // BEGIN SERVER SIMULATION
-  Object.assign(api, { taskForces, create, attachRandom, nextAircraftNumber, normalizeLoadedMidway, start, deploy, tick, point, shadow,
+  Object.assign(api, { taskForces, create, attachRandom, nextAircraftNumber, normalizeLoadedMidway, start, deploy, restoreDeployment, tick, point, shadow,
     returnWave, airWaveRoutes, sectorPoint, setCourse, setCourses, order, retargetWave, cancelOrder, score, launchCanReach, setFlightProfile, setLaunchPriority });
   // END SERVER SIMULATION
   return api;
