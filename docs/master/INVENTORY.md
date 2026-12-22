@@ -1,28 +1,28 @@
 # Original work register
 
-See [mode limits](MODES.md). TF and PARTES cover eligible human units in all three modes. SOLO, PARITY and the deployment reset are follow-ups outside the original register.
+See [mode limits](MODES.md). PARITY and the deployment reset shipped after the original register. SOLO tracks four human checks.
 
-All 67 stable work IDs from the 5.4 checkpoint are preserved. The IDs are lookup keys. Shipped covers only the named scope. Verify means evidence is still needed. A reference is a sketch category, not an assignment. The six partial cards overlap. The approved deployment reset is tracked separately under rule 7.16.
+The register keeps all 67 IDs from 5.4. Shipped covers only the named scope. Verify means evidence is still needed. PARTES and TIEMPO remain partial. A reference is a sketch category.
 
-## Partial, validation and dependencies
+## Current checks, partial work and dependencies
 
 | ID | Status | Scope |
 | --- | --- | --- |
 | ACCESIBLE | Verify | Keyboard and emulated touch passed. Test a physical phone and a real screen reader. |
 | ACCESO | Verify | Short prior access check passed. Verify both real inboxes on this build. |
-| AGRUPAR | Partial | Naval proximity is wired. Extend the icon view to visible aircraft with AIRE. |
-| CARTA | Partial | Schematic grid ships. Optional historical inset approved and pending. |
+| AGRUPAR | Shipped | AIRE extends visual grouping to visible aircraft. Zoom cannot change orders. |
+| CARTA | Shipped | Operational grid and optional historical schematic. Inset closed by default. |
 | CIERRE | Dependency | Central decision after the human record, including failed attempts. |
 | CONSTRUCTOR | Dependency | Wait for the first real external map export. |
 | CORREO | Paused | Resend prototype excluded from the release. |
 | IMPORTAR | Dependency | Validate an actual constructor export before defining its contract. |
 | INGLATERRA | Paused | Separate scenario review outside Midway. |
-| MANDOS | Partial | TF orders and air routes ship. AIRE also needs the wave badge. |
-| MAPA | Partial | Mixed map ships. Optional aircraft counters still need the burnished map finish. |
-| PARTES | Partial | Eligible carrier fighters at base only. Airborne redistribution remains future work. |
+| MANDOS | Shipped | TF and air orders. Live wave badge distinct from proximity counts. |
+| MAPA | Shipped | Air icons over ships. Optional burnished map counters retain aircraft colors. |
+| PARTES | Partial | Stable numbers after reunions at base. Airborne redistribution deferred. |
 | PARTIDA | Verify | Two people, separate networks, final result, recovery and replay. |
 | REGLAS | Design | Decision register closed at 7.51. See RULES for scope and deferrals. |
-| TIEMPO | Partial | Readiness timers available. No authoritative map mission deadline. |
+| TIEMPO | Partial | No mission deadline supplied. Keep the slot blank. A rendezvous is a separate event. |
 | VOLVER | Verify | Return flow ships. Observe actual browser back-forward cache restoration. |
 
 ## Shipped and verified
@@ -42,7 +42,7 @@ All 67 stable work IDs from the 5.4 checkpoint are preserved. The IDs are lookup
 | INI | Verified | Three deployed commits recorded. Recheck before play. |
 | LISTA | Shipped | Both accounts see the game. Only the host can delete it. |
 | MODO | Shipped | Scenario display mode by family and zoom. |
-| OLEADA | Shipped | Navigation, regrouping, detachment and withdrawal. A fixed appointment under delay remains open. |
+| OLEADA | Shipped | Fixed navigation appointment, regrouping, detachment and withdrawal. |
 | PANEL | Shipped | Printed selection cards with soft light and persistent selection. |
 | PERFIL | Shipped | Library profiles and representative priority. Submarines excluded. |
 | PLAZA | Shipped | One claim per seat, temporary invitations and host-only deletion. |
@@ -86,4 +86,4 @@ All 67 stable work IDs from the 5.4 checkpoint are preserved. The IDs are lookup
 | V15 | Reference | Results and replay |
 | V16 | Reference | Help and learning |
 
-[Return to the master](README.md) · M42-E01 · Master 5.5 · 22 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6 · 22 December 2026

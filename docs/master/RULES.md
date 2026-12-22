@@ -1,6 +1,6 @@
 # Design decisions through 7.51
 
-This digest preserves the decision numbers. It describes intended behavior. To determine what shipped, check [the game guide](GAME.md), [coverage register](INVENTORY.md) and source. Later specific decisions take precedence over earlier general options. Rule 7.16 supersedes the Midway start-mode choice in 7.1. Rule 7.52 was not approved.
+This digest preserves the decision numbers. It describes intended behavior. To determine what shipped, check [the game guide](GAME.md), [coverage register](INVENTORY.md) and source. Later specific decisions take precedence over earlier general options. Rule 7.16 supersedes the Midway start-mode choice in 7.1. Rule 7.52 was not approved. The lab applies rule 1 to navigation waves, 4.3.2 to eligible reunions at base and 7.16 to historical starts. Airborne redistribution remains outside the installed scope.
 
 ## Meetings, command and reorganization
 
@@ -53,4 +53,4 @@ This digest preserves the decision numbers. It describes intended behavior. To d
 - **7.47 and 7.48.** Permit ordered alternate bases with automatic recovery by default. Assess landing priority per aircraft while allowing player intervention.
 - **7.49 to 7.51.** Use simplified facility capacity. Automate deck operations and prioritize landings by default. Manual priority applies only to selected units and returns to automatic management. Do not require individual elevator, hangar or staff management.
 
-[Return to the master](README.md) · M42-E01 · Master 5.5 · 22 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6 · 22 December 2026
