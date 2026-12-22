@@ -440,7 +440,7 @@ function visibleState(room, side) {
   const classifications = projectClassifications(scenario, friendlyBases, friendlyFlights);
   const bases = Object.fromEntries(friendlyBases.map(b =>
     [b.id, { ...b, ...deckOccupancy(M, s, b), followTarget: target(b.followTarget),
-      counter: counters.get(b.id), classification: classifications.get(b.id) }]));
+      counter: counters.get(b.id), classification: classifications.get(b.id), navalVisual: scenario.navalVisuals?.get(b.id) }]));
   if (side === "jp") {
     const b = s.bases.midway;
     // Midway is printed on the public map. Its damage is enemy intelligence.
@@ -520,7 +520,7 @@ function replayCounters(scenario, frame) {
   const withCounter = unit => ({ ...unit, counter: counters.get(unit.id), classification: classifications.get(unit.id) });
   const { taskForces, ...sample } = frame.activeWaves || frame.activeAirRoutes ? grouping.replay(frame, groupingEnabled) : frame;
   if (groupingEnabled && taskForces) sample.taskForces = taskForces;
-  return { ...sample, ships: frame.ships.map(withCounter), flights: frame.flights.map(withCounter) };
+  return { ...sample, ships: frame.ships.map(ship => ({ ...withCounter(ship), navalVisual: scenario.navalVisuals?.get(ship.id) })), flights: frame.flights.map(withCounter) };
 }
 
 function seat(secret) {

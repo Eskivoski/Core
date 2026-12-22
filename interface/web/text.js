@@ -389,6 +389,8 @@ const MidwayText = (() => {
     "evFlightDestroyed": ["{0} queda destruida.", "{0} is destroyed.", "{0} wurde vernichtet.", "{0} 全军覆没。", "{0} foi destruído."],
     "waveLabel": ["Oleada {0}", "Strike wave {0}", "Angriffswelle {0}", "攻击波 {0}", "Onda de ataque {0}"],
     "stackSize": ["{0} unidades", "{0} units", "{0} Einheiten", "{0} 个单位", "{0} unidades"],
+    "oneShip": ["1 buque", "1 ship", "1 Schiff", "1 艘舰船", "1 navio"],
+    "shipCount": ["{0} buques", "{0} ships", "{0} Schiffe", "{0} 艘舰船", "{0} navios"],
     "stackOpen": ["Ver pila de {0}", "View stack of {0}", "Stapel mit {0} ansehen", "查看含 {0} 的堆叠", "Ver pilha de {0}"],
     "stackChoose": ["Selecciona una unidad para consultarla. No se enviarán órdenes.", "Select one unit to inspect it. This sends no orders.", "Wähle eine Einheit für die Detailansicht. Es werden keine Befehle erteilt.", "选择一个单位查看详情。此操作不会下达命令。", "Selecione uma unidade para ver os detalhes. Nenhuma ordem será enviada."],
     "escortWaveOrdered": ["Cazas asignados a la oleada {0}.", "Fighters assigned to strike wave {0}.", "Jäger der Angriffswelle {0} zugeteilt.", "战斗机已分配给攻击波 {0}。", "Caças designados para a onda de ataque {0}."],

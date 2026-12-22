@@ -85,3 +85,25 @@ real seat snapshots and replay frames. Run
 `node --test tests/midway-visual-groups.test.cjs` to check the nine zoom
 stops on two map sizes. Set `VISUAL_GROUPS_OUTPUT` to an external path to
 write the synthetic membership table as JSON.
+
+## Surface representatives
+
+In Midway's naval counter mode, a scale group draws one counter at its
+group center. A declared Task Force draws one counter at the first
+on-screen eligible member in formation order. The top number counts
+eligible ships on screen and the Task Force number appears at the foot.
+The member picker keeps individual ships selectable in both cases.
+Sightings and submarines stay outside these surface counters.
+
+The Library's naval visual priority catalog is presentation data. For
+ships of equal highest priority, the zoom group uses the first instance
+ID. A Task Force tries its explicit flagship, then its current
+representative, then the first instance ID, all within the highest
+priority tier. The symbol selection leaves the route plan intact. The
+server stores Task Force representatives with the force and its replay
+samples. Earlier saves without these optional fields remain readable.
+
+Task Force commands accept a member instance ID in the optional
+`flagshipId` field. Use action `flagship` with the Task Force `number` to
+designate a member without issuing a course, and pass `flagshipId: null`
+to clear the designation.

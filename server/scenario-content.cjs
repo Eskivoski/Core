@@ -8,6 +8,7 @@ const { resolveRoles } = require("./scenario-roles.cjs");
 
 const identifier = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 const profilePath = "units/visual-profiles.json";
+const navalPriorityPath = "units/naval-visual-priorities.json";
 const counterColor = /^#[0-9a-f]{6}$/i;
 const counterLabel = /^[^\s\p{C}](?:[^\p{C}]{0,22}[^\s\p{C}])?$/u;
 
@@ -34,6 +35,27 @@ function resolveMapRepresentation(data, id) {
     }
     return [family, levels.map(mode => mode ?? "icon")];
   }));
+}
+
+function resolveNavalVisuals(catalog, surface, registry) {
+  const visuals = new Map();
+  if (catalog === undefined) return visuals;
+  assert.equal(catalog.schemaVersion, 1, "Unsupported naval visual priority schema");
+  const { order, models } = catalog;
+  assert.ok(Array.isArray(order) && order.length > 0 && order.every(id => typeof id === "string" && identifier.test(id)) &&
+    new Set(order).size === order.length, "Invalid naval visual priority order");
+  assert.ok(models && Object.getPrototypeOf(models) === Object.prototype, "Invalid naval visual priority models");
+  for (const [id, category] of Object.entries(models)) {
+    assert.match(id, identifier);
+    assert.ok(order.includes(category), "Unknown naval visual priority: " + id);
+  }
+  for (const { id, typeId } of surface) {
+    const { kind, key } = registry.get(typeId);
+    if (kind === "island" || kind === "submarine") continue;
+    const priority = order.indexOf(Object.hasOwn(models, typeId) ? models[typeId] : kind);
+    if (priority >= 0) visuals.set(id, { priority, key });
+  }
+  return visuals;
 }
 
 // Default for existing single-scenario callers. A content adapter supplies the
@@ -162,6 +184,9 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
   const roles = resolveRoles(optional("units/roles.json"),
     optional(scenarioDirectory + "deployment/roles.json"), id, instances, registry);
   const scenario = { manifest, deployment, balance, map, objectives, units, artwork, elements, counters, roles };
+  if (Array.isArray(deployment.surface)) {
+    scenario.navalVisuals = resolveNavalVisuals(optional(navalPriorityPath), deployment.surface, registry);
+  }
   if (mapRepresentation !== undefined) scenario.mapRepresentation = mapRepresentation;
   return { scenario, adapter };
 }

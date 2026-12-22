@@ -563,3 +563,48 @@ test("TF withdraws together and dissolves at the explicit endpoint, return port 
     assert.deepEqual(game.bases.a.route, []);
   }
 });
+
+test("TF keeps the best eligible hull across composition changes and recovery", () => {
+  const { createTaskForces } = require("../engine/modules/aeronaval/naval-task-forces.js");
+  const priority = { enterprise: 0, hornet: 0, yorktown: 0, akagi: 0, tone: 2, chikuma: 2 };
+  const tf = createTaskForces({ inMap: () => true, navalPriority: id => priority[id] });
+  const point = { x: 10, y: 10 };
+  const route = [point, { x: 20, y: 10 }];
+  const bases = Object.fromEntries(Object.keys(priority).map(id => [id, {
+    id, side: ["enterprise", "hornet", "yorktown"].includes(id) ? "us" : "jp", hp: 100, speed: 30, pos: point
+  }]));
+  const game = { phase: "play", time: 0, bases };
+  const create = (side, ids, flagshipId) => tf.command(game, side, { action: "create", ids, route, flagshipId });
+  const view = (side, state = game) => tf.view(state, side)[0];
+  const flag = (side, flagshipId) => tf.command(game, side, { action: "flagship", number: 1, flagshipId });
+
+  assert.ok(create("us", ["yorktown", "hornet"]));
+  assert.equal(view("us").representativeId, "hornet");
+  assert.ok(tf.command(game, "us", { action: "join", number: 1, ids: ["enterprise"], route }));
+  assert.equal(view("us").representativeId, "hornet");
+  const restored = v8.deserialize(v8.serialize(game));
+  assert.ok(tf.valid(restored, ["us", "jp"]));
+  assert.deepEqual(view("us", restored), view("us"));
+  delete restored.taskForces.us[0].representativeId;
+  assert.ok(tf.valid(restored, ["us", "jp"]));
+  assert.equal(view("us", restored).representativeId, "enterprise");
+
+  const before = structuredClone(game.bases);
+  const plan = game.taskForces.us[0].plan;
+  assert.equal(flag("us", "akagi"), false);
+  assert.ok(flag("us", "enterprise"));
+  assert.equal(view("us").representativeId, "enterprise");
+  assert.ok(flag("us", null));
+  assert.equal(view("us").representativeId, "enterprise");
+  assert.equal(view("us").flagshipId, undefined);
+  assert.equal(game.taskForces.us[0].plan, plan);
+  assert.deepEqual(game.bases, before);
+
+  assert.ok(create("jp", ["tone", "akagi"], "tone"));
+  assert.equal(view("jp").flagshipId, "tone");
+  assert.equal(view("jp").representativeId, "akagi");
+  tf.detach(game, "jp", ["akagi"]);
+  assert.deepEqual(view("jp").memberIds, ["tone"]);
+  assert.equal(view("jp").number, 1);
+  assert.equal(view("jp").representativeId, "tone");
+});

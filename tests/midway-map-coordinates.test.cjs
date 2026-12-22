@@ -122,7 +122,8 @@ function instrument(source) {
     }
     return { x, y, scale, zoom: camera.zoom, selected: [...selection], ink, furniture, cards,
       width: canvas.width, height: canvas.height, hash: MidwayIdentity.definition.sha256,
-      marks: sprites.map(({ id, p, bounds }) => ({ id, p, bounds })) };
+      marks: sprites.map(({ id, p, bounds, stack }) => ({ id, p, bounds,
+        members: stack?.naval ? stack.members.map(member => member.id) : [] })) };
   };
   localizePage();`);
 }
@@ -224,7 +225,7 @@ test("Midway coordinates clear operational marks and follow the grid through zoo
           const view = await capture(target.toFixed(2));
           assert(Math.abs(view.zoom - target) < .00001);
           assert.deepEqual(view.selected, [unit]);
-          assert(view.marks.some(m => m.id === unit && m.bounds));
+          assert(view.marks.some(m => m.bounds && (m.id === unit || m.members.includes(unit))));
           if (!dense && target > near) {
             assert.equal(view.ink.some(l => l.text === "Cubierta 10:15"), Boolean(baseline));
           }

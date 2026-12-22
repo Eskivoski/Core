@@ -1628,11 +1628,58 @@
     ctx.restore();
   }
 
+  function groupNavalMarkers(projection, scaleBar, groupByScale) {
+    const replay = replayFrame();
+    if (!replay && game.phase === "setup") return;
+    const state = replay || game;
+    const perspective = replay ? replayView : game.human;
+    const naval = sprites.filter(sprite => sprite.family === "naval" && sprite.p.x >= 0 &&
+      sprite.p.x < canvas.width && sprite.p.y >= 0 && sprite.p.y < canvas.height);
+    const eligible = new Map(naval.filter(sprite => sprite.unit.navalVisual).map(sprite => [sprite.id, sprite]));
+    if (!eligible.size) return;
+    const representedIds = new Set(naval.filter(sprite => !eligible.has(sprite.id)).map(sprite => sprite.id));
+
+    function group(members, anchor, { side, number, flagshipId, representativeId }) {
+      const best = Math.min(...members.map(sprite => sprite.unit.navalVisual.priority));
+      const peers = members.filter(sprite => sprite.unit.navalVisual.priority === best);
+      const representative = peers.find(sprite => sprite.id === flagshipId) ??
+        peers.find(sprite => sprite.id === representativeId) ??
+        peers.reduce((a, b) => a.id < b.id ? a : b);
+      const key = JSON.stringify([room.roomId, room.epoch, perspective, replayIndex, side,
+        number === undefined ? members.map(sprite => sprite.id) : number]);
+      const { p, heading } = anchor;
+      for (const member of members) {
+        representedIds.add(member.id);
+        member.covered = member !== representative;
+      }
+      Object.assign(representative, { p, heading, selected: members.some(sprite => sprite.selected),
+        stack: { key, members, naval: true, number } });
+    }
+
+    for (const force of state.taskForces ?? []) {
+      if (perspective !== "all" && force.side !== perspective) continue;
+      const members = force.memberIds.map(id => eligible.get(id)).filter(sprite => sprite?.unit.side === force.side);
+      if (members.length) group(members, members[0], force);
+    }
+
+    if (!groupByScale) return;
+    for (const cluster of EskivoskiInterface.midwayVisualGroups(state, {
+      projection, scaleBar, perspective, width: canvas.width, height: canvas.height, representedIds, navalOnly: true
+    })) {
+      const members = cluster.memberIds.map(id => eligible.get(id)).filter(Boolean);
+      if (members.length > 1) group(members, eligible.get(cluster.centerId) ?? members[0], cluster);
+    }
+  }
+
   function chartCounterLayout(sprite, width, stack) {
-    const { name, assignment, part } = counterText(sprite.unit.counter);
-    const badge = stack && tr("stackSize", stack.members.length);
-    return { name, assignment, part, width, height: width * 62 / 68, scale: width / 68,
-      badge, depth: stack ? (stack.members.length > 2 ? 10 : 5) : 0 };
+    const { unit } = sprite;
+    const { name, assignment, part } = unit.counter ? counterText(unit.counter) : { name: unitName(unit.name) };
+    const navalGroup = sprite.stack?.naval ? sprite.stack : null;
+    const count = navalGroup && String(navalGroup.members.length);
+    const footer = navalGroup?.number === undefined ? "" : "TF " + navalGroup.number;
+    return { name, assignment: navalGroup || (sprite.family === "naval" && unit.navalVisual && /^TF \d+$/.test(assignment)) ? "" : assignment,
+      part, width, height: width * 62 / 68, scale: width / 68, count, footer,
+      badge: stack && tr("stackSize", stack.members.length), depth: stack ? (stack.members.length > 2 ? 10 : 5) : 0 };
   }
 
   function chartCounterBounds(face, { scale, depth }) {
@@ -1640,8 +1687,10 @@
       height: face.height + (4 + depth) * scale };
   }
 
-  function paintChartCounter(sprite, { x, y }, { name, assignment, part, scale, depth, badge }) {
-    const { profile: { face, ink }, silhouetteKey } = sprite.unit.counter;
+  function paintChartCounter(sprite, { x, y }, { name, assignment, part, scale, depth, badge, count, footer }) {
+    const { unit } = sprite;
+    const { face, ink } = unit.counter?.profile ?? { face: "#eee6d4", ink: sprite.color };
+    const silhouetteKey = count ? unit.navalVisual.key : unit.counter.silhouetteKey;
     const silhouette = paths[sprite.unit.island ? "island" : silhouetteKey];
     ctx.save();
     ctx.translate(x, y);
@@ -1679,7 +1728,7 @@
     ctx.fillStyle = ink;
     ctx.textBaseline = "alphabetic";
     ctx.textAlign = "left";
-    const edgeLabel = badge || part;
+    const edgeLabel = count || badge || part;
     ctx.font = "bold 13px Arial";
     ctx.fillText(name, 5, 15, edgeLabel ? 39 : 58);
     if (edgeLabel) {
@@ -1690,6 +1739,11 @@
     ctx.textAlign = "left";
     ctx.font = "13px Arial";
     if (assignment) ctx.fillText(assignment, 5, 55, 36);
+    if (footer) {
+      ctx.textAlign = "center";
+      ctx.font = "bold 12px Arial";
+      ctx.fillText(footer, 34, 56, 58);
+    }
     // The projected Midway orders have no mission deadline. This corner stays blank.
     if (silhouette) {
       const angle = sprite.heading ?? 0;
@@ -1742,8 +1796,9 @@
     if (detailed && !representation) for (const sprite of visible) {
       if (sprite.unit?.counter && useCounter(sprite.family)) sprite.countdown ??= counterCountdown(sprite.unit);
     }
-    const isAirOverlay = sprite => Boolean(representation && (sprite.family === "air" || sprite.contactKind === "air"));
-    const anchors = visible.filter(sprite => !isAirOverlay(sprite))
+    const layered = representation || visible.some(sprite => sprite.stack?.naval);
+    const isAirOverlay = sprite => Boolean(layered && (sprite.family === "air" || sprite.contactKind === "air"));
+    const anchors = visible.filter(sprite => !sprite.covered && !isAirOverlay(sprite))
       .map(sprite => ({ sprite, box: centeredBox(sprite.p, sprite.fixed ? 2 * sprite.fixedRadius + 2 : 6) }));
     for (const { sprite, box } of anchors) if (sprite.fixed) {
       furniture.push(box);
@@ -1809,8 +1864,8 @@
         x: Math.max(markerInset + halfWidth, Math.min(canvas.width - markerInset - halfWidth, p.x + offset.x)),
         y: Math.max(markerInset + halfHeight, Math.min(canvas.height - markerInset - halfHeight, p.y + offset.y))
       });
-      if (sprite.unit?.counter && useCounter(sprite.family) && !counters.has(sprite.id)) {
-        if (representation && sprite.family === "naval") {
+      if (sprite.stack?.naval || (sprite.unit?.counter && useCounter(sprite.family) && !counters.has(sprite.id))) {
+        if (sprite.stack?.naval || (representation && sprite.family === "naval")) {
           const layout = chartCounterLayout(sprite, symbolMetrics.tokenWidth);
           const place = (at, onAnchor) => {
             const face = centeredBox(at, layout.width, layout.height);
@@ -1897,7 +1952,7 @@
       }
     }
 
-    if (stacks || stackControls.size) syncStackControls(visible);
+    if (stacks || stackControls.size || visible.some(sprite => sprite.stack)) syncStackControls(visible);
     const occupied = [...furniture, ...placed, ...airBounds];
     function blocked(box) {
       return occupied.some(other => {
@@ -1966,13 +2021,20 @@
     $("stack-title").textContent = "";
   }
 
-  function renderStack({ members }) {
-    const title = tr("stackSize", members.length) + " · " + tr(members[0].unit.side);
+  function navalGroupLabel({ number, members }) {
+    const count = tr(members.length === 1 ? "oneShip" : "shipCount", members.length);
+    return number === undefined ? count : "TF " + number + " · " + count;
+  }
+
+  function renderStack(stack) {
+    const { members, naval } = stack;
+    const title = (naval ? navalGroupLabel(stack) : tr("stackSize", members.length)) + " · " + tr(members[0].unit.side);
     if ($("stack-title").textContent !== title) $("stack-title").textContent = title;
     updateHTML($("stack-members"), members.map(({ unit }) =>
       '<li><button type="button" data-key="' + esc(unit.id) + '" aria-pressed="' + selection.has(unit.id) + '">' +
-      counterMarkup(unit, unit.type) + '<span>' + esc(groupName(unit.name)) + '<small>' +
-      esc(tr("aircraftCount", unit.count, unit.initial)) + '</small></span></button></li>').join(""));
+      counterMarkup(unit, naval ? unit.navalVisual.key : unit.type) + '<span>' +
+      (naval ? esc(unitName(unit.name)) : esc(groupName(unit.name)) + '<small>' +
+        esc(tr("aircraftCount", unit.count, unit.initial)) + '</small>') + '</span></button></li>').join(""));
   }
 
   function openStack(key) {
@@ -2009,8 +2071,10 @@
       }
       control.stack = stack;
       const { button } = control;
-      const label = [tr("stackOpen", tr("stackSize", members.length)), tr(unit.side),
-        counterLabel(unit, counterText(unit.counter))].join(" · ");
+      const label = stack.naval
+        ? [navalGroupLabel(stack), tr(unit.side), unitName(unit.name)].join(" · ")
+        : [tr("stackOpen", tr("stackSize", members.length)), tr(unit.side),
+          counterLabel(unit, counterText(unit.counter))].join(" · ");
       if (button.ariaLabel !== label) button.ariaLabel = label;
       Object.assign(button.style, { left: bounds.x + "px", top: bounds.y + "px",
         width: bounds.width + "px", height: bounds.height + "px" });
@@ -2045,7 +2109,7 @@
     closeStack();
     // Never enter select's escort/transfer dispatch, even with a pending order.
     selection = new Set([id]);
-    expanded.add(member.unit.base);
+    if (member.unit.base) expanded.add(member.unit.base);
     finishSelection(true);
     renderMap();
   });
@@ -2210,6 +2274,8 @@
         !furniture.some(other => overlaps(box, other)));
       const label = layer ? layer.nameBox : chart && paintChart(t);
       if (label) furniture.splice(1, 0, label);
+      groupNavalMarkers(t, scaleBar, MidwayUnitConfiguration.mapRepresentation?.naval &&
+        symbolMetrics.modeFor("naval") === "counter");
       const markers = paintOperationalMarkers(furniture, symbolMetrics);
       updateMapNavigation();
       const hover = hoverLabel(markers.occupied);
