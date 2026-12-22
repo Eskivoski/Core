@@ -215,5 +215,14 @@ async function localServer(t, { prepare, payments = false, pilot = false, legacy
     get origin() { return origin; } };
 }
 
-module.exports = { library, legacyLibrary, midway, synthetic, bases, variant, catalog, temporary, fixture, localServer,
+// Synthetic chart rooms must satisfy the same recovery checks as a real launch.
+function chartFlightFields(room, flight) {
+  const { rulesVersion } = room.scenario;
+  if (rulesVersion < 2) return {};
+  const fields = { level: 0, levelTarget: 0, levelChangeAt: null };
+  if (rulesVersion >= 3 && ["wildcat", "buffalo", "zero"].includes(flight.type)) fields.ammo = 2;
+  return fields;
+}
+
+module.exports = { library, legacyLibrary, midway, synthetic, bases, variant, catalog, temporary, fixture, localServer, chartFlightFields,
   copyMidwayContent };

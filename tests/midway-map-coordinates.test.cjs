@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const v8 = require("node:v8");
-const { fixture, midway } = require("./scenario-fixture.cjs");
+const { chartFlightFields, fixture, midway } = require("./scenario-fixture.cjs");
 
 const output = process.env.B04_OUTPUT;
 const baseline = process.env.B04_BASELINE;
@@ -49,7 +49,7 @@ async function scenes(t) {
         g === child ? (dense ? { x: 170, y: 114 } : { x: 152, y: 87 }) : { x: 137 + (i % 5) * 2, y: 99 + i % 4 };
       g.state = "air";
       g.order = null;
-      g.elements = [{ id: g.id + "-1", group: g.id, status: "air", pos, heading: dense ? i * .38 : .8,
+      g.elements = [{ id: g.id + "-1", group: g.id, status: "air", ...chartFlightFields(save, g), pos, heading: dense ? i * .38 : .8,
         count: g.count, fuel: 80, kind: "patrol", route: [], returning: false, engagement: dense && g === parent ? {} : null }];
     });
     if (dense) s.intel.us = {

@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const v8 = require("node:v8");
-const { fixture, midway } = require("./scenario-fixture.cjs");
+const { chartFlightFields, fixture, midway } = require("./scenario-fixture.cjs");
 
 const output = process.env.B03_OUTPUT;
 const parent = "yorktown-wildcat-1", child = parent + "d1";
@@ -35,13 +35,17 @@ async function rooms(t) {
     save.pauseReason = "manual";
     Object.assign(s.bases.yorktown, { pos: { x: 125, y: 94 }, deck: 82, disabledUntil: 22.25 });
     Object.assign(s.bases.akagi, { pos: { x: 128, y: 108 }, deck: 64, disabledUntil: 35 });
-    Object.assign(s.flights[service], { state: "service", until: 15.5 });
+    // Keep the legacy deadline scene independent of the opening patrol paths.
+    for (const flight of Object.values(s.flights)) if (flight.state === "air") {
+      Object.assign(flight, { state: "ready", elements: [] });
+    }
+    Object.assign(s.flights[service], { state: "service", until: 15.5, serviceRemaining: 3.5 });
     Object.assign(s.flights[launch], { state: "launching", until: 14.25, launchReadyAt: 14 });
     s.flights[delayed].firstLaunchAt = 30;
     const g = s.flights[parent];
     // An old launch deadline must not appear on an airborne counter.
     Object.assign(g, { state: "air", count: 7, until: 42, sorties: 1 });
-    g.elements = [{ id: parent + "-1", group: parent, status: "air", pos: { x: 149, y: 106 },
+    g.elements = [{ id: parent + "-1", group: parent, status: "air", ...chartFlightFields(save, g), pos: { x: 149, y: 106 },
       heading: .8, count: 7, fuel: 80, kind: "patrol", route: [], returning: false, engagement: null }];
     s.flights[child] = { ...g, id: child, name: { ...g.name, diverted: true }, home: "hornet", base: "hornet",
       initial: 6, count: 6, elements: [{ ...g.elements[0], id: child + "-1", group: child, count: 6, pos: { x: 152, y: 87 } }] };

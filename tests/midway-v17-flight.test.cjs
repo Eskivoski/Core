@@ -15,7 +15,8 @@ const { resumeRecoveredPlay } = require("./fixtures/midway-view.cjs");
 
 const active = createCatalog({ library });
 const { engine, format } = active.main.current;
-assert.equal(format.metadata.scenario.rulesVersion, 2, "Use the Draft v17 flight Library for this suite");
+const rules = format.metadata.scenario.rulesVersion;
+assert.ok(rules === 2 || rules === 3, "Use the flight or mission definition for this suite");
 
 const near = (actual, expected, tolerance = 1e-8) =>
   assert.ok(Math.abs(actual - expected) < tolerance, actual + " differs from " + expected);
@@ -37,12 +38,21 @@ function start(model = engine, side = "us") {
   return state;
 }
 
-test("Scenario 3 changes the opening patrol, while the catalog recovers scenario 2 on rules 1", t => {
+test("Flight rules change the opening patrol while the catalog recovers scenario 2 on rules 1", t => {
   const root = temporary(t);
   const old = copyMidwayContent(path.join(root, "roster"));
   const file = path.join(old, "scenarios", midway, "scenario.json");
   const definition = JSON.parse(fs.readFileSync(file, "utf8"));
   fs.writeFileSync(file, JSON.stringify({ ...definition, version: 2, rulesVersion: 1 }));
+  if (rules === 3) {
+    // Restore the pre-mission balance in the disposable v2 fixture only.
+    const balanceFile = path.join(old, "scenarios", midway, "deployment", "balance.json");
+    const balance = JSON.parse(fs.readFileSync(balanceFile, "utf8"));
+    delete balance.airCombat.fighterAmmoMinutes;
+    delete balance.airCombat.scoutLossCaps;
+    balance.airCombat.scoutMatchups.zero.pby = 0.5;
+    fs.writeFileSync(balanceFile, JSON.stringify(balance));
+  }
   const catalogFile = path.join(root, "catalog.json");
   fs.writeFileSync(catalogFile, JSON.stringify([{ id: midway, launchBase: "./", libraryDir: library, previousLibraries: [old] }]));
   const catalog = createCatalog({ file: catalogFile });

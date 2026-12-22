@@ -9,7 +9,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const v8 = require("node:v8");
 const vm = require("node:vm");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
-const { copyMidwayContent, fixture, library, localServer, midway, temporary } = require("./scenario-fixture.cjs");
+const { chartFlightFields, copyMidwayContent, fixture, library, localServer, midway, temporary } = require("./scenario-fixture.cjs");
 const { observeChart } = require("./fixtures/g03/chart.cjs");
 const { instrument } = require("./fixtures/t06f/canvas.cjs");
 
@@ -98,7 +98,7 @@ test("Map representation loads independently of the exact simulation definition"
   assert.throws(load, SyntaxError);
 });
 
-test("A v1 room reopens with only the configured catalog and keeps its replay",
+test("A room reopens with only the configured catalog and keeps its replay",
   async t => {
     const server = await localServer(t, { prepare({ root }) {
       const current = copyMidwayContent(path.join(root, "midway"));
@@ -117,7 +117,9 @@ test("A v1 room reopens with only the configured catalog and keeps its replay",
       return server.request(api + "/orden", cookie, { epoch, revision, cmd, id: randomUUID() });
     };
     const initial = await state();
-    assert.equal(initial.scenario.version, 1);
+    const expected = createCatalog({ library }).main.current.format.metadata;
+    assert.deepEqual(initial.scenario, expected.scenario);
+    assert.deepEqual(initial.definition, expected.definition);
     assert.doesNotMatch(await config(), /mapRepresentation/);
     await order({ kind: "ready" });
     await server.stop();
@@ -171,7 +173,7 @@ async function chartRooms(server, cookie, cases) {
     }
     Object.assign(ship, { pos: { x: 137.5, y: 90 }, route: [] });
     const airborne = (flight, pos) => Object.assign(flight, { state: "air", sorties: 1, elements: [
-      { id: flight.id + "-1", group: flight.id, status: "air", pos, heading: 0,
+      { id: flight.id + "-1", group: flight.id, status: "air", ...chartFlightFields(saved, flight), pos, heading: 0,
         count: flight.count, fuel: 80, kind: "patrol", route: [], returning: false, engagement: null }
     ] });
     airborne(state.flights[flightId], { x: 137.5, y: 110 });
