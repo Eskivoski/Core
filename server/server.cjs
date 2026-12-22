@@ -457,7 +457,7 @@ function visibleState(room, side) {
       ...(M.draftMissions ? fields(g, ["payload", "serviceAmmo", "serviceRemaining", "launchPriority"]) : {}),
       counter: counters.get(g.id),
       classification: classifications.get(g.id),
-      order: g.order && { ...fields(g.order, ["kind", "route", "pos", "escortPackage"]),
+      order: g.order && { ...fields(g.order, ["kind", "route", "pos", "escortPackage", "payload"]),
         target: target(g.order.target) },
       elements: g.elements.map(e => ({
         ...fields(e, ["id", "group", "status", "pos", "heading", "count", "fuel", "kind", "route", "returning",
@@ -654,6 +654,8 @@ function action(room, side, cmd) {
     const { kind, target, route: points } = cmd.order;
     if (typeof kind !== "string") return false;
     const selected = ids(cmd.ids).filter(flight);
+    const { payload } = cmd.order;
+    if (payload !== undefined && (!M.draftMissions || kind !== "route" || !["bombs", "torpedo"].includes(payload))) return false;
     if (kind === "retarget") {
       const resolved = target === "midway" ? target : contact(target);
       return resolved && flight(cmd.id) ? M.retargetWave(s, side, cmd.id, resolved) : false;
@@ -662,12 +664,17 @@ function action(room, side, cmd) {
     if (kind === "route" || kind === "search") {
       if (!route(points) || !points.length) return false;
       order.route = points;
+      if (payload !== undefined) order.payload = payload;
     } else if (kind === "escort" || kind === "transfer") {
       if (!(kind === "escort" ? flight(target) : ship(target))) return false;
       order.target = target;
     } else if (["attack", "intercept", "follow"].includes(kind)) {
       order.target = kind === "attack" && target === "midway" ? target : contact(target);
       if (!order.target) return false;
+      if (kind === "attack" && points !== undefined) {
+        if (!M.draftMissions || !route(points) || !points.length) return false;
+        order.route = points.map(({ x, y }) => ({ x, y }));
+      }
     } else if (kind !== "patrol" && kind !== "return") return false;
     return M.order(s, side, selected, order);
   } finally {

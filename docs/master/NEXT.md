@@ -5,7 +5,8 @@
 ## Copy one brief
 
 - **SOLO.** Complete all four human-versus-computer runs in [the mode matrix](MODES.md). Keep demo and AI results separate for each side. Verify opponent decisions, return, result and replay. Do not change the lab.
-- **PARITY.** Audit the PvP-only organization boundary before proposing TF or split controls in solo play. Identify capability, roster and AI constraints. Keep this analysis separate from implementation.
+- **PARITY.** [Delivered after 5.4.1](AIR-OPERATIONS.md#which-version-am-i-testing). Exercise eligible solo controls during SOLO and record the single-ship US demo case.
+- **Air rendezvous.** Complete [rule 1 within existing wave navigation](AIR-OPERATIONS.md#which-waypoint-does-what). Preserve the confirmed appointment through delays. Test a capable partial wave, escorts alone, fuel-limited waiting, abort, pause, re-entry and replay. Keep withdrawal timing separate.
 - **PARTIDA.** Guide [the human test](PLAYTEST.md). Check the baseline and record both perspectives. Do not change versions or infer human results from a script.
 - **ACCESIBLE.** Check actual mobile and screen-reader access to selection, waypoints, cancellation, focus, recovery and replay. Distinguish physical checks from emulation.
 - **CIERRE.** Review the records for each mode and both perspectives against the tested build. Deliver a decision, reproduction steps and the smallest regression check for each blocker.

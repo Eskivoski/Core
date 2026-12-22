@@ -196,3 +196,80 @@ test("The chart uses the live Task Force phase and keeps all 32 valid draft wayp
   const course = await confirm(page, "course");
   assert.deepEqual(course.request.route, [...draft.slice(0, -1), replacement]);
 });
+
+test("A player can plot a strike before spotting a ship and only the owner sees the approach", {
+  skip: !process.env.CHROME_BIN || !engine.draftMissions, timeout: 90000
+}, async t => {
+  const { chromium } = require("playwright");
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+  t.after(() => browser.close());
+  const room = await openRoom(t);
+  const ids = [...pair, "akagi-zero-1"];
+  const order = attack(ids);
+  for (const route of [[], [point(-1, 10)], [null], Array(33).fill(point(20, 10))]) {
+    await room.act(room.jp, { ...order, order: { ...order.order, route } }, 422);
+  }
+  await room.act(room.jp, { ...order, order: { ...order.order, payload: "bombs" } }, 422);
+  const page = await openChart(t, browser, room);
+  const id = "kaga-kate-1";
+  await page.locator(row("expand-kaga")).click();
+  await page.locator(row(id)).click();
+  await page.locator(control("plotAttack")).press("Enter");
+  await page.locator('#contacts [data-key="midway"]').press("Enter");
+  const route = [point(71, 96), point(93, 123)];
+  for (const p of route) await addWaypoint(page, p);
+  await expectTrack(page, route, false);
+  const result = await confirm(page, "order");
+  assert.deepEqual(result.request.order, { ...order.order, route });
+  assert.deepEqual(result.reply.game.flights[id].order.route, route);
+  const wave = await room.act(room.jp, { ...order, order: { ...order.order, route } });
+  const [a, b, escort] = ids.map(key => wave.game.flights[key]);
+  assert.deepEqual(a.order.route, route);
+  assert.deepEqual(b.order.route, route);
+  assert.equal(a.package, b.package);
+  assert.equal(escort.order.escortPackage, a.package);
+  assert.equal((await room.view(room.us)).game.flights[id], undefined);
+  const restored = await room.advance(10);
+  assert.deepEqual(restored.game.flights[id].order.route, route);
+});
+
+test("The Kate load buttons send distinct private orders and canceled flights locate their report", {
+  skip: !process.env.CHROME_BIN || !engine.draftMissions, timeout: 90000
+}, async t => {
+  const { chromium } = require("playwright");
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+  t.after(() => browser.close());
+  const room = await openRoom(t);
+  const id = "kaga-kate-1";
+  // Seed a known sighting and a previous cancellation while the fixture writer is stopped.
+  await room.server.stop();
+  const saved = room.read();
+  const { state } = saved;
+  state.intel.jp.yorktown = { id: "yorktown", kind: "naval", live: false, number: 1,
+    pos: point(165, 80), seen: state.time, source: "visual", unitType: "carrier", velocity: point(0, 0) };
+  state.events.jp.unshift({ key: "evCancelContact", time: state.time, args: [state.flights[id].name],
+    unit: id, position: point(78, 70) });
+  require("node:fs").writeFileSync(room.file, require("node:v8").serialize(saved));
+  await room.restart();
+  await room.resume();
+  const page = await openChart(t, browser, room);
+  assert.match(await page.locator("#urgent-note").innerText(), /reported position/);
+  await page.locator("#urgent-locate").click();
+  const route = [point(93, 92)];
+  for (const payload of ["bombs", "torpedo"]) {
+    if (payload === "torpedo") {
+      if (!await page.locator(row(id)).isVisible()) await page.locator(row("expand-kaga")).click();
+      await page.locator(row(id)).click();
+    }
+    await page.locator(control("route")).click();
+    await addWaypoint(page, route[0]);
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.url().includes("/orden?") && r.request().postDataJSON().cmd.kind === "order"),
+      page.locator(control(payload)).press("Enter")
+    ]);
+    assert.equal(response.status(), 200);
+    assert.deepEqual((await response.json()).game.flights[id].order, { kind: "route", route, payload });
+    await page.locator(control(payload)).waitFor({ state: "hidden" });
+    assert.equal((await room.view(room.us)).game.flights[id], undefined);
+  }
+});

@@ -616,6 +616,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
 
   function validOrder(s, g, o) {
     const type = TYPES[g.type];
+    if (o.payload !== undefined && (!draftMissions || o.kind !== "route" || g.type !== "kate" ||
+        g.state === "air" || !["bombs", "torpedo"].includes(o.payload))) return false;
     if (o.kind === "search") {
       const points = searchWaypoints(o);
       return type.scout && points.length > 0 && points.every(inMap);
@@ -623,6 +625,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     if (o.kind === "route") return !strikeNeedsContact(s, g) && o.route.length > 0 && o.route.every(inMap);
     if (o.kind === "patrol") return Boolean(type.fighter && (!o.pos || inMap(o.pos)));
     if (o.kind === "attack") {
+      if (o.route !== undefined && (!draftMissions || !Array.isArray(o.route) || !o.route.length ||
+          o.route.length > 32 || ![...o.route].every(p => Number.isFinite(p?.x) && Number.isFinite(p?.y) && inMap(p)))) return false;
       const c = contactFor(s, g.side, o.target);
       if (!type.strike || (g.state === "air" && (g.spent || !g.armed))) return false;
       if (o.target === "midway") return canAttackMidway(s, g);
@@ -755,6 +759,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       waveGroups(s, g.side, order.escortPackage)[0]);
     const escortPosition = escorted ? getPosition(escorted) ?? s.bases[escorted.base].pos : null;
     const patrol = order.kind === "patrol" ? s.bases[g.home].pos : null;
+    const approach = order.kind === "attack" && order.route;
+    if (approach && !target) return null;
     const waypoints = order.route ?? [order.pos ?? target ?? escortPosition ?? patrol].filter(Boolean);
     if (!waypoints.length) return null;
     const airborne = g.elements.filter(e => e.status === "air" && !e.engagement && !e.returning);
@@ -766,7 +772,9 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     const estimates = flights.map(e => {
       const home = s.bases[assignedHome(g, e)];
       let pos = e.pos, miles = 0;
-      const remaining = order === g.order && e.kind === order.kind && e.route?.length ? e.route : waypoints;
+      // An empty approach in flight means the final leg has already started.
+      const following = order === g.order && e.kind === order.kind && Array.isArray(e.route);
+      const remaining = following && (approach || e.route.length) ? e.route : waypoints;
       for (const point of remaining) {
         miles += distance(pos, point);
         pos = point;
@@ -777,9 +785,31 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       const torpedo = draftMissions && order.kind === "attack" &&
         (g.type === "kate" && g.state === "air" ? g.payload : strikePayload(g, order.target)) === "torpedo";
       const track = torpedo && contactFor(s, g.side, order.target);
-      const outbound = track?.live ? torpedoApproach(s, g, e, departure, {
-        ...track, pos: withinMap(point(pos.x + delay * track.velocity.x, pos.y + delay * track.velocity.y))
-      }) : waveTiming ? flightBudget(plan, Math.max(0, waveTiming.eta - delay)) : flightBudget(plan, miles, true);
+      let outbound;
+      if (track?.live) {
+        // Fly the plotted legs at the ordered level before starting the moving-target descent.
+        const cap = strikeSpeedLimit(s, g);
+        const transit = approach && miles
+          ? flightBudget(plan.map(stage => ({ ...stage, speed: Math.min(stage.speed, cap) })), miles, true)
+          : { eta: 0, fuelCost: 0 };
+        const start = departure + transit.eta;
+        const entry = transit.eta ? { pos, level: transit.level, levelTarget: level,
+          levelChangeAt: Number.isFinite(transit.stageRemaining) ? start + transit.stageRemaining : null } : e;
+        const elapsed = delay + transit.eta;
+        outbound = torpedoApproach(s, g, entry, start, {
+          ...track, pos: withinMap(point(track.pos.x + elapsed * track.velocity.x, track.pos.y + elapsed * track.velocity.y))
+        });
+        outbound.eta += transit.eta;
+        outbound.fuelCost += transit.fuelCost;
+      } else {
+        if (approach) {
+          miles += distance(pos, target);
+          pos = target;
+        }
+        const cap = approach ? strikeSpeedLimit(s, g) : Infinity;
+        const stages = Number.isFinite(cap) ? plan.map(stage => ({ ...stage, speed: Math.min(stage.speed, cap) })) : plan;
+        outbound = waveTiming ? flightBudget(plan, Math.max(0, waveTiming.eta - delay)) : flightBudget(stages, miles, true);
+      }
       if (!Number.isFinite(outbound.eta)) return { eta: Infinity, fuelCost: Infinity, returnEta: Infinity, returnMargin: -Infinity };
       if (track?.live) pos = withinMap(point(track.pos.x + (delay + outbound.eta) * track.velocity.x,
         track.pos.y + (delay + outbound.eta) * track.velocity.y));
@@ -943,15 +973,19 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     if (target?.side === side && target.package != null && target.order?.kind === "attack") {
       o = { kind: "escort", escortPackage: target.package };
     }
+    const { payload, ...plainOrder } = o;
+    const choosesLoad = g => g.type === "kate" && g.state !== "air";
+    const orderFor = g => payload !== undefined && !choosesLoad(g) ? plainOrder : o;
     const selected = [...new Set(ids)].map(id => s.flights[id]).filter(g =>
-      g?.side === side && g.count > 0 && validOrder(s, g, o) &&
+      g?.side === side && g.count > 0 && validOrder(s, g, orderFor(g)) &&
       (o.kind === "follow" ? canFollow(s, g, o.target) :
         g.state !== "air" || g.elements.some(e => canIssue(s, g, e, o))));
     const assigned = [];
+    if (payload !== undefined && !selected.some(choosesLoad)) return [];
     const interceptContact = o.kind === "intercept" && contactFor(s, side, o.target);
     for (const g of selected) {
-      if (g.state === "air" && !apply(s, g, o)) continue;
-        if (draftMissions) delete g.launchPriority;
+      if (g.state === "air" && !apply(s, g, orderFor(g))) continue;
+      if (draftMissions) delete g.launchPriority;
       const visualScramble = side !== s.computerSide && g.state !== "air" &&
         s.bases[g.base].kind === "carrier" && interceptContact?.live && interceptContact.source === "visual";
       g.transferDestination = o.kind === "transfer" ? o.target : null;
@@ -961,7 +995,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
           e.noBaseReported = false;
         }
       }
-      g.order = visualScramble ? { ...o, visualScramble: true } : o;
+      g.order = visualScramble ? { ...o, visualScramble: true } : orderFor(g);
       g.package = null;
       if (o.kind === "follow") {
         log(s, side, "evFollowOrdered", g.name, navalReference(contactFor(s, side, o.target)));
@@ -1020,6 +1054,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       g.order = order;
       for (const e of g.elements.filter(pendingStrike)) {
         e.kind = "attack";
+        e.route = [];
         e.orbitSince = null;
         e.posOrder = null;
         e.target = target;
@@ -1365,6 +1400,11 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     return Math.max(0, remaining - operational / serviceFactor(base));
   }
 
+  function reportCancellation(s, g, key, ...args) {
+    const report = log(s, g.side, key, g.name, ...args);
+    if (draftMissions) Object.assign(report, { unit: g.id, position: copy(s.bases[g.base].pos) });
+  }
+
   function launch(s, g, readyLandings) {
     const b = s.bases[g.base];
     if (g.state === "service" && b.island) {
@@ -1389,14 +1429,14 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       const o = g.order;
       if (!validOrder(s, g, o)) {
         cancelOrder(g);
-        if (o.kind === "transfer") log(s, g.side, "evCancelTransfer", g.name, s.bases[o.target].name);
-        else log(s, g.side, "evCancelContact", g.name);
+        if (o.kind === "transfer") reportCancellation(s, g, "evCancelTransfer", s.bases[o.target].name);
+        else reportCancellation(s, g, "evCancelContact");
         return;
       }
       // A manual carrier scramble can pursue a contact sighted visually when ordered.
       if (o.kind === "intercept" && !o.visualScramble && !launchCanReach(s, g, o.target, LAUNCH)) {
         g.order = null;
-        log(s, g.side, "evCancelIntercept", g.name);
+        reportCancellation(s, g, "evCancelIntercept");
         return;
       }
       g.state = "launching";
@@ -1411,8 +1451,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       return;
     }
     if (!g.order || !validOrder(s, g, g.order)) {
-      if (g.order?.kind === "intercept") log(s, g.side, "evCancelContact", g.name);
-      if (g.order?.kind === "transfer") log(s, g.side, "evCancelTransfer", g.name, s.bases[g.order.target].name);
+      if (g.order?.kind === "intercept") reportCancellation(s, g, "evCancelContact");
+      if (g.order?.kind === "transfer") reportCancellation(s, g, "evCancelTransfer", s.bases[g.order.target].name);
       cancelOrder(g);
       g.state = "ready";
       return;
@@ -1421,12 +1461,16 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         !launchCanReach(s, g, g.order.target, 0)) {
       g.state = "ready";
       g.order = null;
-      log(s, g.side, "evCancelIntercept", g.name);
+      reportCancellation(s, g, "evCancelIntercept");
       return;
     }
     g.state = "air";
     g.armed = Boolean(TYPES[g.type].strike && (!TYPES[g.type].scout || g.order.kind === "attack"));
-    if (draftMissions && g.type === "kate" && g.armed) g.payload = strikePayload(g, g.order.target);
+    if (draftMissions && g.type === "kate" && g.armed) {
+      const { payload, ...mission } = g.order;
+      g.payload = payload ?? strikePayload(g, mission.target);
+      g.order = mission;
+    }
     g.elements = [element(g, b)];
     if (!apply(s, g, g.order)) {
       g.state = "ready";
@@ -1982,7 +2026,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         const c = e.kind === "intercept" && !e.returning && contactFor(s, g.side, e.target);
         const close = c?.live && !e.fought?.has(c.id) && distance(e.pos, c.pos) <= TYPES[g.type].air;
         const escort = e.kind === "escort" && !e.returning ? escortFormation(s, g, e) : null;
-        const track = draftMissions && onStrike(e) && !g.spent &&
+        const track = draftMissions && onStrike(e) && !g.spent && !e.route.length &&
           (g.type === "kate" ? g.payload : strikePayload(g, e.target)) === "torpedo" &&
           contactFor(s, g.side, e.target);
         const descend = track?.live && torpedoDescent(g, e, time, track, strikeSpeedLimit(s, g)).locked;
@@ -2248,6 +2292,16 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     const c = contactFor(s, g.side, e.target);
     if (c?.live) {
       e.last = copy(c.pos); e.searchSince = null;
+    }
+    if (e.kind === "attack" && e.route.length) {
+      if (e.target === "midway" ? s.bases.midway.hp <= 0 : s.intel[g.side][e.target]?.sunk) {
+        holdStrike(s, g, e.target);
+        return null;
+      }
+      while (e.route.length && distance(e.pos, e.route[0]) <= .3) e.route.shift();
+      if (e.route.length) return e.route[0];
+      // The next level update must arm the descent before a close-range drop.
+      if (c?.live && flightLevel(e) > 0 && (g.payload ?? strikePayload(g, e.target)) === "torpedo") return c.pos;
     }
     if (e.kind === "attack" && e.target === "midway") {
       const b = s.bases.midway;

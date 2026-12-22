@@ -238,7 +238,12 @@ test("L04 plays both perspectives through a live formation, restart, reassignmen
     const { invite } = await room.view(host);
     const initial = await room.call("entrar", guest, { invite });
     const opening = await room.view(host);
-    assert.equal(opening.definition.sha256, "b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de");
+    const definitions = {
+      1: "b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de",
+      4: "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279"
+    };
+    assert.ok(Object.hasOwn(definitions, opening.scenario.version), "Unverified L04 scenario version");
+    assert.equal(opening.definition.sha256, definitions[opening.scenario.version]);
     const division = order(opening, split(us));
     const divided = await room.call("orden", host, division);
     const child = parts(divided, us)[1].id;

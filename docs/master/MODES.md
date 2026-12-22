@@ -1,5 +1,7 @@
 # Play modes and acceptance matrix
 
+> This is the 5.4.1 matrix. [PARITY subsequently extended organization to eligible human seats in solo modes](AIR-OPERATIONS.md#which-version-am-i-testing). The unavailable entries and engineering brief below describe the earlier build.
+
 The same Edition 1 package supports three modes. **A feature that ships for two humans is not automatically enabled against the computer.** Use this matrix to interpret GAME and INVENTORY. Run every shared-feature check for both sides in all applicable modes.
 
 | Capability | Demo | Full game vs AI | Two players |
