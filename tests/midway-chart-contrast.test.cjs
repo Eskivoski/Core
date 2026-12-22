@@ -48,9 +48,18 @@ async function rooms(t) {
 
 // Observe the renderer without changing its inputs or replacing any drawing operations.
 function instrument(source) {
-  return source.replace("function renderMap() {", `
+  return source.replace("function drawMarkers(furniture, placed, ordered, guides, visible, coordinates) {", `$&
+    paintOrder = new Map();
+    for (const sprite of visible) {
+      if (!sprite.draw) continue;
+      const draw = sprite.draw;
+      sprite.draw = () => {
+        paintOrder.set(sprite, paintOrder.size);
+        draw();
+      };
+    }`).replace("function renderMap() {", `
   const fillText = ctx.fillText;
-  let labels;
+  let labels, paintOrder;
   ctx.fillText = function (text, x, y, ...args) {
     const m = this.measureText(text);
     labels.push({ text, x, y, font: this.font,
@@ -61,7 +70,10 @@ function instrument(source) {
   window.chartSample = () => ({
     camera, labels, selected: [...selection], draft, mode, marked, reportFilter, replayView, replayIndex, replayCursor,
     time: (replayFrame() ?? game).time, width: canvas.width, height: canvas.height,
-    marks: sprites.map(({ id, kind, p, bounds, unit }) => ({ id, kind, p, bounds, profile: unit?.counter?.profile })),
+    marks: sprites.map(sprite => {
+      const { id, kind, p, bounds, unit, airOverlay, onAnchor } = sprite;
+      return { id, kind, p, bounds, profile: unit?.counter?.profile, airOverlay, onAnchor, order: paintOrder.get(sprite) };
+    }),
     description: mapView.textContent, heading: $("map-mode").textContent, urgent: $("urgent-text").textContent,
     fleet: $("fleet").innerText, contacts: $("contacts").innerText, feedback: $("feedback").textContent
   });
@@ -113,11 +125,24 @@ function checkLayout({ marks, width, height, labels }, side) {
   const ids = marks.map(m => m.id);
   assert.equal(ids.includes("akagi"), side !== "us");
   assert.equal(ids.includes("yorktown"), side !== "jp");
-  const boxes = marks.map(m => m.bounds).filter(Boolean);
-  for (const [index, a] of boxes.entries()) {
-    assert(a.x >= 0 && a.y >= 0 && a.x + a.width <= width && a.y + a.height <= height);
-    for (const b of boxes.slice(index + 1)) assert(a.x + a.width <= b.x || b.x + b.width <= a.x ||
-      a.y + a.height <= b.y || b.y + b.height <= a.y);
+  const bounded = marks.filter(mark => mark.bounds);
+  let airCrossings = 0;
+  for (const [index, first] of bounded.entries()) {
+    const a = first.bounds;
+    assert(a.x >= 0 && a.y >= 0 && a.x + a.width <= width && a.y + a.height <= height, first.id);
+    for (const second of bounded.slice(index + 1)) {
+      const b = second.bounds;
+      if (a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y) continue;
+      const pair = first.id + " / " + second.id;
+      assert(first.airOverlay || second.airOverlay, "Unexpected overlap: " + pair);
+      if (first.airOverlay && second.airOverlay) {
+        assert(first.onAnchor && second.onAnchor, pair);
+        continue;
+      }
+      const [air, below] = first.airOverlay ? [first, second] : [second, first];
+      assert(air.onAnchor && air.order > below.order, "Air should paint over the crossing at its anchor: " + pair);
+      airCrossings++;
+    }
   }
   const coords = labels.filter(l => l.text.includes("°"));
   assert(coords.length);
@@ -127,6 +152,7 @@ function checkLayout({ marks, width, height, labels }, side) {
       assert(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
     }
   }
+  return airCrossings;
 }
 
 test("Midway chart contrast changes only the presentation in play and replay",
@@ -196,7 +222,7 @@ test("Midway chart contrast changes only the presentation in play and replay",
         const read = async mode => {
           const { state, ratios, faces, image, messages } = await page.evaluate(sample);
           assert.deepEqual(messages, []);
-          checkLayout(state, side);
+          const airCrossings = checkLayout(state, side);
           for (const face of faces) assert(face.face > 0 && face.ink > 0, face.id);
           const data = Buffer.from(image.split(",")[1], "base64");
           if (output) {
@@ -205,13 +231,14 @@ test("Midway chart contrast changes only the presentation in play and replay",
               scale: "css", path: path.join(output, file + "-" + mode + "-shell.png")
             });
           }
-          return { state, ratios, faces, hash: createHash("sha256").update(data).digest("hex") };
+          return { state, ratios, faces, airCrossings, hash: createHash("sha256").update(data).digest("hex") };
         };
         const before = await read("standard");
         await toggle(true);
         const after = await read("high");
         assert.deepEqual(after.state, before.state);
         assert.deepEqual(after.faces, before.faces);
+        assert.equal(after.airCrossings, before.airCrossings);
         assert.notEqual(after.hash, before.hash);
         for (const [i, { ratio, text }] of after.ratios.entries()) {
           assert(ratio > before.ratios[i].ratio && ratio >= 4.5, JSON.stringify({ file, text, ratio, before: before.ratios[i] }));
@@ -221,7 +248,8 @@ test("Midway chart contrast changes only the presentation in play and replay",
         const restored = await read("restored");
         assert.deepEqual(restored, before);
         metrics.push({ file, standard: before.ratios, high: after.ratios, faces: after.faces, original: before.hash,
-          restored: restored.hash, highHash: after.hash, zoom: before.state.camera.zoom, markers: before.state.marks.length });
+          restored: restored.hash, highHash: after.hash, zoom: before.state.camera.zoom, markers: before.state.marks.length,
+          airCrossings: before.airCrossings });
         return before.state;
       }
 
@@ -287,6 +315,9 @@ test("Midway chart contrast changes only the presentation in play and replay",
       await context.close();
       assert.deepEqual(errors, []);
     }
+    const overviewCrossings = metrics.filter(m => m.file.endsWith("-overview")).reduce((sum, m) => sum + m.airCrossings, 0);
+    assert(overviewCrossings > 0, "The overview should exercise aircraft crossing the lower layer");
+    t.diagnostic(overviewCrossings + " overview crossings checked in standard, high contrast and restored views");
     if (output) fs.writeFileSync(path.join(output, "contrast.json"),
       JSON.stringify({ chrome: browser.version(), metrics }, null, 2));
   });

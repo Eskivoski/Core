@@ -1782,6 +1782,12 @@
           sprite.bounds = centeredBox(p, radius * 2);
           sprite.draw = () => sprite.paint(p, symbolMetrics.silhouetteExtent);
         }
+        // A centered symbol can reach past the viewport. Only the visible
+        // portion participates in hit testing and chart label placement.
+        const bounds = sprite.bounds;
+        const x = Math.max(0, bounds.x), y = Math.max(0, bounds.y);
+        sprite.bounds = { x, y, width: Math.min(area.width, bounds.x + bounds.width) - x,
+          height: Math.min(area.height, bounds.y + bounds.height) - y };
         airBounds.push(sprite.bounds);
         sprite.onAnchor = true;
         continue;
