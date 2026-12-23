@@ -1,16 +1,16 @@
 # Release matrix and verification
 
-M42-E01 · Master 5.6 · 22 December 2026
+M42-E01 · Master 5.6.1 · 23 December 2026
 
-**Verified on 22 December 2026 at 18:59 UTC.** Core through #143 and Library through #29 are live in the [lab](https://eskivoski.infotec.cc/). Website uses the same public assets as the previous deployment.
+**Deployed 23 December 2026 at 22:04 UTC.** [Core #148](https://github.com/Eskivoski/Core/pull/148) is live in the [lab](https://eskivoski.infotec.cc/). External checks passed again at 22:10 UTC. Only the game HTML, client code and translations changed.
 
-The game tag `m42-e01-r20261222.4` points to the exact deployed commits in all three repositories. Check out the tag separately in each repository to reproduce the source set. The Core documentation tag `master-v5.6` identifies this handover. Never substitute a later README commit when comparing package hashes.
+The game tag `m42-e01-r20261223.2` points to the exact deployed commits in all three repositories. Check out the tag separately in each repository to reproduce the source set. The Core documentation tag `master-v5.6.1` identifies this handover. Never substitute a later README commit when comparing package hashes.
 
 | Repository | Deployed commit | Ownership |
 | --- | --- | --- |
-| [Core](https://github.com/Eskivoski/Core/tree/m42-e01-r20261222.4) | [`e55304254`](https://github.com/Eskivoski/Core/commit/e553042542acdc9df6f2cb43fc5e864edbf0ec1c) | Simulation, room service, shared game UI |
-| [Library](https://github.com/Eskivoski/Library/tree/m42-e01-r20261222.4) | [`20b0a5cb6`](https://github.com/Eskivoski/Library/commit/20b0a5cb60086ef914325de7d1a7f9afac8eac6e) | Unit types, scenario instances, rules data, art |
-| [Website](https://github.com/Eskivoski/Website/tree/m42-e01-r20261222.4) | [`5d12d028f`](https://github.com/Eskivoski/Website/commit/5d12d028f051e9ff9293cba3544aef7e7c805e73) | Play, account shell, lobby and saved games |
+| [Core](https://github.com/Eskivoski/Core/tree/m42-e01-r20261223.2) | [`300cc9db6`](https://github.com/Eskivoski/Core/commit/300cc9db6421ce1d08715561c34848b26e1bb93a) | Simulation, room service, shared game UI |
+| [Library](https://github.com/Eskivoski/Library/tree/m42-e01-r20261223.2) | [`136dcbf3d`](https://github.com/Eskivoski/Library/commit/136dcbf3d908dd7d5b12d86eb32b8acaf4bbf491) | Unit types, scenario instances, rules data, art |
+| [Website](https://github.com/Eskivoski/Website/tree/m42-e01-r20261223.2) | [`7a82cc09e`](https://github.com/Eskivoski/Website/commit/7a82cc09e18cba73fab9352165d0ce1539d4e0fe) | Play, account shell, lobby and saved games |
 
 ## Machine-readable record
 
@@ -18,15 +18,15 @@ The installed runtime contains 122 files. The scenario and rules remain at versi
 
 ```json
 {
-  "master": "5.6",
-  "documentationTag": "master-v5.6",
+  "master": "5.6.1",
+  "documentationTag": "master-v5.6.1",
   "edition": "M42-E01",
-  "runtimeTag": "m42-e01-r20261222.4",
-  "verifiedAt": "2026-12-22T18:59:43Z",
+  "runtimeTag": "m42-e01-r20261223.2",
+  "verifiedAt": "2026-12-23T22:10:15Z",
   "repositories": {
-    "Core": "e553042542acdc9df6f2cb43fc5e864edbf0ec1c",
-    "Website": "5d12d028f051e9ff9293cba3544aef7e7c805e73",
-    "Library": "20b0a5cb60086ef914325de7d1a7f9afac8eac6e"
+    "Core": "300cc9db6421ce1d08715561c34848b26e1bb93a",
+    "Website": "7a82cc09e18cba73fab9352165d0ce1539d4e0fe",
+    "Library": "136dcbf3d908dd7d5b12d86eb32b8acaf4bbf491"
   },
   "scenario": {
     "id": "midway-1942",
@@ -35,9 +35,9 @@ The installed runtime contains 122 files. The scenario and rules remain at versi
     "rulesVersion": 3
   },
   "definitionSha256": "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279",
-  "runtimeManifestSha256": "ce2cccec52bf8e3b97c1dd42c105dd152d4eff8ea72af8cca7c3fd55458597d0",
+  "runtimeManifestSha256": "a0d33f6ecab0ad7e29e87169557fde507fb13c68669cfeb3d714b3768aab5ce4",
   "runtimeFiles": 122,
-  "bundleSha256": "98d02e5fd87f7b634acf493a85472777cc4fb471c79998705c6517d925e6899c",
+  "bundleSha256": "d96a8bae1595e7031f0a0c05c6d63582e89f60ba34136b16eb5fe6c1f733065c",
   "humanAcceptance": "open",
   "humanRuns": {
     "demo": [
@@ -59,11 +59,11 @@ The installed runtime contains 122 files. The scenario and rules remain at versi
 
 ## What was verified
 
-- The final 122 runtime files matched the reviewed build byte for byte. Twelve Core files changed and Library added two inset files. The 26 Website files were unchanged.
-- The service switched at 18:58 UTC after a private backup and an isolated launch. Profiles were preserved. Both services were active. The lab had no rooms to migrate. Recovery tests used four local saves from Core 49fdc2c before the numbering fix.
-- Public verification matched 34 URLs, nine lobby assets, all five title translations and the nine map levels. Anonymous requests to My Games required sign-in.
-- Local HTTPS tests used simulated email and accelerated play after restart. Both PvP clients reached minute 420 with 422 matching replay frames. [All four solo cases](MODES.md) exercised the packaged game. Real inbox delivery, human play, physical mobile devices and load capacity require separate evidence.
-- Core #143 passed 39 focused checks, seven historical checks and ten packaging checks. M06 verifies version-specific map hashes. P02 now sets up valid flight profiles and checks fuel loss and deck alerts at the correct simulated times. Neither test changes combat rules. V13 remains a historical comparison of waves 11 and 12.
+- **Package.** The 122 runtime files matched the tested candidate byte for byte. Only `game.js`, `index.html` and `text.js` changed from the restored 5.6 runtime. All 26 Website files, scenario data and rules stayed the same. The four master screenshots stay outside the runtime.
+- **Recovery.** An isolated launch recovered both saved games before activation. A private backup preceded the switch. Every saved field, profile and invitation matched afterwards. Both lab and authentication services passed their checks.
+- **Public site.** Checks covered 34 resource hashes, the served HTML, all five language labels, hidden controls, map settings and the signed-out restriction on My Games. Right-drag measurement was exercised locally.
+- **PR audit.** All 51 checks passed. These comprised 30 interface and gameplay checks, six accessibility checks using the historical M04 fixture, 14 export and packaging tests and one accelerated two-seat HTTPS run with simulated sign-in, restart and reconnection. Both clients reached minute 420 with 422 matching replay frames.
+- **Human acceptance remains open.** Four additional [solo runs](MODES.md) passed on the final package. Physical touch, screen readers and real players on separate networks require independent checks.
 
 ## Reproduce the checks
 
@@ -71,4 +71,4 @@ Use Node 24, Git, Chrome, Playwright and OpenSSL 3. Start in Core with clean sib
 
 For the isolated Edition 1 rehearsal set `MIDWAY_REMOTE_ORGANIZATION=1`, `MIDWAY_REMOTE_GROUPING=1`, `L05_V17=1`, `L05_FAST=1` and `L05_DEFINITION_SHA256` to the definition digest above. Point `MIDWAY_RUNTIME_DIR` at the verified package and `MIDWAY_RUNTIME_SHA256` at its verified manifest digest. Test flags belong in the isolated process. Never accelerate a human game.
 
-Representative checks in Core include [formation scheduling](../../tests/formation-route.test.cjs), [TF commands](../../tests/midway-task-force-waypoints.test.cjs), [air and naval routes](../../tests/midway-waypoint-chart.test.cjs), [control and renewal](../../tests/midway-session-renewal.test.cjs) and [two-seat acceptance](../../tests/l05-web-pvp.cjs).
+Representative checks in Core include [hidden controls and right-drag measurement](../../tests/midway-disabled-controls.test.cjs), [formation scheduling](../../tests/formation-route.test.cjs), [TF commands](../../tests/midway-task-force-waypoints.test.cjs), [air and naval routes](../../tests/midway-waypoint-chart.test.cjs), [control and renewal](../../tests/midway-session-renewal.test.cjs) and [two-seat acceptance](../../tests/l05-web-pvp.cjs).

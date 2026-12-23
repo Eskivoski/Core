@@ -53,4 +53,4 @@ This digest preserves the decision numbers. It describes intended behavior. To d
 - **7.47 and 7.48.** Permit ordered alternate bases with automatic recovery by default. Assess landing priority per aircraft while allowing player intervention.
 - **7.49 to 7.51.** Use simplified facility capacity. Automate deck operations and prioritize landings by default. Manual priority applies only to selected units and returns to automatic management. Do not require individual elevator, hangar or staff management.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6 · 22 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.1 · 23 December 2026
