@@ -16,6 +16,7 @@ const fail = message => { throw new Error(message); };
 // parts of a tree. In particular, keep runtime JSON out of source directories.
 const sources = {
   Core: [
+    /^docs\/master\/images\/controls\/(desktop-measured|desktop-overview|mobile-overview|mobile-unit)\.png$/,
     /^scripts\/midway-runtime-files\.json$/,
     /^(docs|engine|interface|scripts|server|tests)\/.+\.(md|cjs|js|html|css|svg|ico)$/,
     /^interface\/(historical-air|circuit)\/assets\.json$/,
