@@ -1,14 +1,14 @@
 # Midway 1942 · Edition 1
 
-**M42-E01 · Master 5.6 · 22 December 2026** · [Versioned copy](https://github.com/Eskivoski/Core/tree/master-v5.6/docs/master) · [Release and downloads](https://github.com/Eskivoski/Core/releases/tag/master-v5.6)
+**M42-E01 · Master 5.7 · 23 December 2026** · [Versioned copy](https://github.com/Eskivoski/Core/tree/master-v5.7/docs/master) · [Release and downloads](https://github.com/Eskivoski/Core/releases/tag/master-v5.7)
 
-**Play [Midway](https://eskivoski.infotec.cc/) on Core `e55304254`.** Restore historical starts, distinguish aircraft clusters from ordered waves and inspect the optional historical inset. Confirmed navigation meetings stay fixed. Reuniting parts 1 and 2 leaves part 3 unchanged.
+**[Play Midway](https://eskivoski.infotec.cc/) · `m42-e01-r20261223.1`**. Ships and aircraft use icons at all nine zoom levels. Select an icon to inspect its card in the panel. Select a group to choose a member. A circular count gives the group size. A separate TF badge identifies a player-created fleet.
 
 **Next step.** Run the five human checks on this release. The automated sessions passed for both solo modes and both sides, plus two-player play. Record human results separately.
 
 | Question | Read first |
 | --- | --- |
-| What changed in 5.6? | [Release history](HISTORY.md) and [air orders and rendezvous](AIR-OPERATIONS.md) |
+| What changed in 5.7? | [Map, cards and grouping](GAME.md) and [release history](HISTORY.md) |
 | What is deployed? | [Version matrix, checksums and test evidence](BASELINE.md) |
 | What works in demo, against AI and in PvP? | [Mode matrix and solo test plan](MODES.md) |
 | What can I do in the game? | [Game and architecture](GAME.md) |
