@@ -1,8 +1,10 @@
 # Midway 1942 · Edition 1
 
-**M42-E01 · Master 5.6 · 22 December 2026** · [Versioned copy](https://github.com/Eskivoski/Core/tree/master-v5.6/docs/master) · [Release and downloads](https://github.com/Eskivoski/Core/releases/tag/master-v5.6)
+**Master 5.6.1 draft · 23 December 2026** · [Hidden map controls and screenshots](GAME.md#hidden-map-controls) · Local only. Right-drag measurement remains available.
 
-**Play [Midway](https://eskivoski.infotec.cc/) on Core `e55304254`.** Restore historical starts, distinguish aircraft clusters from ordered waves and inspect the optional historical inset. Confirmed navigation meetings stay fixed. Reuniting parts 1 and 2 leaves part 3 unchanged.
+**Deployed baseline · M42-E01 · Master 5.6 · 22 December 2026** · [Versioned copy](https://github.com/Eskivoski/Core/tree/master-v5.6/docs/master) · [Release and downloads](https://github.com/Eskivoski/Core/releases/tag/master-v5.6)
+
+**Play the 5.6 baseline of [Midway](https://eskivoski.infotec.cc/) on Core `e55304254`.** Restore historical starts, distinguish aircraft clusters from ordered waves and inspect the optional historical inset. Confirmed navigation meetings stay fixed. Reuniting parts 1 and 2 leaves part 3 unchanged.
 
 **Next step.** Run the five human checks on this release. The automated sessions passed for both solo modes and both sides, plus two-player play. Record human results separately.
 

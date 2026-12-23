@@ -11,7 +11,7 @@ The register keeps all 67 IDs from 5.4. Shipped covers only the named scope. Ver
 | ACCESIBLE | Verify | Keyboard and emulated touch passed. Test a physical phone and a real screen reader. |
 | ACCESO | Verify | Short prior access check passed. Verify both real inboxes on this build. |
 | AGRUPAR | Shipped | AIRE extends visual grouping to visible aircraft. Zoom cannot change orders. |
-| CARTA | Shipped | Operational grid and optional historical schematic. Inset closed by default. |
+| CARTA | Shipped | Operational grid and optional historical schematic. Inset closed by default in 5.6. Button hidden in the [local draft](GAME.md#hidden-map-controls). |
 | CIERRE | Dependency | Central decision after the human record, including failed attempts. |
 | CONSTRUCTOR | Dependency | Wait for the first real external map export. |
 | CORREO | Paused | Resend prototype excluded from the release. |

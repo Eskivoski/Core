@@ -145,23 +145,23 @@ async function languages(page) {
   for (const lang of ["en", "de", "zh-CN", "pt-BR", "es"]) {
     await page.locator("#language").selectOption(lang);
     const labels = await page.evaluate(() => {
-      const buttons = [...document.querySelectorAll(".map-navigation button, .map-return")];
+      const buttons = [...document.querySelectorAll(".map-navigation button:not(:disabled):not([hidden])")];
       return {
         width: document.documentElement.scrollWidth,
         labels: buttons.map(b => b.ariaLabel || b.textContent).concat(document.querySelector("#map-keys").textContent),
         valid: buttons.every(b => {
           const r = b.getBoundingClientRect();
           return r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= innerWidth &&
-            (b.classList.contains("map-return") || (b.title && b.title === (b.ariaLabel || b.textContent)));
+            (b.title && b.title === (b.ariaLabel || b.textContent));
         })
       };
     });
     assert.equal(labels.width, page.viewportSize().width);
     assert(labels.valid, lang);
-    assert.equal(new Set(labels.labels).size, 10);
+    assert.equal(new Set(labels.labels).size, 5);
     names.push(labels.labels);
   }
-  for (const i of [0, 4, 5, 6, 7, 8, 9]) assert.equal(new Set(names.map(n => n[i])).size, 5);
+  for (const i of [0, 4]) assert.equal(new Set(names.map(n => n[i])).size, 5);
 }
 
 test("Midway keyboard and touch navigation preserve selection, orders, zoom and replay perspective",
@@ -210,15 +210,19 @@ test("Midway keyboard and touch navigation preserve selection, orders, zoom and 
         const zoom = (await read(page)).camera.zoom;
         close(zoom, 8.58 ** (7 / 8));
         const right = page.locator('[data-pan="ArrowRight"]');
-        for (let n = 0; n < 3; n++) await right.press("Space");
+        assert(await right.isDisabled());
+        for (let n = 0; n < 3; n++) await map.press("ArrowRight");
         await row(page, "yorktown").press("Enter");
         await focusVisible(row(page, "yorktown"));
         const away = await read(page);
         assert(away.marks.find(s => s.id === "yorktown").p.x < 0);
         await page.keyboard.press("Tab");
-        await focusVisible(back);
+        assert.equal(await back.count(), 0);
         await capture("list");
-        await page.keyboard.press("Enter");
+        await activate(center);
+        await map.evaluate(el => el.scrollIntoView({ block: "center" }));
+        await map.press("Tab");
+        await map.focus();
         await focusVisible(map);
         const start = await read(page);
         assert(start.top >= 0 && start.bottom <= height);
@@ -228,10 +232,9 @@ test("Midway keyboard and touch navigation preserve selection, orders, zoom and 
         await capture("center");
         moves.push({ view: start, required: true });
         for (const [key, x, y] of [["ArrowRight", 1, 0], ["ArrowDown", 0, 1], ["ArrowLeft", -1, 0], ["ArrowUp", 0, -1]]) {
-          for (const keyboard of [true, false]) {
+          for (const target of [map, center]) {
             const before = await read(page);
-            if (keyboard) await page.keyboard.press(key);
-            else await activate(page.locator('[data-pan="' + key + '"]'));
+            await target.press(key);
             const after = await read(page);
             moves.push({ view: after });
             close((after.center.x - before.center.x) * after.scale, x * after.width / 4);
@@ -240,7 +243,7 @@ test("Midway keyboard and touch navigation preserve selection, orders, zoom and 
             close(after.camera.zoom, zoom);
           }
         }
-        await activate(right);
+        await map.press("ArrowRight");
         await capture("pan");
         await activate(center);
         centered(await read(page), "yorktown", 125, 94);
@@ -256,13 +259,13 @@ test("Midway keyboard and touch navigation preserve selection, orders, zoom and 
           await activate(center);
         }
         await activate(row(page, flight));
-        await activate(back);
+        await activate(center);
         centered(await read(page), flight, 149, 106);
         await activate(row(page, "hornet"));
-        await activate(back);
+        await activate(center);
         const edge = await read(page);
         close(edge.camera.x, -edge.bounds.x);
-        await page.keyboard.press("ArrowRight");
+        await map.press("ArrowRight");
         assert.deepEqual((await read(page)).camera, edge.camera);
         await page.keyboard.press("Home");
         const overview = await read(page);
@@ -281,8 +284,8 @@ test("Midway keyboard and touch navigation preserve selection, orders, zoom and 
           const route = await read(page);
           assert.equal(route.mode, "route");
           assert.equal(route.draft.length, 1);
-          await activate(back);
-          await page.keyboard.press("ArrowLeft");
+          await activate(center);
+          await map.press("ArrowLeft");
           await page.keyboard.press("Home");
           const restored = await read(page);
           assert.equal(restored.mode, route.mode);
@@ -300,18 +303,18 @@ test("Midway keyboard and touch navigation preserve selection, orders, zoom and 
         } else {
           const track = page.locator("#replay-position");
           await track.press("ArrowRight");
-          await activate(back);
+          await activate(center);
           centered(await read(page), "yorktown", 110, 82);
           await track.press("ArrowRight");
           const sunk = await read(page);
           assert.equal(await center.getAttribute("aria-disabled"), "true");
-          await activate(back);
+          await center.press("Enter");
           assert.deepEqual((await read(page)).camera, sunk.camera);
           await page.locator("#replay-view").selectOption("jp");
           assert.equal(await row(page, "yorktown").count(), 0);
           assert.equal(await center.getAttribute("aria-disabled"), "true");
           await row(page, "akagi").press("Enter");
-          await activate(back);
+          await activate(center);
           const japan = await read(page);
           centered(japan, "akagi", 180, 112);
           assert(!japan.marks.some(s => s.id === "yorktown"));
