@@ -2129,6 +2129,15 @@
       }
     }
     const area = { x: 0, y: 0, width: canvas.width, height: canvas.height };
+    if (game.phase === "setup" && !replayFrame() && representation && useCounter("naval")) {
+      // Keep paint and hit order identical even when ships share an exact position.
+      for (const sprite of sprites) {
+        if (sprite.family === "naval" && sprite.unit?.counter) {
+          sprite.deploymentLayer = deploymentDrag?.unit.id === sprite.id ? 3 : sprite.selected ? 2 : 1;
+        }
+      }
+      sprites.sort((a, b) => (a.deploymentLayer ?? 0) - (b.deploymentLayer ?? 0));
+    }
     const visible = sprites.filter(sprite => contains(area, sprite.p));
     if (detailed && !representation) for (const sprite of visible) {
       if (sprite.unit?.counter && useCounter(sprite.family)) sprite.countdown ??= counterCountdown(sprite.unit);
@@ -2213,7 +2222,7 @@
           const place = (at, onAnchor) => {
             const face = centeredBox(at, layout.width, layout.height);
             const bounds = chartCounterBounds(face, layout);
-            if (!free(bounds, at, onAnchor, true)) return false;
+            if (!sprite.deploymentLayer && !free(bounds, at, onAnchor, true)) return false;
             mark(bounds, at, () => paintCounter(sprite, face, layout), onAnchor);
             return true;
           };
@@ -2353,6 +2362,7 @@
   function spritesAt(point, ignoreVisualAir = false) {
     const placed = sprites.findLast(sprite => sprite.airOverlay &&
       (!ignoreVisualAir || !sprite.stack?.visualAir) && (contains(sprite.bounds, point) || sprite.badges?.some(box => contains(box, point)))) ??
+      sprites.findLast(sprite => sprite.deploymentLayer && contains(sprite.bounds, point)) ??
       sprites.find(sprite => !sprite.annotation && (!ignoreVisualAir || !sprite.stack?.visualAir) &&
         contains(sprite.bounds, point));
     const fixed = sprites.find(sprite => sprite.fixed && M.distance(sprite.p, point) <= sprite.radius);
