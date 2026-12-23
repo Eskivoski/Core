@@ -99,10 +99,17 @@ function copyMidwayContent(root, source = library) {
   return root;
 }
 
-function fixture(t, { website, payments, pilot, legacy, legacyPresentation } = {}) {
+function fixture(t, { website, payments, pilot, legacy, legacyPresentation, navalCounters } = {}) {
   return localServer(t, { payments, pilot, legacy, prepare({ root }) {
     const original = variant(root, "old", 2, 2);
-    const midwayLibrary = legacyPresentation ? copyMidwayContent(path.join(root, "legacy-presentation")) : library;
+    const midwayLibrary = legacyPresentation || navalCounters ? copyMidwayContent(path.join(root, "presentation")) : library;
+    if (navalCounters) {
+      // Exercise optional map counters independently of the scenario's shipping mode.
+      const relative = path.join("scenarios", midway, "map-representation.json");
+      const config = JSON.parse(fs.readFileSync(path.join(library, relative), "utf8"));
+      config.families.naval = [{ from: 1, through: 9, mode: "counter" }];
+      write(path.join(midwayLibrary, relative), config);
+    }
     const catalogFile = catalog(root, original, [], legacy ? legacyLibrary(t) : library, midwayLibrary);
     return { original, catalogFile, website };
   } });
