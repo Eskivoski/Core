@@ -24,7 +24,7 @@ For demo and full AI games, first follow [solo acceptance](MODES.md) as each sid
 3. As Japan, once carrier routes unlock, use a grounded Kate with an untargeted route. Test the two loads in separate sorties. Check that the selected load survives departure and recovery of a saved game.
 4. Check the reported location of any friendly loss or cancellation. A missing event is unobserved. Keep enemy orders and reports private until replay.
 
-5. Open and close the historical inset. Change zoom and select a visible aircraft cluster. Check that the wave badge represents an order and that aircraft remain selectable above ships. If a launch is delayed, compare the appointment with the new estimate. Check that the mission timer stays blank without a known end.
+5. On 5.6, open and close the historical inset. For the local draft, run the [hidden controls check](GAME.md#hidden-map-controls) instead. Change zoom and select a visible aircraft cluster. Check that the wave badge represents an order and that aircraft remain selectable above ships. If a launch is delayed, compare the appointment with the new estimate. Check that the mission timer stays blank without a known end.
 
 ## Copy into a private test record
 

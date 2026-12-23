@@ -58,7 +58,7 @@ async function accessibility(page, cdp) {
   const canvas = nodes.find(n => n.role.value === "image" && n.description?.value === description + " " + keys);
   assert(canvas, description);
   const live = nodes.find(n => n.role.value === "status" && n.childIds.some(id =>
-    nodes.some(child => child.nodeId === id && child.name?.value === "Marker centered")));
+    nodes.some(child => child.nodeId === id && child.name?.value?.startsWith("Marker centered"))));
   assert(live);
   const properties = Object.fromEntries(live.properties.map(p => [p.name, p.value.value]));
   assert.equal(properties.live, "polite");
@@ -70,7 +70,7 @@ async function audit(page) {
   await page.evaluate(require("axe-core").source);
   const result = await page.evaluate(async () => {
     const { violations, incomplete, passes } = await window.axe.run({
-      include: [".map-navigation", "#map", "#map-status", ".map-return", "#replay-controls"]
+      include: [".map-navigation", "#map", "#map-status", "#replay-controls"]
     });
     return { violations: violations.map(v => v.id), incomplete: incomplete.map(v => v.id), passes: passes.length };
   });
@@ -156,25 +156,27 @@ test("Midway describes the current chart and announces only settled navigation i
       await expectOne("held pan", `View moved · ${zoomAtStep(7)} · east`);
       await activate("#map-center");
       await expectOne("center", `Marker centered · ${zoomAtStep(7)} · center`);
-      await activate('[data-pan="ArrowLeft"]');
+      assert(await page.locator('[data-pan="ArrowLeft"]').isDisabled());
+      await map.press("ArrowLeft");
       await expectOne("pan", `View moved · ${zoomAtStep(7)} · center`);
-      await activate(".map-return");
-      await expectOne("return", "Marker centered");
+      assert.equal(await page.locator(".map-return").count(), 0);
+      await activate("#map-center");
+      await expectOne("recenter", /^Marker centered · /);
+      await map.focus();
       assert(await map.evaluate(node => document.activeElement === node));
       const tree = await accessibility(page, cdp);
       evidence.push({ width, tree, axe: output && await audit(page) });
       if (output) await page.screenshot({ path: path.join(output, "center-" + width + ".png") });
       await activate('#fleet [data-key="hornet"]');
-      await activate(".map-return");
-      await expectOne("clamped return", "Map edge limits centering");
+      await activate("#map-center");
+      await expectOne("clamped center", /^Map edge limits centering · /);
       await map.press("ArrowRight");
       await expectOne("pan limit", `Pan limit reached · ${zoomAtStep(7)} · east`);
       await activate("#urgent-locate");
       await expectOne("locate without alert text", `Marker centered · ${zoomAtStep(7)} · center`);
       await map.press("Home");
       await expectOne("overview", "Map overview");
-      await activate(".map-return");
-      await expectOne("return at overview", "Back on the map");
+      assert.equal(await page.locator(".map-return").count(), 0);
 
       if (!touch) {
         await map.scrollIntoViewIfNeeded();
@@ -244,8 +246,8 @@ test("Midway describes the current chart and announces only settled navigation i
       await quiet();
       assert.notEqual(await time.textContent(), firstTime);
       assert.equal(await time.textContent(), await page.locator("#replay-position").getAttribute("aria-valuetext"));
-      await activate(".map-return");
-      await expectOne("return without marker", "No marker to center");
+      await page.locator("#map-center").press("Enter");
+      await expectOne("center without marker", /^No marker to center · /);
       await activate("#replay-play");
       await quiet();
       assert.equal(await status.textContent(), "");

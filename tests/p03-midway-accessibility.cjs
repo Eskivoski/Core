@@ -14,15 +14,15 @@ const { frame } = require("./fixtures/t07/browser.cjs");
 
 // Expected UI strings are independent of the client catalog.
 const locales = [
-  ["es", "Midway", "Escenario completo", "Crear partida", "Despliegue", "Ayuda", "Cerrar", "Volver al mapa",
+  ["es", "Midway 1942", "Crear partida", "Despliegue", "Ayuda", "Cerrar", "Volver al mapa",
     "Plegar grupos de Yorktown", "Contraste alto de la carta", "Volver a la sala de espera", "Volver al resultado", "Perspectiva", "Resultado de la batalla"],
-  ["en", "Midway", "Full scenario", "Create game", "Deployment", "Help", "Close", "Back to map",
+  ["en", "Midway 1942", "Create game", "Deployment", "Help", "Close", "Back to map",
     "Collapse groups at Yorktown", "High chart contrast", "Back to lobby", "Back to results", "Perspective", "Battle result"],
-  ["de", "Midway", "Vollszenario", "Partie erstellen", "Aufstellung", "Hilfe", "Schließen", "Zurück zur Karte",
+  ["de", "Midway 1942", "Partie erstellen", "Aufstellung", "Hilfe", "Schließen", "Zurück zur Karte",
     "Gruppen bei Yorktown einklappen", "Hoher Kontrast der Karte", "Zurück zur Lobby", "Zurück zum Ergebnis", "Perspektive", "Schlachtergebnis"],
-  ["zh-CN", "中途岛", "完整剧本", "创建对局", "部署", "帮助", "关闭", "返回地图",
+  ["zh-CN", "中途岛 1942", "创建对局", "部署", "帮助", "关闭", "返回地图",
     "收起 约克城号 的机群", "海图高对比度", "返回大厅", "返回战果", "视角", "战斗结果"],
-  ["pt-BR", "Midway", "Cenário completo", "Criar partida", "Posicionamento", "Ajuda", "Fechar", "Voltar ao mapa",
+  ["pt-BR", "Midway 1942", "Criar partida", "Posicionamento", "Ajuda", "Fechar", "Voltar ao mapa",
     "Recolher grupos de Yorktown", "Contraste alto da carta", "Voltar à sala de espera", "Voltar ao resultado", "Perspectiva", "Resultado da batalha"]
 ];
 const lobbyPath = "/?scenarioId=" + midway;
@@ -112,10 +112,10 @@ test("P03 lobby, deployment, roster and general help in five languages", { timeo
           if (request.method() === "POST" && request.url().includes("/orden?")) orders.push(request.postDataJSON().cmd);
         });
         let roomPath;
-        for (const [locale, title, titlePart, create, deployment, help, close, back, collapse, contrast, returnLobby] of locales) {
+        for (const [locale, title, create, deployment, help, close, back, collapse, contrast, returnLobby] of locales) {
           await el("#language").selectOption(locale);
           await localeReady(page, locale);
-          assert.ok((await page.title()).includes(titlePart));
+          assert.ok((await page.title()).includes(title));
           assert.equal(await page.getByRole("heading", { name: title, exact: true }).count(), 1);
           assert.equal(await page.getByRole("button", { name: create, exact: true }).count(), 1);
           await reflow(page, width);
@@ -127,7 +127,7 @@ test("P03 lobby, deployment, roster and general help in five languages", { timeo
             roomPath = page.url().slice(p.origin.length);
           }
           await localeReady(page, locale);
-          assert.ok((await page.title()).includes(titlePart));
+          assert.ok((await page.title()).includes(title));
           await focused(el("#game-heading"));
           assert.equal(await page.getByRole("heading", { name: deployment, exact: true }).count(), 1);
           if (await el(toggle).getAttribute("aria-expanded") === "false") await activate(page, el(toggle), touch);
@@ -142,13 +142,12 @@ test("P03 lobby, deployment, roster and general help in five languages", { timeo
           await activate(page, el(flight), touch);
           assert.equal(await el(flight).getAttribute("aria-pressed"), "true");
           assert.match(await el(flight).ariaSnapshot(), /VF-3.*13\/13.*\[pressed\]/);
+          assert.equal(await page.getByRole("button", { name: back, exact: true }).count(), 0);
           if (!touch) {
             await focused(el(flight));
             await page.keyboard.press("Tab");
-            await focused(el(".map-return"));
-            await page.keyboard.press("Enter");
-          } else await page.getByRole("button", { name: back, exact: true }).tap();
-          await focused(el("#map"));
+            assert.equal(await el(".map-return:focus").count(), 0);
+          }
           if (locale === "en") {
             const disclosure = page.getByRole("button", { name: "Selection details" });
             const other = el('#fleet [data-key="yorktown-wildcat-2"]');
@@ -221,7 +220,7 @@ test("P03 finished Midway room from Play, replay and return to lobby", { timeout
     page.on("request", request => {
       if (request.method() === "POST" && request.url().includes("/orden?")) orders.push(request.postDataJSON().cmd);
     });
-    for (const [locale, , , , , , , , , , , returnResult, perspective, result] of locales) {
+    for (const [locale, , , , , , , , , , returnResult, perspective, result] of locales) {
       await loc("#language").selectOption(locale);
       await localeReady(room, locale);
       await activate(page, loc("#replay-toggle"), touch);

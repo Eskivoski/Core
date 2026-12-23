@@ -32,7 +32,7 @@ The [full roster](https://github.com/Eskivoski/Library/blob/20b0a5cb60086ef91432
 
 ## Map and unit selection
 
-The [map](https://github.com/Eskivoski/Library/blob/20b0a5cb60086ef914325de7d1a7f9afac8eac6e/scenarios/midway-1942/map.json) spans 275 by 200 nautical miles. The azimuthal equidistant grid is anchored at 28°12' N, 177°23' W. It has schematic outlines. The alternative 385-mile proposal is outside this build. The optional historical inset opens on request and starts closed. Use the operational grid for distance and orders. The inset identifies the 1942 battle, the 1943 chart and 1959 reference points.
+The [map](https://github.com/Eskivoski/Library/blob/20b0a5cb60086ef914325de7d1a7f9afac8eac6e/scenarios/midway-1942/map.json) spans 275 by 200 nautical miles. The azimuthal equidistant grid is anchored at 28°12' N, 177°23' W. It has schematic outlines. The alternative 385-mile proposal is outside this build. The 5.6 inset opens on request. The [5.6.1 draft](#hidden-map-controls) hides its button. Use the operational grid for distance and orders. The inset identifies the 1942 battle, the 1943 chart and 1959 reference points.
 
 The wheel and buttons use nine zoom levels. [Presentation data](https://github.com/Eskivoski/Library/blob/20b0a5cb60086ef914325de7d1a7f9afac8eac6e/scenarios/midway-1942/map-representation.json) selects icons or counters by family and level. The independent starting sizes are 20% and 47% of the scale bar. Aircraft icons sit at the actual position and render above ships. Naval counters use textured stock and burnished edges in standard contrast. The selected aircraft card uses printed stock and soft light with no outer frame or shadow. High contrast keeps the earlier naval treatment. If a developer enables map aircraft counters, they share the naval finish and keep their aircraft colors. All nine levels in Midway still use air icons.
 
@@ -57,5 +57,32 @@ See the [air operations guide](AIR-OPERATIONS.md) for the distinction between na
 Cruise is 75% of nominal speed. At maximum power, climbing uses 90%. One level takes three minutes up or one down. Low, medium and high consumption factors are 1.10, 1.00 and 0.90. Maximum power multiplies consumption by 1.5. A 105-knot Catalina cruising straight for 15 minutes covers approximately 19.69 nautical miles. A forecast return shortfall is a warning.
 
 Search corridors gain two nautical miles of naval observation radius per level. Height affects escort and interception. Fighters carry ten minutes of combat ammunition. The Zero against the Catalina uses a 0.60 expected-loss factor and cap. The Kate retains its payload. Land attacks need bombs and a torpedo attack requires low altitude. An emergency landing preserves home assignment. A completed transfer can change it. Landings have priority, with an explicit one-off launch priority available.
+
+## Hidden map controls
+
+**5.6.1 draft · Local preview · 23 December 2026.** This change applies to the shared Midway interface. The deployed 5.6 baseline is unchanged. The ten buttons below are hidden and disabled, including for keyboard navigation.
+
+### Desktop
+
+![Desktop setup with Yorktown selected, zoom controls above the chart and its aircraft directly below the ship in Units](images/controls/desktop-overview.png)
+
+- **Units.** Back to map, Move up and Move down are unavailable. The number beside a base still expands its roster. Drag a row to change the order where dragging is supported.
+- **Deployment.** Deploy at coordinates is unavailable for ships. Drag a ship within its shaded sector. Restore starting positions, Catalina patrol coordinates and route waypoints remain available.
+- **Chart.** The four directional buttons and Historical inset are unavailable. Drag the zoomed chart or use the keyboard arrow keys with the map focused. Center selected unit and the zoom controls remain available.
+- **Distance.** The Measure distances button is unavailable. Hold the right mouse button and drag across the chart to measure in nautical miles. Clear measurement appears with the result. Select it or press Esc to clear the line.
+
+### Mobile
+
+![Mobile chart and Yorktown detail with the zoom row directly above the map](images/controls/mobile-overview.png)
+
+![Yorktown row with the roster toggle and no return or reorder buttons](images/controls/mobile-unit.png)
+
+The mobile view uses the same hidden controls. A touch-only device has no equivalent to right-drag measurement. The scale bar remains visible. The screenshots use a 390 px emulated viewport and a 1600 px desktop viewport.
+
+### Right-drag measurement
+
+![Desktop measurement showing the distance on the chart and Clear measurement beside the distance in the header](images/controls/desktop-measured.png)
+
+**Verification.** Select Yorktown during setup and zoom in. Check that the hidden controls occupy no space and receive no focus. Right-drag on the desktop chart, then clear the result. The units label returns in place of the result. Repeat after changing language. Check the historical inset only on the deployed 5.6 baseline.
 
 [Return to the master](README.md) · M42-E01 · Master 5.6 · 22 December 2026

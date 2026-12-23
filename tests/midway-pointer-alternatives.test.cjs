@@ -71,7 +71,7 @@ async function contrast(page, name) {
   return ratio;
 }
 
-test("Midway coordinate actions and base ordering work with keyboard and touch in five languages",
+test("Midway keeps patrol and waypoint coordinates available with ship deployment and reordering buttons disabled with keyboard and touch in five languages",
   { skip: !process.env.CHROME_BIN, timeout: 180000 }, async t => {
     const { chromium } = require("playwright");
     const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
@@ -108,55 +108,14 @@ test("Midway coordinate actions and base ordering work with keyboard and touch i
           if (!touch) await focus(page, "#zoom-out");
 
           const dialogs = page.locator("#chart-point");
-          assert.equal(await page.getByRole("button", { name: measure, exact: true }).count(), 1);
-          await activate(page, "#chart-measure", touch);
-          await focus(page, field("startX"));
-          await page.getByRole("dialog", { name: measure, exact: true }).waitFor();
-          const fits = await dialogs.evaluate(el => el.scrollWidth <= el.clientWidth &&
-            el.getBoundingClientRect().width <= innerWidth && document.documentElement.scrollWidth <= innerWidth);
-          assert.equal(fits, true);
-          if (!touch) {
-            await page.keyboard.press("Enter");
-            assert(await dialogs.isVisible(), "A coordinate field must not implicitly submit");
-          }
-          await coordinates(page, touch, { startX: 10, startY: 10, x: 13, y: 14 });
-          await dialogs.waitFor({ state: "hidden" });
-          await focus(page, "#chart-measure");
-          assert.match(await page.locator("#chart-measure-result").innerText(), /^5[.,]0/);
-          await activate(page, "#chart-measure-clear", touch);
-          await page.locator("#chart-measure-clear").waitFor({ state: "hidden" });
-          if (!touch) await focus(page, "#chart-measure");
-
+          assert.equal(await page.getByRole("button", { name: measure, exact: true }).count(), 0);
+          assert(await page.locator("#chart-measure").isDisabled());
           await activate(page, row("yorktown"), touch);
-          const order = () => page.locator("#fleet .base-row").evaluateAll(rows => rows.map(row => row.dataset.base));
-          const before = await order();
-          assert.equal(await page.getByRole("button", { name: moveUp, exact: true }).count(), 1);
-          assert.equal(await page.getByRole("button", { name: moveDown, exact: true }).count(), 1);
-          await activate(page, row("reorder-up"), touch);
-          const after = await order();
-          assert.equal(after.indexOf("yorktown"), before.indexOf("yorktown") - 1);
-          if (!touch) await focus(page, row("reorder-up"));
-          assert.match(await page.locator("#fleet-order-status").innerText(), /\d/);
-          await activate(page, row("reorder-down"), touch);
-          assert.deepEqual(await order(), before);
-          assert.deepEqual(orders, [], "Measuring and sorting must not send commands");
-
-          await activate(page, control("deploy-coordinates"), touch);
-          await page.getByRole("dialog", { name: deploy, exact: true }).waitFor();
-          await focus(page, field("x"));
-          await coordinates(page, touch, { x: 0, y: 0 });
-          assert(await dialogs.isVisible());
-          assert((await page.locator("#chart-point-error").innerText()).length > 0);
-          assert.deepEqual(orders, [], "An invalid deployment must not send commands");
-          if (touch) await activate(page, "#chart-point-cancel", touch);
-          else await page.keyboard.press("Escape");
-          await focus(page, control("deploy-coordinates"));
-
-          await activate(page, control("deploy-coordinates"), touch);
-          const moved = await command(page, "deploy", () => coordinates(page, touch, { x: 222, y: 100 }));
-          assert.deepEqual({ id: moved.id, pos: moved.pos }, { id: "yorktown", pos: { x: 222, y: 100 } });
-          await dialogs.waitFor({ state: "hidden" });
-          await focus(page, control("deploy-coordinates"));
+          for (const name of [deploy, moveUp, moveDown]) {
+            assert.equal(await page.getByRole("button", { name, exact: true }).count(), 0);
+          }
+          assert.equal(await dialogs.isVisible(), false);
+          assert.deepEqual(orders, []);
 
           await activate(page, row("midway-pby-1"), touch);
           await activate(page, control("bearing"), touch);
@@ -181,7 +140,7 @@ test("Midway coordinate actions and base ordering work with keyboard and touch i
           await page.getByRole("dialog", { name: waypoint, exact: true }).waitFor();
           await coordinates(page, touch, { x: 224, y: 102 });
           await focus(page, control("waypoint-coordinates"));
-          assert.deepEqual(orders.map(order => order.kind), ["deploy", "patrolSetup", "restoreDeployment", "ready"]);
+          assert.deepEqual(orders.map(order => order.kind), ["patrolSetup", "restoreDeployment", "ready"]);
           await activate(page, control("undo"), touch);
           await page.locator(control("confirm")).waitFor({ state: "hidden" });
           await activate(page, control("waypoint-coordinates"), touch);

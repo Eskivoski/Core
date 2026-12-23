@@ -4,6 +4,7 @@
   const M = Midway;
   const { tr, groupName, contactName, unitName, setLanguage, getLanguage } = MidwayText;
   const $ = id => document.getElementById(id);
+  const extendedMapControls = false;
   const canvas = $("map");
   const ctx = canvas.getContext("2d");
   const baseOf = side => side === "us" ? "yorktown" : "akagi";
@@ -377,7 +378,7 @@
   function init(view) {
     chart = MidwayChart.create(room.scenario?.id, MidwayUnitConfiguration.map);
     historicalInsetDialog.close();
-    historicalInsetButton.hidden = !historicalInset;
+    historicalInsetButton.hidden = !extendedMapControls || !historicalInset;
     game = view;
     clearMapStatus();
     resetChat();
@@ -564,7 +565,7 @@
       ? fleetOrder.map(id => finalFrame.ships.find(b => b.id === id))
       : replay ? replay.ships.filter(visibleSide) : fleetOrder.map(id => game.bases[id]);
     let fleetMarkup = "";
-    const mapReturn = id => selection.size === 1 && selection.has(id)
+    const mapReturn = id => extendedMapControls && selection.size === 1 && selection.has(id)
       ? '<button type="button" class="map-return" data-key="return-map" aria-controls="map">' + esc(tr("backToMap")) + '</button>' : "";
     for (const [index, b] of ships.entries()) {
       const list = active.filter(g => g.base === b.id);
@@ -581,7 +582,7 @@
       const rosterLabel = list.length + (show ? " −" : " +");
       fleetMarkup += '<button type="button" data-key="expand-' + esc(b.id) + '" class="base-toggle" aria-expanded="' + show +
         '" aria-label="' + esc(rosterLabel + " · " + tr(show ? "collapseGroups" : "expandGroups", b.name)) + '">' + rosterLabel + '</button>';
-      if (!replay && selection.size === 1 && selection.has(b.id) && ships.length > 1) {
+      if (extendedMapControls && !replay && selection.size === 1 && selection.has(b.id) && ships.length > 1) {
         const move = (direction, key, limit) => '<button type="button" data-key="reorder-' + (direction < 0 ? "up" : "down") +
           '" aria-disabled="' + limit + '" aria-label="' + esc(tr(key, unitName(b.name))) + '">' +
           (direction < 0 ? "↑" : "↓") + '</button>';
@@ -1115,7 +1116,7 @@
       } else {
         title = g ? groupName(g.name) : unitName(selected?.name) || tr("deployment");
         detail = tr(game.human === "us" ? "sectorEast" : "sectorWest", zone.inner, zone.outer);
-        if (canDeploy(selected)) commands.push(action("deploy-coordinates", "deployCoordinates"));
+        if (extendedMapControls && canDeploy(selected)) commands.push(action("deploy-coordinates", "deployCoordinates"));
       }
       addSearchControls();
       if (mode) commands.push(action("back"));
@@ -3352,6 +3353,8 @@
 
   const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   const panButtons = document.querySelectorAll("[data-pan]");
+  document.querySelector(".map-directions").hidden = !extendedMapControls;
+  for (const button of panButtons) button.disabled = !extendedMapControls;
 
   // Use only markers projected for this frame and perspective. Their anchors
   // survive clipping and displacement, even when the counter is off screen.
@@ -3374,7 +3377,7 @@
     };
     for (const button of panButtons) {
       const [x, y] = directions[button.dataset.pan];
-      disable(button, camera.zoom === 1 || (x ? camera.x * x <= -bounds.x : camera.y * y <= -bounds.y));
+      disable(button, !extendedMapControls || camera.zoom === 1 || (x ? camera.x * x <= -bounds.x : camera.y * y <= -bounds.y));
     }
     disable($("map-center"), camera.zoom === 1 || !selectedAnchor());
   }
@@ -3417,7 +3420,7 @@
 
   canvas.addEventListener("keydown", navigateMap);
   document.querySelector(".map-navigation").addEventListener("keydown", navigateMap);
-  for (const button of panButtons) button.addEventListener("click", () => panMap(button.dataset.pan));
+  for (const button of panButtons) button.addEventListener("click", () => !button.disabled && panMap(button.dataset.pan));
   $("map-center").addEventListener("click", () => centerUnit());
   $("zoom-reset").addEventListener("click", () => {
     resetZoom();
@@ -3462,8 +3465,14 @@
   const historicalInset = MidwayUnitConfiguration.historicalInset;
   const historicalInsetDialog = $("historical-inset");
   const historicalInsetButton = $("historical-inset-open");
+  const measurementBar = measureButton.parentElement;
+  const distanceUnits = document.querySelector('[data-text="distanceUnits"]');
+  // Reuse the units label area so measuring does not resize the desktop chart.
+  if (!extendedMapControls) distanceUnits.after(measurementBar);
+  measureButton.hidden = !extendedMapControls;
+  measureButton.disabled = historicalInsetButton.disabled = !extendedMapControls;
   historicalInsetButton.addEventListener("click", () => {
-    if (!historicalInset) return;
+    if (!extendedMapControls || !historicalInset) return;
     $("historical-inset-image").src = historicalInset.image;
     historicalInsetDialog.showModal();
   });
@@ -3471,8 +3480,13 @@
   let pointRequest = null;
 
   function updateMeasurement() {
-    measureClear.hidden = !measure;
-    const label = measure && measurePointer === null
+    const complete = measure && measurePointer === null;
+    if (!extendedMapControls) {
+      measurementBar.hidden = !complete;
+      distanceUnits.hidden = !!complete;
+    }
+    measureClear.hidden = !complete;
+    const label = complete
       ? tr("mapScale", M.distance(...measure).toLocaleString(getLanguage(), {
         minimumFractionDigits: 1, maximumFractionDigits: 1
       })) : "";
@@ -3481,13 +3495,14 @@
   }
 
   function clearMeasurement() {
-    if (document.activeElement === measureClear) measureButton.focus();
+    if (document.activeElement === measureClear) (measureButton.disabled ? canvas : measureButton).focus({ preventScroll: true });
     measure = measurePointer = null;
     updateMeasurement();
     renderMap();
   }
 
   function openChartPoint(kind, trigger) {
+    if (!extendedMapControls && (kind === "measure" || kind === "deploy")) return;
     if (!game || chartPoint.open) return;
     const measuring = kind === "measure";
     const title = { measure: "controlsMeasureHeading", waypoint: "waypointCoordinates", deploy: "deployCoordinates",
