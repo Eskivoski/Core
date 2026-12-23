@@ -6,9 +6,9 @@ The scenario is `midway-1942`, definition 4, rules 3. It incorporates the review
 
 ## Scope of the web game
 
-- [Website](https://github.com/Eskivoski/Website/blob/5d12d028f051e9ff9293cba3544aef7e7c805e73/site.js) opens the game in the same tab. During play the site header and footer retract. Each player keeps the game controls and can return through My Games.
-- [Core](https://github.com/Eskivoski/Core/blob/e553042542acdc9df6f2cb43fc5e864edbf0ec1c/server/server.cjs) validates commands, state, visibility, sessions and replay. A seat can have only one controlling view. Explicit transfer disables the previous controller. Connection grace is 12 seconds. A change to another game requires confirmation within 30 seconds, saves and pauses the first game and alerts the opponent. Cancelling or failing to save leaves the second unopened.
-- [Library](https://github.com/Eskivoski/Library/blob/20b0a5cb60086ef914325de7d1a7f9afac8eac6e/scenarios/midway-1942/scenario.json) declares the participating types, scenario instances, balance, objectives, starting positions and map. The scenario supplies data. Core applies shared rules. The external map constructor remains outside Core.
+- [Website](https://github.com/Eskivoski/Website/blob/7a82cc09e18cba73fab9352165d0ce1539d4e0fe/site.js) opens the game in the same tab. During play the site header and footer retract. Each player keeps the game controls and can return through My Games.
+- [Core](https://github.com/Eskivoski/Core/blob/300cc9db6421ce1d08715561c34848b26e1bb93a/server/server.cjs) validates commands, state, visibility, sessions and replay. A seat can have only one controlling view. Explicit transfer disables the previous controller. Connection grace is 12 seconds. A change to another game requires confirmation within 30 seconds, saves and pauses the first game and alerts the opponent. Cancelling or failing to save leaves the second unopened.
+- [Library](https://github.com/Eskivoski/Library/blob/136dcbf3d908dd7d5b12d86eb32b8acaf4bbf491/scenarios/midway-1942/scenario.json) declares the participating types, scenario instances, balance, objectives, starting positions and map. The scenario supplies data. Core applies shared rules. The external map constructor remains outside Core.
 
 The host chooses United States or Japan. Copy the invitation from My Games while the opposing seat is open. Recopying is supported. Both players use their saved entries to return. The invitation is bound to the relevant session. Only the host can delete the room. When the guest returns first they can inspect their own map, units and reports. Both connected players must agree to resume.
 
@@ -18,9 +18,9 @@ The full scenario lasts up to 420 simulated minutes. The demo definition has 360
 
 ## Unit identity and roster
 
-A model can have several roles. Library sets its primary classification. The scenario can override that classification for a particular instance. An order does not grant capabilities. The [Kate model](https://github.com/Eskivoski/Library/blob/20b0a5cb60086ef914325de7d1a7f9afac8eac6e/units/roles.json) defaults to torpedo bomber and also supports reconnaissance. The [scenario exceptions](https://github.com/Eskivoski/Library/blob/20b0a5cb60086ef914325de7d1a7f9afac8eac6e/scenarios/midway-1942/deployment/roles.json) select reconnaissance for `akagi-katescout-1` and `kaga-katescout-1`. Preserve scenario ID, type ID and instance ID when updating data.
+A model can have several roles. Library sets its primary classification. The scenario can override that classification for a particular instance. An order does not grant capabilities. The [Kate model](https://github.com/Eskivoski/Library/blob/136dcbf3d908dd7d5b12d86eb32b8acaf4bbf491/units/roles.json) defaults to torpedo bomber and also supports reconnaissance. The [scenario exceptions](https://github.com/Eskivoski/Library/blob/136dcbf3d908dd7d5b12d86eb32b8acaf4bbf491/scenarios/midway-1942/deployment/roles.json) select reconnaissance for `akagi-katescout-1` and `kaga-katescout-1`. Preserve scenario ID, type ID and instance ID when updating data.
 
-The [full roster](https://github.com/Eskivoski/Library/blob/20b0a5cb60086ef914325de7d1a7f9afac8eac6e/scenarios/midway-1942/deployment/units.json) has 57 air groups and 558 aircraft. Eleven groups changed relative to the preceding 571-aircraft baseline. Demo counts are separate.
+The [full roster](https://github.com/Eskivoski/Library/blob/136dcbf3d908dd7d5b12d86eb32b8acaf4bbf491/scenarios/midway-1942/deployment/units.json) has 57 air groups and 558 aircraft. Eleven groups changed relative to the preceding 571-aircraft baseline. Demo counts are separate.
 
 | Source group | Prior | Edition 1 | Change |
 | --- | --- | --- | --- |
@@ -32,11 +32,11 @@ The [full roster](https://github.com/Eskivoski/Library/blob/20b0a5cb60086ef91432
 
 ## Map and unit selection
 
-The [map](https://github.com/Eskivoski/Library/blob/20b0a5cb60086ef914325de7d1a7f9afac8eac6e/scenarios/midway-1942/map.json) spans 275 by 200 nautical miles. The azimuthal equidistant grid is anchored at 28°12' N, 177°23' W. It has schematic outlines. The alternative 385-mile proposal is outside this build. The 5.6 inset opens on request. The [5.6.1 draft](#hidden-map-controls) hides its button. Use the operational grid for distance and orders. The inset identifies the 1942 battle, the 1943 chart and 1959 reference points.
+The [map](https://github.com/Eskivoski/Library/blob/136dcbf3d908dd7d5b12d86eb32b8acaf4bbf491/scenarios/midway-1942/map.json) spans 275 by 200 nautical miles. The azimuthal equidistant grid is anchored at 28°12' N, 177°23' W. It has schematic outlines. The alternative 385-mile proposal is outside this build. The historical inset remains in the scenario data. Its [button is hidden](#hidden-map-controls) in this build. Use the operational grid for distance and orders. The inset identifies the 1942 battle, the 1943 chart and 1959 reference points.
 
-The wheel and buttons use nine zoom levels. [Presentation data](https://github.com/Eskivoski/Library/blob/20b0a5cb60086ef914325de7d1a7f9afac8eac6e/scenarios/midway-1942/map-representation.json) selects icons or counters by family and level. The independent starting sizes are 20% and 47% of the scale bar. Aircraft icons sit at the actual position and render above ships. Naval counters use textured stock and burnished edges in standard contrast. The selected aircraft card uses printed stock and soft light with no outer frame or shadow. High contrast keeps the earlier naval treatment. If a developer enables map aircraft counters, they share the naval finish and keep their aircraft colors. All nine levels in Midway still use air icons.
+The wheel and buttons use nine zoom levels. [Presentation data](https://github.com/Eskivoski/Library/blob/136dcbf3d908dd7d5b12d86eb32b8acaf4bbf491/scenarios/midway-1942/map-representation.json) selects icons or counters by family and level. The independent starting sizes are 20% and 47% of the scale bar. Aircraft icons sit at the actual position and render above ships. Naval counters use textured stock and burnished edges in standard contrast. The selected aircraft card uses printed stock and soft light with no outer frame or shadow. High contrast keeps the earlier naval treatment. If a developer enables map aircraft counters, they share the naval finish and keep their aircraft colors. All nine levels in Midway still use air icons.
 
-[Map grouping](https://github.com/Eskivoski/Core/blob/e553042542acdc9df6f2cb43fc5e864edbf0ec1c/interface/web/interface.js) uses 45% of the scale-bar distance as its radius. The densest visible group is resolved first. Assigned members cannot be counted twice. Eligible ships and visible aircraft group separately. A circular count reflects proximity. A live wave can display a separate badge such as O·3. A TF uses one representative ship selected by Library priority, a rectangular count and a numbered footer. Zoom leaves orders, formation membership and aircraft numbers alone.
+[Map grouping](https://github.com/Eskivoski/Core/blob/300cc9db6421ce1d08715561c34848b26e1bb93a/interface/web/interface.js) uses 45% of the scale-bar distance as its radius. The densest visible group is resolved first. Assigned members cannot be counted twice. Eligible ships and visible aircraft group separately. A circular count reflects proximity. A live wave can display a separate badge such as O·3. A TF uses one representative ship selected by Library priority, a rectangular count and a numbered footer. Zoom leaves orders, formation membership and aircraft numbers alone.
 
 ## Giving orders
 
@@ -46,7 +46,7 @@ Select two ships and choose independent courses or Create TF. The first point is
 
 A single ship can detach on an individual order. Add a free ship to an existing TF with a new route. A representative change preserves the TF number. Dissolving TF 2 leaves TF 3 unchanged and the next new number advances. Manual dissolution offers keep course or stop. Withdrawal ends at the final explicit waypoint or uses a configured return point or the last meeting as applicable.
 
-Compatible aircraft can form a wave, separate and regroup. Navigation waves can return to the original meeting point without an explicit withdrawal route. Eligible attack groups and escorts can withdraw. The [organization adapter](https://github.com/Eskivoski/Core/blob/e553042542acdc9df6f2cb43fc5e864edbf0ec1c/server/adapters/midway-1942/organization.cjs) restricts splitting and redistributing aircraft to eligible ready carrier fighters at their base. Detaching a whole group in flight and splitting its aircraft are different operations.
+Compatible aircraft can form a wave, separate and regroup. Navigation waves can return to the original meeting point without an explicit withdrawal route. Eligible attack groups and escorts can withdraw. The [organization adapter](https://github.com/Eskivoski/Core/blob/300cc9db6421ce1d08715561c34848b26e1bb93a/server/adapters/midway-1942/organization.cjs) restricts splitting and redistributing aircraft to eligible ready carrier fighters at their base. Detaching a whole group in flight and splitting its aircraft are different operations.
 
 **Example.** Split 13 ready fighters into parts 1, 2 and 3 with six, four and three aircraft. Merge 1 and 2 in either direction. Part 1 now has ten aircraft and part 3 still has three. The next split creates part 4. With gaps, the counter shows just the part number. Complete sequences display the fraction. Reopening an older room preserves the stored survivor ID and reconstructs its lower number at the correct replay frame.
 
@@ -60,7 +60,7 @@ Search corridors gain two nautical miles of naval observation radius per level. 
 
 ## Hidden map controls
 
-**5.6.1 draft · Local preview · 23 December 2026.** This change applies to the shared Midway interface. The deployed 5.6 baseline is unchanged. The ten buttons below are hidden and disabled, including for keyboard navigation.
+**Live in Edition 1 · 23 December 2026.** [Core #148](https://github.com/Eskivoski/Core/pull/148) hides ten buttons in demo, AI and two-player games. They take up no space and are skipped by keyboard navigation. These captures come from the verified local build.
 
 ### Desktop
 
@@ -83,6 +83,6 @@ The mobile view uses the same hidden controls. A touch-only device has no equiva
 
 ![Desktop measurement showing the distance on the chart and Clear measurement beside the distance in the header](images/controls/desktop-measured.png)
 
-**Verification.** Select Yorktown during setup and zoom in. Check that the hidden controls occupy no space and receive no focus. Right-drag on the desktop chart, then clear the result. The units label returns in place of the result. Repeat after changing language. Check the historical inset only on the deployed 5.6 baseline.
+**Verification.** Select Yorktown during setup and zoom in. Check that the hidden controls occupy no space and receive no focus. Right-drag on the desktop chart, then clear the result. The units label returns in place of the result. Repeat after changing language. The historical inset must stay hidden.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6 · 22 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.1 · 23 December 2026

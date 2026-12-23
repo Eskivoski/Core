@@ -4,7 +4,7 @@
 
 ## Completed in the lab
 
-REUNIÓN fixed navigation appointments. DESPLIEGUE restored historical starts. AIRE added aircraft clusters and separate wave badges. CARTA added the optional inset. MAPA added the optional map counter finish. PARTES fixed numbering after reunions at base. See [the release history](HISTORY.md).
+REUNIÓN fixed navigation appointments. DESPLIEGUE restored historical starts. AIRE added aircraft clusters and separate wave badges. CARTA supplied the inset. [Core #148](GAME.md#hidden-map-controls) hides its button and nine others. Right-drag measurement remains available. MAPA added the optional map counter finish. PARTES fixed numbering after reunions at base. See [the release history](HISTORY.md).
 
 M06 and P02 were test corrections. The historical scenario and the current definition have distinct map hashes and flight timelines. No new combat or fuel rules were introduced.
 
@@ -12,7 +12,7 @@ M06 and P02 were test corrections. The historical scenario and the current defin
 
 - **SOLO.** Complete all four human-versus-computer runs in [the mode matrix](MODES.md). Keep demo and AI results separate for each side. Verify opponent decisions, return, result and replay. Do not change the lab.
 - **PARTIDA.** Guide [the human test](PLAYTEST.md). Check the baseline and record both perspectives. Do not change versions or infer human results from a script.
-- **ACCESIBLE.** Check actual mobile and screen-reader access to selection, waypoints, cancellation, focus, recovery and replay. Distinguish physical checks from emulation.
+- **ACCESIBLE.** Check actual mobile and screen-reader access to selection, waypoints, cancellation, focus, recovery and replay. Record barriers when ship placement requires dragging or distance measurement requires a mouse.
 - **CIERRE.** Review the records for each mode and both perspectives against the tested build. Deliver a decision, reproduction steps and the smallest regression check for each blocker.
 ## Decisions before further development
 
@@ -27,8 +27,8 @@ Three choices still need a decision. Should a landed aircraft reset to cruise? S
 
 ## Dependencies and holds
 
-The inset is a schematic. A replacement chart needs documented provenance, rights and calibration. Keep the operational grid independent of any illustration.
+The hidden inset is a schematic. A replacement chart needs documented provenance, rights and calibration. Keep the operational grid independent of any illustration.
 
 Wait for the first real constructor export before fixing an interchange contract. Request the original layers, export version, area, settings and expected play effects. Email resend and Battle of Britain remain paused. Do not expand Midway into a carrier-management simulation. Submarines, extra ships and the 385-mile variant are outside this run. Local load samples are insufficient for a commercial concurrency claim.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6 · 22 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.1 · 23 December 2026
