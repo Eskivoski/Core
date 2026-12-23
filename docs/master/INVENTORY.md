@@ -10,7 +10,7 @@ The register keeps all 67 IDs from 5.4. Shipped covers only the named scope. Ver
 | --- | --- | --- |
 | ACCESIBLE | Verify | Keyboard and emulated touch passed. Test a physical phone and a real screen reader. |
 | ACCESO | Verify | Short prior access check passed. Verify both real inboxes on this build. |
-| AGRUPAR | Shipped | Ships and aircraft group separately. Open a group to select a member. |
+| AGRUPAR | Shipped | AIRE extends visual grouping to visible aircraft. Zoom cannot change orders. |
 | CARTA | Shipped | Operational grid and optional historical schematic. Inset closed by default. |
 | CIERRE | Dependency | Central decision after the human record, including failed attempts. |
 | CONSTRUCTOR | Dependency | Wait for the first real external map export. |
@@ -18,7 +18,7 @@ The register keeps all 67 IDs from 5.4. Shipped covers only the named scope. Ver
 | IMPORTAR | Dependency | Validate an actual constructor export before defining its contract. |
 | INGLATERRA | Paused | Separate scenario review outside Midway. |
 | MANDOS | Shipped | TF and air orders. Live wave badge distinct from proximity counts. |
-| MAPA | Shipped | Centered ship and aircraft icons at all nine levels. Aircraft cross above ships. |
+| MAPA | Shipped | Air icons over ships. Optional burnished map counters retain aircraft colors. |
 | PARTES | Partial | Stable numbers after reunions at base. Airborne redistribution deferred. |
 | PARTIDA | Verify | Two people, separate networks, final result, recovery and replay. |
 | REGLAS | Design | Decision register closed at 7.51. See RULES for scope and deferrals. |
@@ -37,20 +37,20 @@ The register keeps all 67 IDs from 5.4. Shipped covers only the named scope. Ver
 | CARGA | Technical | Local measurements only. Retest against the intended hosting workload. |
 | CONTROL | Shipped | One active controlling view per player. |
 | DURACION | Shipped | A positive scenario duration is required. |
-| ESCALA | Shipped | 20% for icons and 47% for optional map counters, independently configurable. |
+| ESCALA | Shipped | Independent 20% silhouette and 47% counter sizing. |
 | ESPERA | Shipped | Read-only guest waiting and mutual resume. |
 | INI | Verified | Three deployed commits recorded. Recheck before play. |
 | LISTA | Shipped | Both accounts see the game. Only the host can delete it. |
 | MODO | Shipped | Scenario display mode by family and zoom. |
 | OLEADA | Shipped | Fixed navigation appointment, regrouping, detachment and withdrawal. |
-| PANEL | Shipped | Selection cards in the side panel, mobile drawer and member picker. |
+| PANEL | Shipped | Printed selection cards with soft light and persistent selection. |
 | PERFIL | Shipped | Library profiles and representative priority. Submarines excluded. |
 | PLAZA | Shipped | One claim per seat, temporary invitations and host-only deletion. |
 | RADIO | Shipped | 45% visual radius with density-first exclusive groups. This ID refers to distance. |
 | RESOLVER | Shipped | Effective roles and permissions are resolved per scenario. |
 | ROLES | Shipped | Model defaults and scenario exceptions, including scout Kates. |
 | RUTA | Shipped | Shared route planner and slowest-member cruise. Strike turns have a separate purpose. |
-| SIMBOLO | Shipped | One representative hull icon, a circular count and a separate TF badge. |
+| SIMBOLO | Shipped | Single naval counter, stable representative and distinct TF count. |
 | TF | Shipped | Player TF lifecycle and stable numbering. Historical hierarchy remains separate. |
 | TRASLADO | Shipped | 30-second switch confirmation and 12-second connection grace. |
 | VENCE | Shipped | Manual play-session renewal and expiry. |
@@ -86,4 +86,4 @@ The register keeps all 67 IDs from 5.4. Shipped covers only the named scope. Ver
 | V15 | Reference | Results and replay |
 | V16 | Reference | Help and learning |
 
-[Return to the master](README.md) · M42-E01 · Master 5.7 · 23 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6 · 22 December 2026

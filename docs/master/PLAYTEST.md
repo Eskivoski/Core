@@ -24,8 +24,7 @@ For demo and full AI games, first follow [solo acceptance](MODES.md) as each sid
 3. As Japan, once carrier routes unlock, use a grounded Kate with an untargeted route. Test the two loads in separate sorties. Check that the selected load survives departure and recovery of a saved game.
 4. Check the reported location of any friendly loss or cancellation. A missing event is unobserved. Keep enemy orders and reports private until replay.
 
-5. Open and close the historical inset. Select a visible aircraft cluster. Distinguish the wave badge from the count. Check that aircraft remain selectable above ships. Compare a delayed launch with its original appointment. Keep the mission timer blank without a known end.
-6. Step through all nine levels using the wheel and buttons. Verify centered icons without position dots or leader lines. Check the selection card in the side panel or mobile drawer. Open a group, select a member and compare the count with its roster. Distinguish a proximity group from a numbered TF where available. Confirm that zoom preserves orders. Repeat in replay.
+5. Open and close the historical inset. Change zoom and select a visible aircraft cluster. Check that the wave badge represents an order and that aircraft remain selectable above ships. If a launch is delayed, compare the appointment with the new estimate. Check that the mission timer stays blank without a known end.
 
 ## Copy into a private test record
 
@@ -35,7 +34,6 @@ For demo and full AI games, first follow [solo acceptance](MODES.md) as each sid
 | Alias, side and network type | Pending | Pending |
 | Revision, date, time zone and login | Pending | Pending |
 | Seat, deployment and clock | Pending | Pending |
-| Zoom, group count, TF and panel card | Pending | Pending |
 | Formation, orders and privacy | Pending | Pending |
 | Approach, load and report location | Pending | Pending |
 | Pause and recovery minute | Pending | Pending |
@@ -47,4 +45,4 @@ For each incident record alias, wall-clock time with zone, game minute, action, 
 
 The central reviewer checks both accounts' observations and the tested revision. Classify blocking failures, nonblocking defects and design questions separately. Escalate a loss of control, wrong seat, broken recovery, private-data leak or inconsistent result before feature work. A technical rehearsal alone cannot close human acceptance.
 
-[Return to the master](README.md) · M42-E01 · Master 5.7 · 23 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6 · 22 December 2026
