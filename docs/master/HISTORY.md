@@ -8,14 +8,11 @@
 | 5.4 | Audited lab snapshot, 135 checks and pending work | Detailed local design archive |
 | 5.4.1 | English collaboration edition, demo, AI and PvP checks, 67-card register, rule digest, version pins and portable handover | Archived [5.4.1 release](https://github.com/Eskivoski/Core/releases/tag/master-v5.4.1) |
 | 5.5 | PARITY, plotted attacks, Kate load and reports | Previous deployment |
-| 5.6 | Historical setup, fixed navigation meetings, air clusters, chart inset and stable part numbers | [Previous release](https://github.com/Eskivoski/Core/releases/tag/master-v5.6) |
-| 5.7 | Centered map icons, group selection and panel cards | Current lab reference. Five human runs open. |
+| 5.6 | Historical setup, fixed navigation meetings, air clusters, chart inset and stable part numbers | Current lab reference. Five human runs open. |
 
 The portable edition consolidates the operative decisions and priorities. The original Spanish working records, historical sketches and raw test logs remain outside the public repositories. This is a curated working edition, not a verbatim translation of the historical annexes. The new documentation does not change the simulation, rules, saved games or lab.
 
 ## Public checkpoints
-
-- [Core #145](https://github.com/Eskivoski/Core/pull/145) anchored ship icons and retained selection for clusters and TFs. [Library #31](https://github.com/Eskivoski/Library/pull/31) enabled ship icons at all nine zoom levels. Earlier map counter designs remain optional.
 
 - [Core #138](https://github.com/Eskivoski/Core/pull/138) restored starting positions. [#139](https://github.com/Eskivoski/Core/pull/139) fixed appointments. [#140](https://github.com/Eskivoski/Core/pull/140) grouped visible aircraft. [#141](https://github.com/Eskivoski/Core/pull/141) finished optional air counters.
 - [Core #142](https://github.com/Eskivoski/Core/pull/142) and [Library #29](https://github.com/Eskivoski/Library/pull/29) supplied the inset. [Core #143](https://github.com/Eskivoski/Core/pull/143) preserved part numbers and updated regression tests.
@@ -35,4 +32,4 @@ Keep M42-E01 for presentation, fixes and compatible iterations. Reserve M42-E02 
 3. For local-only work, stop at a tested local commit. Once publication is authorized, the task owner opens or updates the PR. The central reviewer inspects the exact head, pending comments, checks and dependencies. Test the combined tree for overlapping changes. Send any issue back with reproduction and expected behavior.
 4. Recheck heads and base before merging. Verify the resulting tree. Merge and deployment are separate actions. Refresh the master at batch close with the date, version pins, validation method, limitations and next owner.
 
-[Return to the master](README.md) · M42-E01 · Master 5.7 · 23 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6 · 22 December 2026
