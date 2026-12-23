@@ -1592,10 +1592,10 @@
     const heading = b.heading ?? (next ? Math.atan2(next.y - b.pos.y, next.x - b.pos.x) : 0);
     sprites.push({ p, radius: Math.ceil(radius + 2), kind: "own", id: b.id, type: b.kind, family: "naval",
       color, selected, unit: b, heading, label: unitName(b.name), fontSize: 14,
-      paint: (at, extent) => {
-        if (selected) ring(at, screen, radius + 1, selectionColor);
-        const type = shipIcon(b.kind, b.id);
-        paintIcon(type, at, heading, color, mapIconScale(type, extent, iconScale));
+      paint: (at, extent, sprite) => {
+        if (sprite?.selected ?? selected) ring(at, screen, radius + 1, selectionColor);
+        const type = sprite?.stack?.naval ? b.navalVisual.key : shipIcon(b.kind, b.id);
+        paintIcon(type, at, sprite?.heading ?? heading, color, mapIconScale(type, extent, iconScale));
       } });
   }
 
@@ -1898,7 +1898,7 @@
     return badges;
   }
 
-  function paintAirBadges(badges, color) {
+  function paintMapBadges(badges, color) {
     ctx.save();
     ctx.font = "bold 11px Arial";
     ctx.textAlign = "center";
@@ -2175,7 +2175,7 @@
           sprite.badges = badges;
           sprite.draw = () => {
             sprite.paint(p, symbolMetrics.silhouetteExtent, sprite);
-            if (badges.length) paintAirBadges(badges, sprite.color);
+            if (badges.length) paintMapBadges(badges, sprite.color);
           };
           airBounds.push(...badges);
         }
@@ -2206,7 +2206,8 @@
         x: Math.max(markerInset + halfWidth, Math.min(canvas.width - markerInset - halfWidth, p.x + offset.x)),
         y: Math.max(markerInset + halfHeight, Math.min(canvas.height - markerInset - halfHeight, p.y + offset.y))
       });
-      if (sprite.stack?.naval || (sprite.unit?.counter && useCounter(sprite.family) && !counters.has(sprite.id))) {
+      const navalIcon = representation?.naval && (sprite.family ?? sprite.contactKind) === "naval" && !useCounter("naval");
+      if ((!navalIcon && sprite.stack?.naval) || (sprite.unit?.counter && useCounter(sprite.family) && !counters.has(sprite.id))) {
         if (sprite.stack?.naval || (representation && sprite.family === "naval")) {
           const layout = chartCounterLayout(sprite, symbolMetrics.tokenWidth);
           const place = (at, onAnchor) => {
@@ -2265,6 +2266,40 @@
       }
       if (sprite.fixed || sprite.counterOnly) continue;
 
+      if (navalIcon) {
+        // Keep the hull at the projected position. Only the annotation may move.
+        const group = sprite.stack?.naval ? sprite.stack : null;
+        const force = group?.number !== undefined ? "TF " + group.number : "";
+        const width = group ? 18 + (force ? captionWidth(force, 11) + 8 : 0) : captionWidth(label, fontSize);
+        const height = group ? 18 : fontSize + 8;
+        const r = Math.max(radius, symbolMetrics.silhouetteExtent / 2);
+        const hull = centeredBox(p, r * 2);
+        const candidates = [
+          { x: p.x + r, y: p.y - height / 2 },
+          { x: p.x - r - width, y: p.y - height / 2 },
+          { x: p.x - width / 2, y: p.y - r - height },
+          { x: p.x - width / 2, y: p.y + r }
+        ].map(at => ({ ...at, width, height }));
+        const note = candidates.find(box => free(box, p, true, true)) ??
+          (group ? candidates.find(withinMap) ?? {
+            x: Math.max(0, Math.min(canvas.width - width, p.x + r)),
+            y: Math.max(0, Math.min(canvas.height - height, p.y - height / 2)), width, height
+          } : null);
+        const x = Math.max(0, Math.min(hull.x, note?.x ?? hull.x));
+        const y = Math.max(0, Math.min(hull.y, note?.y ?? hull.y));
+        const right = Math.min(canvas.width, Math.max(hull.x + hull.width, note ? note.x + width : 0));
+        const bottom = Math.min(canvas.height, Math.max(hull.y + hull.height, note ? note.y + height : 0));
+        mark({ x, y, width: right - x, height: bottom - y }, p, () => {
+          sprite.paint(p, symbolMetrics.silhouetteExtent, sprite);
+          if (!note) return;
+          if (!group) return caption(label, { x: note.x + 2, y: note.y + height / 2 + 4 }, sprite.color, fontSize);
+          const badges = [{ ...note, width: 18, text: String(group.members.length), circular: true }];
+          if (force) badges.push({ ...note, x: note.x + 18, width: width - 18, text: force, circular: false });
+          paintMapBadges(badges, sprite.color);
+        }, true);
+        continue;
+      }
+
       const diameter = radius * 2;
       const labelWidth = label ? captionWidth(label, fontSize) : 0;
       const compact = (at, width, left, onAnchor, clearGuide) => {
@@ -2276,7 +2311,7 @@
           y: at.y }, width, fontSize + 8);
         symbols.set(box, { at, sprite, captionBox });
         mark(box, at, () => {
-          sprite.paint(at, representation && sprite.family === "naval" ? symbolMetrics.silhouetteExtent : undefined);
+          sprite.paint(at);
           if (width) caption(label, { x: left ? box.x + 2 : at.x + radius + 2, y: at.y + 4 }, sprite.color, fontSize);
         }, onAnchor);
         return true;
@@ -2659,7 +2694,7 @@
       if (label) furniture.splice(1, 0, label);
       const representation = MidwayUnitConfiguration.mapRepresentation;
       groupMapMarkers(t, scaleBar, {
-        navalByScale: representation?.naval && symbolMetrics.modeFor("naval") === "counter",
+        navalByScale: Boolean(representation?.naval),
         airByScale: representation?.air && symbolMetrics.modeFor("air") === "icon"
       });
       const markers = paintOperationalMarkers(furniture, symbolMetrics);

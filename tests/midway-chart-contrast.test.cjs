@@ -12,7 +12,7 @@ const output = process.env.B07_OUTPUT;
 const key = "midway-chart-contrast";
 
 async function rooms(t) {
-  const server = await fixture(t);
+  const server = await fixture(t, { navalCounters: true });
   const cookie = await server.login("host");
   const urls = {}, files = {};
   for (const name of ["us", "jp", "replay"]) {

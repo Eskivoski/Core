@@ -73,7 +73,7 @@ function observeCounters() {
 
 test("Midway paints one surface counter per visible group or Task Force in live and replay",
   { skip: !process.env.CHROME_BIN }, async t => {
-    const room = await openRoom(t);
+    const room = await openRoom(t, { navalCounters: true });
     const browser = await require("playwright").chromium.launch({ executablePath: process.env.CHROME_BIN });
     t.after(() => browser.close());
     const output = process.env.SIMBOLO_OUTPUT;

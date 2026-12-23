@@ -303,9 +303,9 @@ test("Chrome paints scenario modes in play and replay at the same zoom levels",
     assert.deepEqual(errors, []);
   });
 
-test("The Library modes scale and layer selectable symbols in play and replay",
+test("Optional naval counters scale and layer selectable symbols in play and replay",
   { skip: !process.env.CHROME_BIN || !fs.existsSync(path.join(library, scenarioPath, filename)) }, async t => {
-    const server = await fixture(t);
+    const server = await fixture(t, { navalCounters: true });
     const cookie = await server.login("host");
     const cases = ["us", "jp"].flatMap(side => [false, true].map(replay => ({ side, replay })));
     const rooms = await chartRooms(server, cookie, cases);
