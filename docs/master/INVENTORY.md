@@ -1,6 +1,6 @@
 # Original work register
 
-See [mode limits](MODES.md). PARITY and the deployment reset shipped after the original register. SOLO tracks four human checks.
+The [contact changes](GAME.md#enemy-contacts) and updated zoom controls are merged only. See [mode limits](MODES.md). PARITY and the deployment reset shipped after the original register. SOLO tracks four human checks.
 
 The register keeps all 67 IDs from 5.4. Shipped covers only the named scope. Verify means evidence is still needed. PARTES and TIEMPO remain partial. A reference is a sketch category.
 
@@ -37,7 +37,7 @@ The register keeps all 67 IDs from 5.4. Shipped covers only the named scope. Ver
 | CARGA | Technical | Local measurements only. Retest against the intended hosting workload. |
 | CONTROL | Shipped | One active controlling view per player. |
 | DURACION | Shipped | A positive scenario duration is required. |
-| ESCALA | Shipped | Independent 20% silhouette and 47% counter sizing. |
+| ESCALA | Shipped | Fixed 20 px icons and 46 px counters at all nine levels since #152. |
 | ESPERA | Shipped | Read-only guest waiting and mutual resume. |
 | INI | Verified | Three deployed commits recorded. Recheck before play. |
 | LISTA | Shipped | Both accounts see the game. Only the host can delete it. |
@@ -86,4 +86,4 @@ The register keeps all 67 IDs from 5.4. Shipped covers only the named scope. Ver
 | V15 | Reference | Results and replay |
 | V16 | Reference | Help and learning |
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.2 · 24 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.3 · 24 December 2026

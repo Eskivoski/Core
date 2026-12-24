@@ -1,16 +1,14 @@
 # Release matrix and verification
 
-M42-E01 · Master 5.6.2 · 24 December 2026
+M42-E01 · Master 5.6.3 · 24 December 2026
 
-**Deployed 24 December 2026 at 09:26 UTC.** [Core #150](https://github.com/Eskivoski/Core/pull/150) is live in the [lab](https://eskivoski.infotec.cc/). Naval counters can overlap during deployment. Proximity grouping starts with play.
-
-The game tag `m42-e01-r20261224.1` points to the exact deployed commits in all three repositories. Check out the tag separately in each repository to reproduce the source set. The Core documentation tag `master-v5.6.2` identifies this handover. Never substitute a later README commit when comparing package hashes.
+**Laboratory last verified on 24 December 2026 at 11:44 UTC.** [Core #152](https://github.com/Eskivoski/Core/pull/152) is the recorded [lab](https://eskivoski.infotec.cc/) build. Use the three deployed commits below. The previous game tag `m42-e01-r20261224.1` belongs to #150. The documentation tag `master-v5.6.3` identifies this handover.
 
 | Repository | Deployed commit | Ownership |
 | --- | --- | --- |
-| [Core](https://github.com/Eskivoski/Core/tree/m42-e01-r20261224.1) | [`5d1615b07`](https://github.com/Eskivoski/Core/commit/5d1615b0762f4b3d32b4260bf6c704dccda2e675) | Simulation, room service, shared game UI |
-| [Library](https://github.com/Eskivoski/Library/tree/m42-e01-r20261224.1) | [`fe0ca10e2`](https://github.com/Eskivoski/Library/commit/fe0ca10e2cd565ce558c71c3a691783b2f63489c) | Unit types, scenario instances, rules data, art |
-| [Website](https://github.com/Eskivoski/Website/tree/m42-e01-r20261224.1) | [`5d6ebfc4b`](https://github.com/Eskivoski/Website/commit/5d6ebfc4bd5519eb649c76109cc2b222fac3f2cf) | Play, account shell, lobby and saved games |
+| [Core](https://github.com/Eskivoski/Core/tree/5eea2717437b185ca261b838bc7513b0e6ac8035) | [`5eea27174`](https://github.com/Eskivoski/Core/commit/5eea2717437b185ca261b838bc7513b0e6ac8035) | Simulation, room service, shared game UI |
+| [Library](https://github.com/Eskivoski/Library/tree/bcbfce81758edf5f688a9548954fb4b4a2578074) | [`bcbfce817`](https://github.com/Eskivoski/Library/commit/bcbfce81758edf5f688a9548954fb4b4a2578074) | Unit types, scenario instances, rules data, art |
+| [Website](https://github.com/Eskivoski/Website/tree/e1cbfe687b015c8551eced4cfb84e36603c8b890) | [`e1cbfe687`](https://github.com/Eskivoski/Website/commit/e1cbfe687b015c8551eced4cfb84e36603c8b890) | Play, account shell, lobby and saved games |
 
 ## Machine-readable record
 
@@ -18,15 +16,15 @@ The installed runtime contains 122 files. The scenario and rules remain at versi
 
 ```json
 {
-  "master": "5.6.2",
-  "documentationTag": "master-v5.6.2",
+  "master": "5.6.3",
+  "documentationTag": "master-v5.6.3",
   "edition": "M42-E01",
-  "runtimeTag": "m42-e01-r20261224.1",
-  "verifiedAt": "2026-12-24T09:26:56Z",
+  "runtimeTag": null,
+  "verifiedAt": "2026-12-24T11:44:04Z",
   "repositories": {
-    "Core": "5d1615b0762f4b3d32b4260bf6c704dccda2e675",
-    "Website": "5d6ebfc4bd5519eb649c76109cc2b222fac3f2cf",
-    "Library": "fe0ca10e2cd565ce558c71c3a691783b2f63489c"
+    "Core": "5eea2717437b185ca261b838bc7513b0e6ac8035",
+    "Website": "e1cbfe687b015c8551eced4cfb84e36603c8b890",
+    "Library": "bcbfce81758edf5f688a9548954fb4b4a2578074"
   },
   "scenario": {
     "id": "midway-1942",
@@ -35,9 +33,9 @@ The installed runtime contains 122 files. The scenario and rules remain at versi
     "rulesVersion": 3
   },
   "definitionSha256": "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279",
-  "runtimeManifestSha256": "53ef8767a67fee095dfbbd7390e13839946c46d8786ea8fcf186777aa9dafe3e",
+  "runtimeManifestSha256": "d8d0855128faccdb34ebdd4d544a806612a70df1634fb07b9e6804f8c14f0993",
   "runtimeFiles": 122,
-  "bundleSha256": "2b359c79695f080be3982a86fe9cfbe662e89d0172dec0f8694042729c4aca65",
+  "bundleSha256": "5c67e456ce775b8183291238820dff128c165d68880d6a9bcf093cc40b93bccb",
   "humanAcceptance": "open",
   "humanRuns": {
     "demo": [
@@ -52,23 +50,33 @@ The installed runtime contains 122 files. The scenario and rules remain at versi
       "two humans pending"
     ]
   },
-  "automatedSoloRuns": 4,
-  "matchingPvpReplayFrames": 422
+  "automatedSoloRuns": 0,
+  "matchingPvpReplayFrames": 422,
+  "mergedNotDeployed": {
+    "Core": "54f277301af37e04f11b0ecc07d39d587365e8d6",
+    "Library": "c0cb026538b1a98df7b2f97f14c5c42c451cce0c",
+    "Website": "e1cbfe687b015c8551eced4cfb84e36603c8b890"
+  }
 }
 ```
 
-## What was verified
+## Merged on GitHub, pending deployment
 
-- **Package.** All 122 runtime files matched the tested candidate. Only `game.js` changed from the 5.6.1 runtime. All 26 Website files, scenario data and rules stayed the same.
-- **Recovery.** Both saved games opened in isolation before activation. After a private backup and the switch, every saved field, profile and invitation matched. The lab and sign-in services passed their checks.
-- **Public site.** We verified 34 resource hashes over HTTPS, including the deployed map code. We also checked the scenario, labels, hidden controls, zoom configuration and signed-out access restrictions.
-- **Local audit.** All 59 targeted checks passed. The [deployment test](../../tests/midway-deployment-overlap.test.cjs) covered both sides at nine zoom levels. A separate assisted HTTPS game with reconnection reached minute 420 with 422 matching replay frames.
-- **Human acceptance remains open.** See the [mode matrix](MODES.md) for solo evidence. Physical touch, screen readers and two people on separate networks still need independent checks.
+Use Core [54f277301](https://github.com/Eskivoski/Core/commit/54f277301af37e04f11b0ecc07d39d587365e8d6) and Library [c0cb02653](https://github.com/Eskivoski/Library/commit/c0cb026538b1a98df7b2f97f14c5c42c451cce0c) with the same Website revision. The two code PRs were tested together. Their merge trees match the audited candidates. The 122 runtime files matched across the Library index update. The scenario definition digest is unchanged.
+
+- **[Core #153](https://github.com/Eskivoski/Core/pull/153).** Zoom in sits on the left. Ship counters stay at chart positions. Enemy contact detail follows the information available to the viewer.
+- **[Library #36](https://github.com/Eskivoski/Library/pull/36).** The [balance file](https://github.com/Eskivoski/Library/blob/c0cb026538b1a98df7b2f97f14c5c42c451cce0c/scenarios/midway-1942/deployment/balance.json) sets both lifetimes to 30 simulated minutes.
+- **Checks.** 53 of 54 regression checks passed. The IC 004 final-state comparison failed in the US demo on the previous main as well. Six seeded Edition 1 runs and six historical runs matched their respective baselines across both sides and all three modes after excluding the new observation metadata. Investigate historical equivalence separately.
+- **Browser acceptance.** Local HTTPS with two automated seats reached minute 420 after a disconnect, restart and re-entry. Both replays matched across 422 frames. [Contact tests](../../tests/midway-contact-memory.test.cjs) covered both sides, category disclosure, selection, zoom, expiry and alternate lifetimes. The five human runs remain open.
+
+## Last deployed checks
+
+The #152 audit verified 122 package files, 34 public resources, three saves and four profiles. All 59 targeted checks passed. Local HTTPS produced 422 matching replay frames. The four earlier solo runs belong to #150. No VPS changes were made for #153 or this document.
 
 ## Reproduce the checks
 
-Use Node 24, Git, Chrome, Playwright and OpenSSL 3. Start in Core with clean sibling checkouts. Use [source export](../v05-pilot-release.md), [runtime verification](../l03-midway-release.md) and [browser acceptance](../l05-web-pvp.md). Use the three commits above in place of historical examples. Keep scratch data outside the repositories.
+Use Node 24, Git, Chrome, Playwright and OpenSSL 3. Start in Core with clean sibling checkouts. Use [source export](../v05-pilot-release.md), [runtime verification](../l03-midway-release.md) and [browser acceptance](../l05-web-pvp.md). Use either the deployed set or the merged set above in place of historical examples. Keep scratch data outside the repositories.
 
-For the isolated Edition 1 rehearsal set `MIDWAY_REMOTE_ORGANIZATION=1`, `MIDWAY_REMOTE_GROUPING=1`, `L05_V17=1`, `L05_FAST=1` and `L05_DEFINITION_SHA256` to the definition digest above. Point `MIDWAY_RUNTIME_DIR` at the verified package and `MIDWAY_RUNTIME_SHA256` at its verified manifest digest. Test flags belong in the isolated process. Never accelerate a human game.
+For the isolated Edition 1 rehearsal set `MIDWAY_REMOTE_ORGANIZATION=1`, `MIDWAY_REMOTE_GROUPING=1`, `L05_V17=1`, `L05_FAST=1` and `L05_DEFINITION_SHA256` to the definition digest above. Point `MIDWAY_RUNTIME_DIR` at the corresponding verified package and `MIDWAY_RUNTIME_SHA256` at its verified manifest digest. Test flags belong in the isolated process. Never accelerate a human game.
 
 Representative checks in Core include [hidden controls and right-drag measurement](../../tests/midway-disabled-controls.test.cjs), [formation scheduling](../../tests/formation-route.test.cjs), [TF commands](../../tests/midway-task-force-waypoints.test.cjs), [air and naval routes](../../tests/midway-waypoint-chart.test.cjs), [control and renewal](../../tests/midway-session-renewal.test.cjs) and [two-seat acceptance](../../tests/l05-web-pvp.cjs).
