@@ -2173,6 +2173,12 @@
       }
     }
     const area = { x: 0, y: 0, width: canvas.width, height: canvas.height };
+    // Clip only the hit target. The canvas crops the face at its true position.
+    function visibleBounds(bounds) {
+      const x = Math.max(0, bounds.x), y = Math.max(0, bounds.y);
+      return { x, y, width: Math.min(area.width, bounds.x + bounds.width) - x,
+        height: Math.min(area.height, bounds.y + bounds.height) - y };
+    }
     if (game.phase === "setup" && !replayFrame() && representation && useCounter("naval")) {
       // Keep paint and hit order identical even when ships share an exact position.
       for (const sprite of sprites) {
@@ -2233,12 +2239,7 @@
           };
           airBounds.push(...badges);
         }
-        // A centered symbol can reach past the viewport. Only the visible
-        // portion participates in hit testing and chart label placement.
-        const bounds = sprite.bounds;
-        const x = Math.max(0, bounds.x), y = Math.max(0, bounds.y);
-        sprite.bounds = { x, y, width: Math.min(area.width, bounds.x + bounds.width) - x,
-          height: Math.min(area.height, bounds.y + bounds.height) - y };
+        sprite.bounds = visibleBounds(sprite.bounds);
         airBounds.push(sprite.bounds);
         sprite.onAnchor = true;
         continue;
@@ -2263,19 +2264,9 @@
       if (sprite.stack?.naval || (sprite.unit?.counter && useCounter(sprite.family) && !counters.has(sprite.id))) {
         if (sprite.stack?.naval || (representation && sprite.family === "naval")) {
           const layout = chartCounterLayout(sprite, symbolMetrics.tokenWidth);
-          const place = (at, onAnchor) => {
-            const face = centeredBox(at, layout.width, layout.height);
-            const bounds = chartCounterBounds(face, layout);
-            if (!sprite.deploymentLayer && !free(bounds, at, onAnchor, true)) return false;
-            mark(bounds, at, () => paintCounter(sprite, face, layout), onAnchor);
-            return true;
-          };
-          if (!place(p, true) && !markerOffsets.some(offset => place(
-            displacedPoint(offset, layout.width / 2 + layout.scale, layout.height / 2 + 3 * layout.scale), false))) {
-            const at = displacedPoint({ x: 0, y: 0 }, layout.width / 2 + layout.scale, layout.height / 2 + 3 * layout.scale);
-            const face = centeredBox(at, layout.width, layout.height);
-            mark(chartCounterBounds(face, layout), at, () => paintCounter(sprite, face, layout), true);
-          }
+          const face = centeredBox(p, layout.width, layout.height);
+          sprite.navalCounter = true;
+          mark(visibleBounds(chartCounterBounds(face, layout)), p, () => paintCounter(sprite, face, layout), true);
           counters.add(sprite.id);
           continue;
         }
@@ -2407,7 +2398,7 @@
   function spritesAt(point, ignoreVisualAir = false) {
     const placed = sprites.findLast(sprite => sprite.airOverlay &&
       (!ignoreVisualAir || !sprite.stack?.visualAir) && (contains(sprite.bounds, point) || sprite.badges?.some(box => contains(box, point)))) ??
-      sprites.findLast(sprite => sprite.deploymentLayer && contains(sprite.bounds, point)) ??
+      sprites.findLast(sprite => sprite.navalCounter && contains(sprite.bounds, point)) ??
       sprites.find(sprite => !sprite.annotation && (!ignoreVisualAir || !sprite.stack?.visualAir) &&
         contains(sprite.bounds, point));
     const fixed = sprites.find(sprite => sprite.fixed && M.distance(sprite.p, point) <= sprite.radius);

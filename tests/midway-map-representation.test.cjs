@@ -348,6 +348,7 @@ test("The Library modes scale and layer selectable symbols in play and replay",
             const naval = sprites.filter`)
           .replace("function drawMarkers(furniture, placed, ordered, guides, visible, coordinates) {", `$&
           window.mapPaint = [];
+          window.navalGuides = guides.filter(g => g.sprite.family === "naval").length;
           for (const sprite of visible) {
             if (!sprite.draw) continue;
             const draw = sprite.draw;
@@ -392,7 +393,7 @@ test("The Library modes scale and layer selectable symbols in play and replay",
         const { shipId, peerShipId, flightId } = mapUnits[side];
         // Selection changes marker priority on the next map paint.
         const read = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve({
-          ...window.t06f(), paints: window.mapPaint, metrics: window.mapMetrics
+          ...window.t06f(), paints: window.mapPaint, metrics: window.mapMetrics, navalGuides: window.navalGuides
         }))));
         const map = page.locator("#map");
         async function clickMarker({ width: bitmapWidth, height: bitmapHeight }, bounds) {
@@ -519,6 +520,37 @@ test("The Library modes scale and layer selectable symbols in play and replay",
           });
           assert.ok(!(await read()).cards.some(card => card.id === flightId), "Restoring the icon removes the air counter");
           if (level < 9) await page.locator("#zoom-in").press("Enter");
+        }
+        // Pan the ship into the left edge. The canvas should crop the face
+        // instead of sliding it into the viewport and drawing a leader.
+        await map.scrollIntoViewIfNeeded();
+        const rect = await map.boundingBox();
+        const before = await read();
+        const start = before.paints.find(mark => mark.id === shipId).p;
+        const x = rect.x + rect.width * .85;
+        const y = rect.y + rect.height * .55;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + (9 - start.x) * rect.width / before.width, y, { steps: 6 });
+        await page.mouse.up();
+        for (const force of [false, true]) {
+          if (force) await page.evaluate(({ side, shipId, peerShipId }) => {
+            window.mapForce = [{ side, number: 1, flagshipId: shipId, memberIds: [shipId, peerShipId] }];
+            window.redrawMap();
+          }, { side, shipId, peerShipId });
+          const edge = await read();
+          const mark = edge.paints.find(m => m.id === shipId);
+          const card = edge.cards.find(c => c.id === shipId);
+          assert.ok(Math.abs(mark.p.x - 9) < 2, "The ship reached the left edge");
+          assert.equal(card.lines.some(line => line.text === "TF·1"), force);
+          assert.ok(card.x < 0 && mark.bounds.x === 0);
+          assert.ok(Math.abs(card.x + card.width / 2 - mark.p.x) < 1e-6);
+          assert.ok(Math.abs(card.y + card.height / 2 - mark.p.y) < 1e-6);
+          assert.equal(mark.onAnchor, true);
+          assert.equal(edge.navalGuides, 0);
+          await clickMarker(edge, mark.bounds);
+          if (force) await page.locator("#stack-picker[open]").waitFor({ timeout: 5000 });
+          else assert.deepEqual((await read()).selected, [shipId]);
         }
       });
     }
