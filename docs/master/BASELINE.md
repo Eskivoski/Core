@@ -1,16 +1,16 @@
 # Release matrix and verification
 
-M42-E01 · Master 5.6.1 · 23 December 2026
+M42-E01 · Master 5.6.2 · 24 December 2026
 
-**Deployed 23 December 2026 at 22:04 UTC.** [Core #148](https://github.com/Eskivoski/Core/pull/148) is live in the [lab](https://eskivoski.infotec.cc/). External checks passed again at 22:10 UTC. Only the game HTML, client code and translations changed.
+**Deployed 24 December 2026 at 09:26 UTC.** [Core #150](https://github.com/Eskivoski/Core/pull/150) is live in the [lab](https://eskivoski.infotec.cc/). Naval counters can overlap during deployment. Proximity grouping starts with play.
 
-The game tag `m42-e01-r20261223.2` points to the exact deployed commits in all three repositories. Check out the tag separately in each repository to reproduce the source set. The Core documentation tag `master-v5.6.1` identifies this handover. Never substitute a later README commit when comparing package hashes.
+The game tag `m42-e01-r20261224.1` points to the exact deployed commits in all three repositories. Check out the tag separately in each repository to reproduce the source set. The Core documentation tag `master-v5.6.2` identifies this handover. Never substitute a later README commit when comparing package hashes.
 
 | Repository | Deployed commit | Ownership |
 | --- | --- | --- |
-| [Core](https://github.com/Eskivoski/Core/tree/m42-e01-r20261223.2) | [`300cc9db6`](https://github.com/Eskivoski/Core/commit/300cc9db6421ce1d08715561c34848b26e1bb93a) | Simulation, room service, shared game UI |
-| [Library](https://github.com/Eskivoski/Library/tree/m42-e01-r20261223.2) | [`136dcbf3d`](https://github.com/Eskivoski/Library/commit/136dcbf3d908dd7d5b12d86eb32b8acaf4bbf491) | Unit types, scenario instances, rules data, art |
-| [Website](https://github.com/Eskivoski/Website/tree/m42-e01-r20261223.2) | [`7a82cc09e`](https://github.com/Eskivoski/Website/commit/7a82cc09e18cba73fab9352165d0ce1539d4e0fe) | Play, account shell, lobby and saved games |
+| [Core](https://github.com/Eskivoski/Core/tree/m42-e01-r20261224.1) | [`5d1615b07`](https://github.com/Eskivoski/Core/commit/5d1615b0762f4b3d32b4260bf6c704dccda2e675) | Simulation, room service, shared game UI |
+| [Library](https://github.com/Eskivoski/Library/tree/m42-e01-r20261224.1) | [`fe0ca10e2`](https://github.com/Eskivoski/Library/commit/fe0ca10e2cd565ce558c71c3a691783b2f63489c) | Unit types, scenario instances, rules data, art |
+| [Website](https://github.com/Eskivoski/Website/tree/m42-e01-r20261224.1) | [`5d6ebfc4b`](https://github.com/Eskivoski/Website/commit/5d6ebfc4bd5519eb649c76109cc2b222fac3f2cf) | Play, account shell, lobby and saved games |
 
 ## Machine-readable record
 
@@ -18,15 +18,15 @@ The installed runtime contains 122 files. The scenario and rules remain at versi
 
 ```json
 {
-  "master": "5.6.1",
-  "documentationTag": "master-v5.6.1",
+  "master": "5.6.2",
+  "documentationTag": "master-v5.6.2",
   "edition": "M42-E01",
-  "runtimeTag": "m42-e01-r20261223.2",
-  "verifiedAt": "2026-12-23T22:10:15Z",
+  "runtimeTag": "m42-e01-r20261224.1",
+  "verifiedAt": "2026-12-24T09:26:56Z",
   "repositories": {
-    "Core": "300cc9db6421ce1d08715561c34848b26e1bb93a",
-    "Website": "7a82cc09e18cba73fab9352165d0ce1539d4e0fe",
-    "Library": "136dcbf3d908dd7d5b12d86eb32b8acaf4bbf491"
+    "Core": "5d1615b0762f4b3d32b4260bf6c704dccda2e675",
+    "Website": "5d6ebfc4bd5519eb649c76109cc2b222fac3f2cf",
+    "Library": "fe0ca10e2cd565ce558c71c3a691783b2f63489c"
   },
   "scenario": {
     "id": "midway-1942",
@@ -35,9 +35,9 @@ The installed runtime contains 122 files. The scenario and rules remain at versi
     "rulesVersion": 3
   },
   "definitionSha256": "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279",
-  "runtimeManifestSha256": "a0d33f6ecab0ad7e29e87169557fde507fb13c68669cfeb3d714b3768aab5ce4",
+  "runtimeManifestSha256": "53ef8767a67fee095dfbbd7390e13839946c46d8786ea8fcf186777aa9dafe3e",
   "runtimeFiles": 122,
-  "bundleSha256": "d96a8bae1595e7031f0a0c05c6d63582e89f60ba34136b16eb5fe6c1f733065c",
+  "bundleSha256": "2b359c79695f080be3982a86fe9cfbe662e89d0172dec0f8694042729c4aca65",
   "humanAcceptance": "open",
   "humanRuns": {
     "demo": [
@@ -59,11 +59,11 @@ The installed runtime contains 122 files. The scenario and rules remain at versi
 
 ## What was verified
 
-- **Package.** The 122 runtime files matched the tested candidate byte for byte. Only `game.js`, `index.html` and `text.js` changed from the restored 5.6 runtime. All 26 Website files, scenario data and rules stayed the same. The four master screenshots stay outside the runtime.
-- **Recovery.** An isolated launch recovered both saved games before activation. A private backup preceded the switch. Every saved field, profile and invitation matched afterwards. Both lab and authentication services passed their checks.
-- **Public site.** Checks covered 34 resource hashes, the served HTML, all five language labels, hidden controls, map settings and the signed-out restriction on My Games. Right-drag measurement was exercised locally.
-- **PR audit.** All 51 checks passed. These comprised 30 interface and gameplay checks, six accessibility checks using the historical M04 fixture, 14 export and packaging tests and one accelerated two-seat HTTPS run with simulated sign-in, restart and reconnection. Both clients reached minute 420 with 422 matching replay frames.
-- **Human acceptance remains open.** Four additional [solo runs](MODES.md) passed on the final package. Physical touch, screen readers and real players on separate networks require independent checks.
+- **Package.** All 122 runtime files matched the tested candidate. Only `game.js` changed from the 5.6.1 runtime. All 26 Website files, scenario data and rules stayed the same.
+- **Recovery.** Both saved games opened in isolation before activation. After a private backup and the switch, every saved field, profile and invitation matched. The lab and sign-in services passed their checks.
+- **Public site.** We verified 34 resource hashes over HTTPS, including the deployed map code. We also checked the scenario, labels, hidden controls, zoom configuration and signed-out access restrictions.
+- **Local audit.** All 59 targeted checks passed. The [deployment test](../../tests/midway-deployment-overlap.test.cjs) covered both sides at nine zoom levels. A separate assisted HTTPS game with reconnection reached minute 420 with 422 matching replay frames.
+- **Human acceptance remains open.** See the [mode matrix](MODES.md) for solo evidence. Physical touch, screen readers and two people on separate networks still need independent checks.
 
 ## Reproduce the checks
 

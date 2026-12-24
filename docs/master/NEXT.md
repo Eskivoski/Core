@@ -4,7 +4,7 @@
 
 ## Completed in the lab
 
-REUNIÓN fixed navigation appointments. DESPLIEGUE restored historical starts. AIRE added aircraft clusters and separate wave badges. CARTA supplied the inset. [Core #148](GAME.md#hidden-map-controls) hides its button and nine others. Right-drag measurement remains available. MAPA added the optional map counter finish. PARTES fixed numbering after reunions at base. See [the release history](HISTORY.md).
+REUNIÓN fixed navigation appointments. DESPLIEGUE restored historical starts. [Core #150](GAME.md#naval-deployment-and-stacks) permits overlapping ships until play begins. AIRE added aircraft clusters and separate wave badges. CARTA supplied the inset. [Core #148](GAME.md#hidden-map-controls) hides its button and nine others. Right-drag measurement remains available. MAPA added the optional map counter finish. PARTES fixed numbering after reunions at base. See [the release history](HISTORY.md).
 
 M06 and P02 were test corrections. The historical scenario and the current definition have distinct map hashes and flight timelines. No new combat or fuel rules were introduced.
 
@@ -31,4 +31,4 @@ The hidden inset is a schematic. A replacement chart needs documented provenance
 
 Wait for the first real constructor export before fixing an interchange contract. Request the original layers, export version, area, settings and expected play effects. Email resend and Battle of Britain remain paused. Do not expand Midway into a carrier-management simulation. Submarines, extra ships and the 385-mile variant are outside this run. Local load samples are insufficient for a commercial concurrency claim.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.1 · 23 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.2 · 24 December 2026

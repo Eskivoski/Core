@@ -9,13 +9,14 @@
 | 5.4.1 | English collaboration edition, demo, AI and PvP checks, 67-card register, rule digest, version pins and portable handover | Archived [5.4.1 release](https://github.com/Eskivoski/Core/releases/tag/master-v5.4.1) |
 | 5.5 | PARITY, plotted attacks, Kate load and reports | Previous deployment |
 | 5.6 | Historical setup, fixed navigation meetings, air clusters, chart inset and stable part numbers | Previous baseline after the icon experiment was reverted. |
-| 5.6.1 | [Core #148](https://github.com/Eskivoski/Core/pull/148) hides ten buttons. Right-drag measurement remains available. | Current lab reference. Five human runs open. |
+| 5.6.1 | [Core #148](https://github.com/Eskivoski/Core/pull/148) hides ten buttons. Right-drag measurement remains available. | Controls retained in 5.6.2. |
+| 5.6.2 | [Core #150](https://github.com/Eskivoski/Core/pull/150) allows overlap during deployment. Naval stacks start in play. | Live. Five human runs open. |
 
 The portable edition consolidates the operative decisions and priorities. The original Spanish working records, historical sketches and raw test logs remain outside the public repositories. This is a curated working edition, not a verbatim translation of the historical annexes. The new documentation does not change the simulation, rules, saved games or lab.
 
 ## Public checkpoints
 
-- The archived 5.7 icon experiment was reverted by [Core #147](https://github.com/Eskivoski/Core/pull/147), [Library #33](https://github.com/Eskivoski/Library/pull/33) and [Website #39](https://github.com/Eskivoski/Website/pull/39). Use 5.6.1 for the deployed controls, naval counters and aircraft icons.
+- The archived 5.7 icon experiment was reverted by [Core #147](https://github.com/Eskivoski/Core/pull/147), [Library #33](https://github.com/Eskivoski/Library/pull/33) and [Website #39](https://github.com/Eskivoski/Website/pull/39). Use 5.6.2 for the deployed controls, naval counters and aircraft icons.
 
 - [Core #138](https://github.com/Eskivoski/Core/pull/138) restored starting positions. [#139](https://github.com/Eskivoski/Core/pull/139) fixed appointments. [#140](https://github.com/Eskivoski/Core/pull/140) grouped visible aircraft. [#141](https://github.com/Eskivoski/Core/pull/141) finished optional air counters.
 - [Core #142](https://github.com/Eskivoski/Core/pull/142) and [Library #29](https://github.com/Eskivoski/Library/pull/29) supplied the inset. [Core #143](https://github.com/Eskivoski/Core/pull/143) preserved part numbers and updated regression tests.
@@ -35,4 +36,4 @@ Keep M42-E01 for presentation, fixes and compatible iterations. Reserve M42-E02 
 3. For local-only work, stop at a tested local commit. Once publication is authorized, the task owner opens or updates the PR. The central reviewer inspects the exact head, pending comments, checks and dependencies. Test the combined tree for overlapping changes. Send any issue back with reproduction and expected behavior.
 4. Recheck heads and base before merging. Verify the resulting tree. Merge and deployment are separate actions. Refresh the master at batch close with the date, version pins, validation method, limitations and next owner.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.1 · 23 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.2 · 24 December 2026

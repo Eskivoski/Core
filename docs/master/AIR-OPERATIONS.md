@@ -1,6 +1,6 @@
 # Midway air operations and map scale
 
-[Master 5.6.1](README.md) · Edition 1 · scenario 4, rules 3
+[Master 5.6.2](README.md) · Edition 1 · scenario 4, rules 3
 
 ## Which version am I testing?
 
@@ -19,7 +19,7 @@ The [current baseline](BASELINE.md) includes [solo organization](https://github.
 
 At the appointment, the groups present use their known task. A capable group can leave on time. Escorts that need an attacker can wait while fuel allows, then return. See the [regression cases](../../tests/midway-air-rendezvous.test.cjs). A meeting time is separate from mission completion, attack timing and withdrawal.
 
-The [v05 prototype](https://github.com/Eskivoski/Library/blob/136dcbf3d908dd7d5b12d86eb32b8acaf4bbf491/scenarios/midway-1942/Midway-Escala-385mn-y-Operaciones-Aeronavales-v05.html#L2783-L2970) combines departure slots, readiness, transit and fuel forecasts. Reuse those inputs for 7.37–7.38. Its automatic role assignment, two-base minimum, fixed wait increment and forced decision pause are prototype choices. A negative return margin calls for a warning under 7.19–7.21. Enforce physical limits during execution. Preserve mutual pause consent in PvP.
+The [v05 prototype](https://github.com/Eskivoski/Library/blob/fe0ca10e2cd565ce558c71c3a691783b2f63489c/scenarios/midway-1942/Midway-Escala-385mn-y-Operaciones-Aeronavales-v05.html#L2783-L2970) combines departure slots, readiness, transit and fuel forecasts. Reuse those inputs for 7.37–7.38. Its automatic role assignment, two-base minimum, fixed wait increment and forced decision pause are prototype choices. A negative return margin calls for a warning under 7.19–7.21. Enforce physical limits during execution. Preserve mutual pause consent in PvP.
 
 ## Player controls in this release
 
@@ -31,7 +31,7 @@ For automated checks see [mission cases](../../tests/midway-v17-missions.test.cj
 
 ## What changes at 385 by 280 nautical miles?
 
-**Retain 275 by 200 for Edition 1.** Increasing both dimensions by 40% adds 96% more area. At an equal map fit, each nautical mile occupies about 29% less screen space before margins. The operational effect depends on what moves. The following controlled trials used isolated copies of the [map](https://github.com/Eskivoski/Library/blob/136dcbf3d908dd7d5b12d86eb32b8acaf4bbf491/scenarios/midway-1942/map.json) and deployment with the PARITY engine, identical aircraft performance and no live saves.
+**Retain 275 by 200 for Edition 1.** Increasing both dimensions by 40% adds 96% more area. At an equal map fit, each nautical mile occupies about 29% less screen space before margins. The operational effect depends on what moves. The following controlled trials used isolated copies of the [map](https://github.com/Eskivoski/Library/blob/fe0ca10e2cd565ce558c71c3a691783b2f63489c/scenarios/midway-1942/map.json) and deployment with the PARITY engine, identical aircraft performance and no live saves.
 
 | Trial | Midway coordinates | Akagi Val 1 ETA in minutes | Return fuel margin in equivalent minutes | Japanese Val and Kate groups with negative margin |
 | --- | --- | ---: | ---: | ---: |
