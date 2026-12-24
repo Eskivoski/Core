@@ -17,6 +17,7 @@ const fail = message => { throw new Error(message); };
 const sources = {
   Core: [
     /^docs\/master\/images\/controls\/(desktop-measured|desktop-overview|mobile-overview|mobile-unit)\.png$/,
+    /^docs\/master\/images\/deployment\/(desktop-drag|desktop-members|mobile-setup|mobile-stack)\.png$/,
     /^scripts\/midway-runtime-files\.json$/,
     /^(docs|engine|interface|scripts|server|tests)\/.+\.(md|cjs|js|html|css|svg|ico)$/,
     /^interface\/(historical-air|circuit)\/assets\.json$/,

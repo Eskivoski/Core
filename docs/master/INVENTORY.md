@@ -10,7 +10,7 @@ The register keeps all 67 IDs from 5.4. Shipped covers only the named scope. Ver
 | --- | --- | --- |
 | ACCESIBLE | Verify | Keyboard and emulated touch passed. Test a physical phone and a real screen reader. |
 | ACCESO | Verify | Short prior access check passed. Verify both real inboxes on this build. |
-| AGRUPAR | Shipped | AIRE extends visual grouping to visible aircraft. Zoom cannot change orders. |
+| AGRUPAR | Shipped | Grouping starts in play. [Ships overlap during setup](GAME.md#naval-deployment-and-stacks). Zoom preserves orders. |
 | CARTA | Shipped | Operational grid active. Historical schematic retained in scenario data. [Inset button hidden](GAME.md#hidden-map-controls). |
 | CIERRE | Dependency | Central decision after the human record, including failed attempts. |
 | CONSTRUCTOR | Dependency | Wait for the first real external map export. |
@@ -86,4 +86,4 @@ The register keeps all 67 IDs from 5.4. Shipped covers only the named scope. Ver
 | V15 | Reference | Results and replay |
 | V16 | Reference | Help and learning |
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.1 · 23 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.2 · 24 December 2026

@@ -17,6 +17,7 @@ The same Edition 1 package supports three modes. **A feature that ships for two 
 | Individual ship route | Verified | Verified | Verified |
 | Two-group air route | Verified | Verified | Verified |
 | [Hidden buttons](GAME.md#hidden-map-controls) | 10 | 10 | 10 per seat |
+| [Naval counters](GAME.md#naval-deployment-and-stacks) | Overlap until start | Overlap until start | Stack after both confirm |
 | Naval finish and zoom | Shared renderer | Shared renderer | Both seats checked |
 | Player-created TF | Japan only | Both sides | Both sides |
 | Split eligible fighters at base | Both sides | Both sides | Both sides |
@@ -33,7 +34,7 @@ In solo games choose a side, set a speed and press Start. Controls include 0.5x,
 
 ## Organization by mode
 
-The [organization policy](https://github.com/Eskivoski/Core/blob/300cc9db6421ce1d08715561c34848b26e1bb93a/server/rooms/midway-organization.cjs) applies to new authenticated Midway rooms in all three modes. The lab enables organization and operational grouping. Existing standard rooms stay on save format 1. New organized rooms use format 2. Keep the remote organization setting enabled for recovery.
+The [organization policy](https://github.com/Eskivoski/Core/blob/5d1615b0762f4b3d32b4260bf6c704dccda2e675/server/rooms/midway-organization.cjs) applies to new authenticated Midway rooms in all three modes. The lab enables organization and operational grouping. Existing standard rooms stay on save format 1. New organized rooms use format 2. Keep the remote organization setting enabled for recovery.
 
 A Task Force requires at least two operational ships on the same side. US demo has Yorktown only. Midway is an installation. Japan can combine Akagi and Kaga. Use ready carrier fighters at their base to split a group. Individual ship navigation, visual grouping and operational orders are separate actions.
 
@@ -49,12 +50,12 @@ A Task Force requires at least two operational ships on the same side. US demo h
 
 Local Chromium runs checked both split parts in flight, computer activity, service restart, re-entry and replay. The demo used a simulated signed-in account without a subscription. Three fleets created, rerouted and withdrew a TF. US demo correctly rejected the island and absent ships. These checks cover human controls. They do not establish that the computer uses the same planning commands.
 
-All four additional solo runs passed on the 5.6.1 package. Both AI games reached minute 420. The US demo reached minute 360 and the Japanese demo ended at minute 285.75. These results describe one run per side and mode.
+All four additional solo runs passed on the 5.6.2 package. Both AI games reached minute 420. The US demo reached minute 360 and the Japanese demo ended at minute 285.75. These results describe one run per side and mode.
 
 ## Solo acceptance brief
 
 For each solo mode play once as the US and once as Japan. Record mode, side, revision and starting speed. Verify the opposing computer actually deploys, moves and reacts. Confirm the roster, ship and air routes, fuel warnings, visible contacts and recovery. Pause and resume, leave and return via My Games, confirm no opponent vote is requested, then check the result and replay. Compare only against information available to that side. Keep separate outcomes for all four cases.
 
-The [objectives](https://github.com/Eskivoski/Library/blob/136dcbf3d908dd7d5b12d86eb32b8acaf4bbf491/scenarios/midway-1942/objectives.json) set the limits. The [deployment](https://github.com/Eskivoski/Library/blob/136dcbf3d908dd7d5b12d86eb32b8acaf4bbf491/scenarios/midway-1942/deployment/units.json) supplies distinct demo counts. The [computer adapter](https://github.com/Eskivoski/Core/blob/300cc9db6421ce1d08715561c34848b26e1bb93a/server/adapters/midway-1942/computer.cjs) implements computer decisions. The policy does not demonstrate which commands the computer itself can plan.
+The [objectives](https://github.com/Eskivoski/Library/blob/fe0ca10e2cd565ce558c71c3a691783b2f63489c/scenarios/midway-1942/objectives.json) set the limits. The [deployment](https://github.com/Eskivoski/Library/blob/fe0ca10e2cd565ce558c71c3a691783b2f63489c/scenarios/midway-1942/deployment/units.json) supplies distinct demo counts. The [computer adapter](https://github.com/Eskivoski/Core/blob/5d1615b0762f4b3d32b4260bf6c704dccda2e675/server/adapters/midway-1942/computer.cjs) implements computer decisions. The policy does not demonstrate which commands the computer itself can plan.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.1 · 23 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.2 · 24 December 2026
