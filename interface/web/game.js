@@ -100,6 +100,11 @@
 
   const profiles = {
     ...MidwayUnitArt,
+    // Fixed class exemplars, identical for both viewers regardless of the actual hull.
+    cvContact: MidwayUnitArt.enterprise ?? MidwayUnitArt.carrier,
+    caContact: MidwayUnitArt.tone ?? MidwayUnitArt.chikuma,
+    vessel: "M-12.6 -.9L0 -4.5L12.6 -.9L9 5.4H-9Z M-7.2 -2.7V-5.4H-4.5V-7.2H4.5V-5.4H7.2V-2.7L0 -4.95Z M-14.4 6.3H14.4V7.2H-14.4Z M-.9 -2.7H.9V4.5H-.9Z",
+    aircraftContact: "M16 0Q15 -2 9 -2H4L-1 -16H-5L-4 -2L-12 -1L-14 -6H-16V6H-14L-12 1L-4 2L-5 16H-1L4 2H9Q15 2 16 0Z",
     cruiser: "M17 0 Q12 3.5 8 3.8 L4 3.8 4 5.2 -5 5.2 -5 3.8 -12 3.2 -16 1.4 -16-1.4 -12-3.2 -5-3.8 -5-5.2 4-5.2 4-3.8 8-3.8 Q12-3.5 17 0Z"
   };
   const deckDetails = {
@@ -137,7 +142,8 @@
   function iconMarkup(type, cssClass = "", counter = false) {
     const shape = counter ? type : profileFor(type);
     const profile = profiles[shape];
-    const drawing = profile ? '<path fill="currentColor" d="' + profile + '"/>' +
+    const drawing = type === "unknownTrack" ? '<text x="0" y="12" text-anchor="middle" fill="currentColor" font-size="32" font-weight="bold">?</text>' :
+      profile ? '<path fill="currentColor"' + (shape === "vessel" ? ' fill-rule="evenodd"' : "") + ' d="' + profile + '"/>' +
       (!counter && deckDetails[shape] ? '<path class="icon-detail" d="' + deckDetails[shape] + '"/>' : "") :
       '<circle r="7" fill="none" stroke="currentColor" stroke-width="2"/><circle r="2" fill="currentColor"/>';
     const marker = M.TYPES[type]?.scout
@@ -359,6 +365,32 @@
   const liveSightings = () => M.visibleContacts(Object.values(game.intel[game.human]), game.time);
   // Older saves can include expired naval tracks. Use the frame clock when rewinding.
   const replaySightings = frame => M.visibleContacts(frame.contacts[replayView] ?? [], frame.time);
+
+  // Resolve only reported information. Live IDs are opaque and replay IDs
+  // must never become an identification shortcut on a side's chart.
+  const namedHull = new Map(Object.entries({ ...japaneseShipNames, ...americanShipNames })
+    .map(([key, name]) => [name, key]));
+  function contactSymbol(c, now) {
+    const elapsed = Math.max(0, now - c.seen) / M.contactMinutes(c.kind);
+    const percent = Math.max(1, Math.round(100 * (1 - elapsed)));
+    const freshness = { percent, opacity: 1 - .7 * elapsed, saturation: 1 - .75 * elapsed };
+    if (c.kind === "air") return { ...freshness, name: contactName(c), icon: c.unitType || "aircraftContact" };
+    const category = c.unitType ?? c.observedClass;
+    if (c.label) return { ...freshness, name: unitName(c.label), icon: namedHull.get(c.label) ?? category ?? "vessel" };
+    if (category === "carrier" || category === "cruiser") {
+      return { ...freshness, name: tr(category), title: category === "carrier" ? "CV" : "CA",
+        icon: category === "carrier" ? "cvContact" : "caContact" };
+    }
+    if (category === "vessel" || c.source === "visual") return { ...freshness, name: tr("vessel"), icon: "vessel" };
+    return { ...freshness, name: tr("unknownTrack"), icon: "unknownTrack" };
+  }
+
+  function sightingContents(c, now, status) {
+    const active = !c.fixed && !c.sunk && !c.eliminated;
+    const symbol = active ? contactSymbol(c, now) : { name: contactName(c), icon: shipIcon(c.unitType, c.id) };
+    return '<span class="unit-label">' + iconMarkup(symbol.icon) + esc(symbol.name) +
+      '</span><span class="state">' + esc(status) + (active ? ' · ' + symbol.percent + '%' : '') + '</span>';
+  }
 
   // The full replay uses deployment IDs. Keep them out of the side's
   // contact buttons, including before a sighting is identified.
@@ -623,7 +655,7 @@
             c.live ? tr(c.source === "radar" ? "radar" : "visual") : tr("lastKnownAt", time(c.seen));
           const style = c.sunk || c.eliminated ? "sunk-contact" : c.live ? "" : "stale";
           return '<button type="button" class="' + style + '" data-key="' + replayContactKey(c) + '" aria-pressed="' + (marked === c.id) +
-            '"><span>' + esc(contactName(c)) + '</span><span class="state">' + esc(state) + '</span></button>';
+            '">' + sightingContents(c, replay.time, state) + '</button>';
         }).join(""));
       } else updateHTML($("contacts"), "");
       const ship = ships.find(b => b.id === first());
@@ -645,7 +677,6 @@
     const island = { id: "midway", label: game.bases.midway.name, unitType: "island", fixed: true };
     const scouts = followScouts();
     const row = c => {
-      const name = contactName(c);
       const subtitle = c.fixed ? (game.human === "jp" ? runwayStatus(game.midwayIntel) : tr("island")) :
         c.sunk ? tr("sunkAt", time(c.sunkAt ?? c.seen)) : c.eliminated ? tr("eliminatedContact") : c.live ? tr(c.source === "radar" ? "radar" : "visual") :
         tr("lostContact", timer(Math.floor(age(c))));
@@ -655,8 +686,8 @@
         trackable ? "can-follow" : c.live ? "" : "stale";
       const faction = c.fixed ? game.bases.midway.side : M.other(game.human);
       return '<button type="button" data-key="' + esc(c.id) + '" class="' + style + '" data-faction="' + faction +
-        '" aria-pressed="' + (c.id === marked) + '"><span class="unit-label">' + iconMarkup(shipIcon(c.unitType, c.id)) + esc(name) +
-        '</span><span class="state">' + esc(trackable ? tr("canFollowContact") : subtitle) + "</span></button>";
+        '" aria-pressed="' + (c.id === marked) + '">' +
+        sightingContents(c, game.time, trackable ? tr("canFollowContact") : subtitle) + "</button>";
     };
     renderSightings(row(island), contacts.map(row).join(""));
     const inspected = marked === island.id ? island : contacts.find(c => c.id === marked);
@@ -686,7 +717,9 @@
         const n = inspected.observedLosses;
         estimate = tr("lossEstimate", tr(n === 0 ? "lossNone" : n <= 2 ? "lossFew" : n <= 5 ? "lossSeveral" : "lossMany"));
       }
-      updateHTML(detail, '<strong>' + esc(contactName(inspected)) + '</strong><p class="small">' +
+      const active = !inspected.fixed && !inspected.sunk && !inspected.eliminated && contactSymbol(inspected, game.time);
+      updateHTML(detail, '<strong>' + esc(active ? active.name + " · " + tr("trackFreshness", active.percent) :
+        contactName(inspected)) + '</strong><p class="small">' +
         (inspected.fixed && game.human === "jp" && game.midwayIntel.destroyed
           ? esc(tr("estimatedInstallations", game.midwayIntel.installations)) + ' · <span class="danger">' +
             esc(runwayStatus(game.midwayIntel)) + '</span>' +
@@ -2021,6 +2054,62 @@
     return tile;
   }
 
+  // Compose once per draw on a reusable surface. Fade the finished piece as
+  // a whole so the background does not bleed through the ink a second time.
+  const contactTile = document.createElement("canvas");
+  contactTile.width = contactTile.height = 92;
+  const print = contactTile.getContext("2d");
+  print.scale(2, 2);
+
+  function paintContactCounter(sprite, box) {
+    const { symbol, enemy } = sprite;
+    const { face, ink } = MidwayUnitConfiguration.surfacePalettes?.[enemy] ??
+      { face: "#eee6d4", ink: sprite.color };
+    print.clearRect(0, 0, 46, 46);
+    if (highContrast) {
+      print.fillStyle = face;
+      print.beginPath();
+      print.roundRect(.5, .5, 45, 45, 3);
+      print.fill();
+      print.strokeStyle = ink;
+      print.stroke();
+    } else print.drawImage(chartCardboardFor(face, false), 0, 0, 46, 46);
+    print.fillStyle = ink;
+    if (symbol.icon === "unknownTrack") {
+      print.font = "bold 28px Arial";
+      print.textAlign = "center";
+      print.fillText("?", 23, 28);
+    } else {
+      print.font = "bold 11px Arial";
+      print.textAlign = "left";
+      print.fillText(symbol.title ?? symbol.name, 3, 11, 40);
+      print.save();
+      print.translate(23, 21);
+      print.fill(paths[symbol.icon] ?? paths.vessel, "evenodd");
+      print.restore();
+    }
+    print.font = "bold 10.5px Arial";
+    print.textAlign = "right";
+    print.fillText(symbol.percent + "%", 43, 40);
+    ctx.save();
+    ctx.globalAlpha = highContrast ? Math.max(.75, symbol.opacity) : symbol.opacity;
+    if (symbol.saturation < 1) ctx.filter = "saturate(" + symbol.saturation + ")";
+    ctx.drawImage(contactTile, box.x, box.y, box.width, box.height);
+    ctx.restore();
+    function outline(margin, color, dash) {
+      ctx.save();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = color;
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      ctx.roundRect(box.x - margin, box.y - margin, box.width + 2 * margin, box.height + 2 * margin, 5);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (sprite.selected) outline(2, selectionColor, []);
+    if (sprite.follow) outline(5, followColor, [3, 3]);
+  }
+
   function paintChartCounter(sprite, { x, y }, { name, assignment, part, scale, depth, badge, count, footer }) {
     const { unit } = sprite;
     const { face, ink } = unit.counter?.profile ?? { face: "#eee6d4", ink: sprite.color };
@@ -2262,6 +2351,12 @@
         x: Math.max(markerInset + halfWidth, Math.min(canvas.width - markerInset - halfWidth, p.x + offset.x)),
         y: Math.max(markerInset + halfHeight, Math.min(canvas.height - markerInset - halfHeight, p.y + offset.y))
       });
+      if (sprite.contactKind === "naval" && useCounter("naval")) {
+        const face = centeredBox(p, symbolMetrics.tokenWidth);
+        sprite.navalCounter = true;
+        mark(visibleBounds(face), p, () => paintContactCounter(sprite, face), true);
+        continue;
+      }
       if (sprite.stack?.naval || (sprite.unit?.counter && useCounter(sprite.family) && !counters.has(sprite.id))) {
         if (sprite.stack?.naval || (representation && sprite.family === "naval")) {
           const layout = chartCounterLayout(sprite, symbolMetrics.tokenWidth);
@@ -2552,7 +2647,7 @@
     if (!hoverPoint || measurePointer !== null || (pan && dragged) || deploymentDrag?.moved) return;
     const [nearest] = spritesAt(hoverPoint);
     if (!nearest) return;
-    const label = unitTypeLabel(nearest.type, nearest.contactKind);
+    const label = nearest.symbol?.name ?? unitTypeLabel(nearest.type, nearest.contactKind);
     ctx.save();
     ctx.font = "600 12px system-ui";
     const width = Math.min(ctx.measureText(label).width + 12, canvas.width - 8);
@@ -2577,36 +2672,37 @@
   }
 
   function paintContacts(t, marker, viewer, contacts, scouts = []) {
+    const now = replayFrame()?.time ?? game.time;
     for (const c of distinctContacts(contacts)) {
       if (c.sunk || c.eliminated) continue;
       const p = t.to(c.pos);
-      const staleShip = !c.live && c.kind === "naval";
+      const symbol = contactSymbol(c, now);
       const enemy = M.other(viewer);
-      const color = c.live ? factionColor[enemy] : enemy === "us" ?
-        (highContrast ? "#406588" : "#638ab0") : (highContrast ? "#426b55" : "#619276");
-      const identified = Boolean(c.unitType);
-      const trackRadius = (identified ? (c.kind === "naval" ? 18 : 15) : 7) * marker;
+      const color = factionColor[enemy];
+      const trackRadius = (c.kind === "naval" ? 18 : 15) * marker;
       const selected = c.id === marked;
       const follow = c.kind === "naval" && c.live && scouts.some(g => M.canFollow(game, g, c.id));
       const followRadius = trackRadius + (selected ? 8 : 3);
       const radius = Math.ceil(Math.max(13, trackRadius + (selected ? 6 : 2), follow ? followRadius + 2 : 0,
-        identified ? (c.kind === "naval" ? 20 : 19) * marker + 2 : 0));
-      sprites.push({ p, radius, kind: "enemy", id: c.id, type: c.unitType, contactKind: c.kind, color,
-        selected, label: c.kind === "naval" || selected ? contactName(c) : "", fontSize: 12,
+        (c.kind === "naval" ? 20 : 19) * marker + 2));
+      sprites.push({ p, radius, kind: "enemy", id: c.id, type: c.unitType, contactKind: c.kind, color, symbol, enemy, follow,
+        selected, label: c.kind === "naval" || selected ? symbol.name : "", fontSize: 12,
         paint: (at, extent) => {
-          if (!staleShip && (!identified || !c.live)) ring(at, screen, trackRadius, color, c.live ? [] : [3, 3]);
           if (selected) ring(at, screen, trackRadius + 4, selectionColor);
           if (follow) ring(at, screen, followRadius, followColor, [3, 3]);
-          if (identified) {
-            const type = shipIcon(c.unitType, c.id);
-            const scale = (c.kind === "naval" ? 1 : airIconScale(c.unitType)) * marker;
-            paintIcon(type, at, c.heading, color, mapIconScale(type, extent, scale),
-              extent && c.kind === "air" ? "#fffaf0" : staleShip ? "#294252" : oceanColor);
-          }
-          else {
+          ctx.save();
+          ctx.globalAlpha = highContrast ? Math.max(.75, symbol.opacity) : symbol.opacity;
+          if (symbol.icon === "unknownTrack") {
             ctx.fillStyle = color;
-            ctx.fillRect(at.x - 1.5, at.y - 1.5, 3, 3);
+            ctx.textAlign = "center";
+            ctx.font = "bold " + (extent ?? 20) + "px Arial";
+            ctx.fillText("?", at.x, at.y + 7);
+          } else {
+            const scale = (M.TYPES[c.unitType] ? airIconScale(c.unitType) : 1) * marker;
+            paintIcon(symbol.icon, at, symbol.icon === "vessel" ? 0 : c.heading, color,
+              mapIconScale(symbol.icon, extent, scale), c.kind === "air" ? "#fffaf0" : oceanColor);
           }
+          ctx.restore();
         } });
     }
   }

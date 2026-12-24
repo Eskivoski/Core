@@ -387,11 +387,14 @@ async function review(page, owner, live, guide, frames) {
       }
       const earlier = Object.values(game.intel[side]).find(item => item.kind === "naval" &&
         (time === 1 || item.label === rival.name));
-      for (const key of ["label", "seen", "live", "pos", "assessedAt", "damage", "closed"]) {
+      for (const key of ["label", "observedClass", "seen", "live", "pos", "assessedAt", "damage", "closed"]) {
         assert.deepEqual(c[key], earlier[key]);
       }
-      const row = list.locator("button").filter({ hasText: time === 1 ? "Naval contact" : rival.name });
+      const row = list.locator("button").filter({ hasText: time === 1 ? "Ship" : rival.name });
       assert.equal(await row.count(), 1);
+      const lifetime = await page.evaluate(() => Midway.contactMinutes("naval"));
+      const percent = Math.max(1, Math.round(100 * (1 - (frames[index].time - c.seen) / lifetime)));
+      assert.ok((await row.locator(".state").innerText()).endsWith(" · " + percent + "%"));
       if (time === 55) {
         identifiedKey = await row.getAttribute("data-key");
         await row.press("Enter");

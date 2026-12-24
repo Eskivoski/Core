@@ -1938,6 +1938,15 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     const sighting = record(s, side, ship.id, "naval", ship.pos,
       identified ? ship.name : null, "visual", identified ? ship.kind : null);
     sighting.visualSince = visualSince;
+    // Classification is display intelligence only. Keep targeting, damage
+    // assessment and the identification report on the full observation clock.
+    if (draftFlight && !identified) {
+      if (visualSince != null && s.time - visualSince >= NAVAL_IDENTIFICATION / 2) {
+        sighting.observedClass = ship.kind;
+      } else {
+        sighting.observedClass ??= "vessel";
+      }
+    }
     if (!identified) return;
     sighting.maxSpeed = ship.speed;
     updateDamage(s, sighting, ship);
@@ -1976,6 +1985,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     const heading = Math.hypot(velocity.x, velocity.y) > .01 ? Math.atan2(velocity.y, velocity.x) : last?.heading ?? 0;
     const sighting = s.intel[side][id] = { ...last, id, kind, pos: copy(pos), label: label || last?.label, source, seen: s.time, live: true, velocity,
       unitType: unitType || last?.unitType, heading };
+    if (first || unitType) delete sighting.observedClass;
     if (airGroup) {
       const numbers = s.airContactNumbers[side];
       if (!numbers.has(airGroup)) numbers.set(airGroup, numbers.size + 1);

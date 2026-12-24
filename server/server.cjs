@@ -475,7 +475,7 @@ function visibleState(room, side) {
   const contacts = Object.values(intel).map(c => {
     const id = contactId(room, side, c.id);
     return [id, { ...fields(c, ["kind", "pos", "label", "source", "seen", "live", "velocity", "unitType",
-      "heading", "number", "maxSpeed", "damage", "closed", "assessedAt", "sunk", "sunkAt",
+      "observedClass", "heading", "number", "maxSpeed", "damage", "closed", "assessedAt", "sunk", "sunkAt",
       "eliminated", "observedLosses", "initialCount"]),
       airGroup: c.airGroup ? contactId(room, side, "group:" + c.airGroup) : undefined, id }];
   });

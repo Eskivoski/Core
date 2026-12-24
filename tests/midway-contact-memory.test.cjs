@@ -7,7 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const v8 = require("node:v8");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
-const { copyMidwayContent, localServer, midway, temporary } = require("./scenario-fixture.cjs");
+const { copyMidwayContent, fixture, localServer, midway, temporary } = require("./scenario-fixture.cjs");
 
 function configure(root, contactMemoryMinutes) {
   const file = path.join(root, "scenarios", midway, "deployment/balance.json");
@@ -71,6 +71,135 @@ test("A fresh radar fix extends a ship track and visual reacquisition after expi
   assert.deepEqual(reports().map(r => r.time), [first.time, game.time]);
 });
 
+test("Continuous visual observation reveals a ship class before its identity, without advancing target identification", t => {
+  const { engine } = configure(copyMidwayContent(temporary(t)), { naval: 30 });
+  for (const [id, category] of [["akagi", "carrier"], ["tone", "cruiser"]]) {
+    const game = engine.create();
+    assert.ok(engine.start(game));
+    const ship = game.bases[id];
+    const track = () => game.intel.us[id];
+    const near = game.bases.midway.pos;
+    ship.route = [];
+    ship.pos = { x: near.x - 35, y: near.y };
+    engine.tick(game);
+    assert.equal(track().source, "radar");
+    assert.equal(track().observedClass, undefined);
+    ship.pos = { ...near };
+    engine.tick(game);
+    const first = game.time;
+    while (game.time < first + 2) {
+      assert.equal(track().observedClass, game.time - first < 1 ? "vessel" : category);
+      assert.equal(track().unitType, undefined);
+      assert.equal(track().label, undefined);
+      assert.equal(track().damage, undefined);
+      engine.tick(game);
+    }
+    assert.equal(track().label, ship.name);
+    assert.equal(track().unitType, category);
+  }
+});
+
+test("Both seats see anchored naval counters with reported silhouettes, independent freshness and no hidden names",
+  { skip: !process.env.CHROME_BIN }, async t => {
+    const server = await fixture(t);
+    const host = await server.login("host");
+    const rooms = {};
+    for (const side of ["us", "jp"]) {
+      const { data: { id } } = await server.request("/pilot/api/partidas", host,
+        { scenarioId: midway, mode: "ai", side, speed: 1 }, 201);
+      rooms[side] = id;
+      const api = "/pilot/api/partida/" + id;
+      const { data: { epoch, revision } } = await server.request(api + "/estado", host);
+      await server.request(api + "/orden", host, { epoch, revision, cmd: { kind: "ready" }, id: randomUUID() });
+    }
+    await server.stop();
+    for (const [side, id] of Object.entries(rooms)) {
+      const file = path.join(server.saves, id + ".bin");
+      const save = v8.deserialize(fs.readFileSync(file));
+      save.paused = true;
+      save.pauseReason = "manual";
+      save.state.time = 60;
+      const intel = save.state.intel[side] = {};
+      const examples = [{ source: "radar" }, { observedClass: "vessel" }, { observedClass: "carrier" },
+        { unitType: "carrier", label: side === "us" ? "Akagi" : "Yorktown" }];
+      if (side === "us") examples.push({ observedClass: "cruiser" });
+      for (const [i, info] of examples.entries()) {
+        const key = "test-" + i;
+        intel[key] = { id: key, source: "visual", kind: "naval", live: i === 0, seen: 60 - i * 5,
+          pos: { x: 36 + i * 49, y: 144 }, heading: 1, velocity: { x: 0, y: 0 }, ...info };
+      }
+      fs.writeFileSync(file, v8.serialize(save));
+    }
+    await server.start();
+    const browser = await require("playwright").chromium.launch({ executablePath: process.env.CHROME_BIN });
+    t.after(() => browser.close());
+    const context = await browser.newContext({ locale: "es", viewport: { width: 1440, height: 900 } });
+    const [name, value] = (await server.login("host")).split("=");
+    await context.addCookies([{ name, value, url: server.origin }]);
+    await context.route(url => url.origin !== server.origin, route => route.abort());
+    await context.route("**/game.js", async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace("function renderMap() {", `
+        window.contactCards = () => sprites.filter(s => s.navalCounter && s.kind === "enemy")
+          .sort((a,b) => a.p.x - b.p.x).map(s => ({ ...s.symbol, p: s.p, bounds: s.bounds, anchored: s.onAnchor,
+            palette: MidwayUnitConfiguration.surfacePalettes[s.enemy] }));
+        window.centerOnMarked = () => {
+          const pos = game.intel[game.human][marked].pos;
+          camera.x = M.MAP.width / 2 - pos.x;
+          camera.y = M.MAP.height / 2 - pos.y;
+          renderMap();
+        };
+        function renderMap() {`);
+      await route.fulfill({ response, body });
+    });
+    const errors = [];
+    for (const [side, id] of Object.entries(rooms)) {
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      page.on("pageerror", e => errors.push(e.message));
+      await page.goto(server.origin + "/pilot/partida/" + id + "?scenarioId=" + midway);
+      await page.locator("#language").selectOption("es");
+      await page.locator("#tab-contacts").click();
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForFunction(() => (document.getElementById("map").width < 400) === (innerWidth < 400));
+        const cards = await page.evaluate(() => window.contactCards());
+        const icons = side === "us" ? ["unknownTrack", "vessel", "cvContact", "akagi", "caContact"] :
+          ["unknownTrack", "vessel", "cvContact", "yorktown"];
+        assert.deepEqual(cards.map(c => c.icon), icons);
+        assert.deepEqual(cards.map(c => c.percent), [100, 83, 67, 50, 33].slice(0, icons.length));
+        assert.equal(cards[2].title, "CV");
+        if (side === "us") assert.equal(cards[4].title, "CA");
+        for (const [i, c] of cards.entries()) {
+          assert.ok(c.anchored);
+          assert.ok(Math.abs(c.bounds.width - 46) < .001 && Math.abs(c.bounds.height - 46) < .001);
+          assert.ok(Math.hypot(c.bounds.x + 23 - c.p.x, c.bounds.y + 23 - c.p.y) < .001);
+          assert.equal(c.palette.ink, side === "us" ? "#872e21" : "#123353");
+          if (i) assert.ok(c.opacity < cards[i - 1].opacity && c.saturation < cards[i - 1].saturation);
+          if (i !== 3) assert.doesNotMatch(c.name, /Akagi|Yorktown|Tone/);
+        }
+        if (process.env.CONTACT_OUTPUT) await page.locator("#map").screenshot({
+          path: path.join(process.env.CONTACT_OUTPUT, side + "-" + width + ".png") });
+      }
+      const position = await page.evaluate(() => window.contactCards()[2].p);
+      await page.locator("#map").click({ position });
+      const detail = await page.locator("#contact-detail").innerText();
+      assert.match(detail, /Portaaviones · 67% de vigencia/);
+      assert.doesNotMatch(detail, /Akagi|Yorktown|Tone/);
+      for (let level = 2; level <= 9; level++) {
+        await page.locator("#zoom-in").press("Enter");
+        const cv = await page.evaluate(() => {
+          window.centerOnMarked();
+          return window.contactCards().find(c => c.title === "CV");
+        });
+        assert.ok(cv.anchored && Math.abs(cv.bounds.width - 46) < .001);
+        assert.equal(cv.percent, 67);
+      }
+      await page.close();
+    }
+    assert.deepEqual(errors, []);
+  });
+
 test("Radar and visual tracks leave both the map and panel at the scenario deadline",
   { skip: !process.env.CHROME_BIN }, async t => {
     const root = copyMidwayContent(temporary(t));
@@ -128,6 +257,10 @@ test("Radar and visual tracks leave both the map and panel at the scenario deadl
     assert.equal(expected.length, 4);
     assert.deepEqual((await page.evaluate(() => window.drawnContacts())).sort(), expected);
     assert.deepEqual((await page.locator("#contact-list button").evaluateAll(rows => rows.map(r => r.dataset.key))).sort(), expected);
+    for (const key of expected) {
+      const percent = game.intel.us[key].kind === "air" ? 5 : 1;
+      assert.ok((await page.locator('#contact-list [data-key="' + key + '"] .state').textContent()).endsWith(" · " + percent + "%"));
+    }
     for (const language of ["en", "es", "de", "pt-BR", "zh-CN"]) {
       await page.locator("#language").selectOption(language);
       const help = await page.locator("#help-ops").textContent();
