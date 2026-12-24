@@ -195,8 +195,8 @@ async function checkZoomControls(page, touch) {
     assert(Math.abs(bar.fiftyMiles - 50) < 1e-8);
     assert(Math.abs(bar.barMiles - bar.miles) < 1e-8);
     assert(Math.abs(bar.width - bar.fiftyPixels * bar.miles / 50) < 1e-8);
-    assert(Math.abs(bar.silhouetteExtent - bar.width * .20) < 1e-8);
-    assert(Math.abs(bar.tokenWidth - bar.width * .47) < 1e-8);
+    assert.equal(bar.silhouetteExtent, 20);
+    assert.equal(bar.tokenWidth, 46);
     assert.equal(bar.label, bar.miles + " mn");
     const round = [1, 2, 5, 10, 20, 50, 100, 200];
     assert(round.includes(bar.miles));

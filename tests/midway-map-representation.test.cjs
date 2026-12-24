@@ -27,11 +27,9 @@ const published = representation({
   naval: [range(1, 9, "counter")], land: [range(1, 9, "icon")], air: [range(1, 9, "icon")]
 });
 
-test("Map symbol metrics use the bar span and the resolved family at each zoom level", t => {
+test("Map symbol metrics use fixed pixels and the resolved family at each zoom level", t => {
   const source = fs.readFileSync(path.join(__dirname, "../interface/web/interface.js"), "utf8");
-  const { mapScaleBar, mapSymbolMetrics } = vm.runInNewContext(source + "\nEskivoskiInterface");
-  const bar = mapScaleBar({ scale: .93 });
-  assert.equal(bar.width, 93);
+  const { mapSymbolMetrics } = vm.runInNewContext(source + "\nEskivoskiInterface");
 
   const root = copyMidwayContent(path.join(temporary(t), "library"));
   const file = path.join(root, scenarioPath, filename);
@@ -39,22 +37,22 @@ test("Map symbol metrics use the bar span and the resolved family at each zoom l
   write(file, { ...synthetic, families: { ...synthetic.families, orbital: [range(6, 9, "counter")] } });
   const configured = load();
   for (let level = 1; level <= 9; level++) {
-    const metrics = mapSymbolMetrics(bar, { representation: configured, level, legacyCounter: true });
+    const metrics = mapSymbolMetrics({ representation: configured, level, legacyCounter: true });
     assert.equal(metrics.modeFor("naval"), level <= 5 ? "icon" : "counter");
     assert.equal(metrics.modeFor("land"), level <= 5 ? "counter" : "icon");
     assert.equal(metrics.modeFor("air"), level <= 5 ? "icon" : "counter");
     assert.equal(metrics.modeFor("orbital"), level <= 5 ? "icon" : "counter");
     assert.equal(metrics.modeFor("other"), "icon");
-    assert.equal(metrics.silhouetteExtent, 18.6);
-    assert.equal(metrics.tokenWidth, 43.71);
+    assert.equal(metrics.silhouetteExtent, 20);
+    assert.equal(metrics.tokenWidth, 46);
   }
-  const smallerIcon = mapSymbolMetrics(bar, { level: 1, silhouetteScaleBarPercent: 10 });
-  assert.equal(smallerIcon.silhouetteExtent, 9.3);
-  assert.equal(smallerIcon.tokenWidth, 43.71);
+  const smallerIcon = mapSymbolMetrics({ level: 1, sizes: { icon: 10 } });
+  assert.equal(smallerIcon.silhouetteExtent, 10);
+  assert.equal(smallerIcon.tokenWidth, 46);
   assert.equal(smallerIcon.modeFor("air"), "icon");
-  const smallerToken = mapSymbolMetrics(bar, { level: 9, tokenScaleBarPercent: 30, legacyCounter: true });
-  assert.equal(smallerToken.silhouetteExtent, 18.6);
-  assert.equal(smallerToken.tokenWidth, 27.9);
+  const smallerToken = mapSymbolMetrics({ level: 9, sizes: { counter: 30 }, legacyCounter: true });
+  assert.equal(smallerToken.silhouetteExtent, 20);
+  assert.equal(smallerToken.tokenWidth, 30);
   assert.equal(smallerToken.modeFor("air"), "counter");
 });
 
@@ -76,6 +74,10 @@ test("Map representation loads independently of the exact simulation definition"
     air: [...Array(5).fill("icon"), ...Array(4).fill("counter")]
   });
   assert.match(configured.clientScript, /mapRepresentation/);
+  write(file, { ...synthetic, symbolSizes: { icon: 18, counter: 40 } });
+  const resized = load();
+  assert.deepEqual(resized.format.metadata, definition);
+  assert.match(resized.clientScript, /"mapSymbolSizes":\{"icon":18,"counter":40\}/);
 
   write(file, representation({ naval: [range(6, 9, "counter")] }));
   assert.equal(load().scenario.mapRepresentation.air, undefined);
@@ -84,6 +86,10 @@ test("Map representation loads independently of the exact simulation definition"
     [{ ...synthetic, schemaVersion: 2 }, /Unsupported map representation schema/],
     [{ ...synthetic, scenarioId: "another-scenario" }, /scenario ID/],
     [null, /Invalid map representation/],
+    [{ ...synthetic, symbolSizes: null }, /Invalid map symbol/],
+    [{ ...synthetic, symbolSizes: { icon: 0 } }, /Invalid map symbol/],
+    [{ ...synthetic, symbolSizes: { counter: "46" } }, /Invalid map symbol/],
+    [{ ...synthetic, symbolSizes: { other: 12 } }, /Invalid map symbol/],
     [representation([]), /families/],
     [representation({ "Bad Family": [] }), /family/],
     [representation({ naval: [range(1, 5, "icon"), range(5, 9, "counter")] }), /Overlapping/],
@@ -260,7 +266,7 @@ test("Chrome paints scenario modes in play and replay at the same zoom levels",
     const zoomIn = page.locator("#zoom-in");
     const zoomOut = page.locator("#zoom-out");
     const faces = () => page.evaluate(() => g03Chart.labels
-      .filter(e => /^bold (13|18|19)px Arial$/.test(e.font)).map(e => e.text));
+      .filter(e => /^bold (11|13|18|19)px Arial$/.test(e.font)).map(e => e.text));
 
     async function inspect(publishedModes) {
       for (const { id, replay } of rooms) {
@@ -281,14 +287,14 @@ test("Chrome paints scenario modes in play and replay at the same zoom levels",
           }
         };
         if (publishedModes) {
-          await check({ "CV-5": true, "VF-3": false, Midway: false });
+          await check({ Yorktown: true, "VF-3": false, Midway: false });
         }
         for (let level = 1; level < 5; level++) await zoomIn.press("Enter");
-        await check({ "CV-5": publishedModes, "VF-3": false, Midway: !publishedModes });
+        await check({ Yorktown: publishedModes, "VF-3": false, Midway: !publishedModes });
         await zoomIn.press("Enter");
-        await check({ "CV-5": true, "VF-3": !publishedModes, Midway: false });
+        await check({ Yorktown: true, "VF-3": !publishedModes, Midway: false });
         await zoomOut.press("Enter");
-        await check({ "CV-5": publishedModes, "VF-3": false, Midway: !publishedModes });
+        await check({ Yorktown: publishedModes, "VF-3": false, Midway: !publishedModes });
       }
     }
 
@@ -330,6 +336,10 @@ test("The Library modes scale and layer selectable symbols in play and replay",
             try { return originalCounter(sprite, box, layout); }
             finally { window.paintingCard = null; }
           });`).replace("state.taskForces ?? []", "window.mapForce ?? state.taskForces ?? []")
+          .replace("return extent / silhouetteSizes.get(shape);", `
+            const factor = extent / silhouetteSizes.get(shape);
+            window.mapMetrics.icons.push(factor * silhouetteSizes.get(shape));
+            return factor;`)
           .replace("const naval = sprites.filter", `
             if (window.mapForce) {
               const [lead, peer] = window.mapForce[0].memberIds.map(id => sprites.find(sprite => sprite.id === id));
@@ -346,7 +356,7 @@ test("The Library modes scale and layer selectable symbols in play and replay",
               draw();
             };
           }`).replace("const markers = paintOperationalMarkers(furniture, symbolMetrics);", `
-          window.mapMetrics = { counterWidth: symbolMetrics.tokenWidth };
+          window.mapMetrics = { counterWidth: symbolMetrics.tokenWidth, icons: [] };
           if (window.mapCrossing) {
             const { shipId, flightId, offset = 0 } = window.mapCrossing;
             const { x, y } = sprites.find(sprite => sprite.id === shipId).p;
@@ -395,9 +405,13 @@ test("The Library modes scale and layer selectable symbols in play and replay",
         for (let level = 1; level <= 9; level++) {
           const view = await read();
           const ship = view.cards.find(card => card.id === shipId);
+          assert.ok(view.metrics.icons.length > 0);
+          for (const extent of view.metrics.icons) assert.ok(Math.abs(extent - 20) < 1e-8);
           assert.ok(ship, "Expected naval counter at level " + level);
           assert.equal(ship.width, view.metrics.counterWidth);
-          assert.ok(ship.lines.every(line => line.align === "left" || line.y < 20));
+          assert.equal(ship.width, 46);
+          assert.deepEqual(ship.lines.map(line => line.text), side === "us" ?
+            ["Yorktown", "1", "TF 17"] : ["Akagi", "CarDiv 1"]);
           assert.ok(!ship.lines.some(line => /\d+:\d\d/.test(line.text)));
           assert.ok(!view.cards.some(card => card.id === flightId), "Air counters are disabled");
           for (const unitId of [flightId, shipId]) {
@@ -431,8 +445,8 @@ test("The Library modes scale and layer selectable symbols in play and replay",
           const airCard = alternate.cards.find(card => card.id === flightId);
           assert.ok(airCard);
           assert.equal(airCard.width, alternate.metrics.counterWidth);
-          assert.equal(airCard.x + airCard.width / 2, air.p.x);
-          assert.equal(airCard.y + airCard.height / 2, air.p.y);
+          assert.ok(Math.abs(airCard.x + airCard.width / 2 - air.p.x) < 1e-8);
+          assert.ok(Math.abs(airCard.y + airCard.height / 2 - air.p.y) < 1e-8);
           assert.equal(airCard.silhouette, side === "us" ? "#fffaf0" : "#ffe5ba");
           assert.equal(airCard.outline, airCard.silhouette);
           const contrastRatio = card => {
@@ -476,7 +490,7 @@ test("The Library modes scale and layer selectable symbols in play and replay",
             }, { side, shipId, peerShipId });
             const grouped = await read();
             const group = grouped.cards.find(card => card.id === shipId);
-            assert.ok(group.lines.some(line => line.text === "TF 1"));
+            assert.ok(group.lines.some(line => line.text === "TF·1"));
             assert.ok(group.lines.some(line => line.text === "2"));
             const groupedAir = grouped.cards.find(card => card.id === flightId);
             assert.ok(grouped.paints.findIndex(mark => mark.id === flightId) >

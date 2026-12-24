@@ -37,13 +37,13 @@ function observeCounters() {
     return fill.apply(this, arguments);
   };
   ctx.rect = function (x, y, width, height) {
-    if (this.canvas.id === "map" && x === 46 && y === 4 && width === 18 && height === 18) {
-      window.navalPaint.push({ indicator: "rectangle" });
+    if (this.canvas.id === "map" && x === 30.5 && y === 28 && width === 13 && height === 13) {
+      window.navalPaint.push({ indicator: "square" });
     }
     return rect.apply(this, arguments);
   };
   ctx.arc = function (x, y, radius, start, end) {
-    if (this.canvas.id === "map" && x === 55 && y === 13 && radius === 9 && start === 0 && end === Math.PI * 2) {
+    if (this.canvas.id === "map" && x === 37 && y === 9 && radius === 6.45 && start === 0 && end === Math.PI * 2) {
       window.navalPaint.push({ indicator: "circle" });
     }
     return arc.apply(this, arguments);
@@ -139,25 +139,27 @@ test("Midway paints one surface counter per visible group or Task Force in live 
         assert.ok(grain >= 5, "Adjacent pixels show fine-grained variation");
         assert.ok(lit > shaded && shaded > edge, "The upper left catches the light above the cardboard edge");
       }
-      const indicators = face.filter(entry => entry.indicator);
-      assert.deepEqual(indicators, [{ indicator: number ? "rectangle" : "circle" }]);
-      assert.deepEqual(face.filter(entry => entry.x === 55 && entry.y === 13),
-        [{ text: String(count), x: 55, y: 13 }]);
-      const footers = face.filter(entry => entry.text?.startsWith("TF "));
-      assert.deepEqual(footers.map(entry => [entry.text, entry.y]), number ? [["TF " + number, 56]] : []);
+      const footer = number ? "TF·" + number : label.startsWith("TF 16 ·") ? "TF 16" : null;
+      assert.deepEqual(face.filter(entry => entry.indicator), [{ indicator: footer ? "square" : "circle" }]);
+      const texts = face.filter(entry => entry.text);
+      assert.deepEqual(texts.map(entry => entry.text), footer ?
+        [label.split(" · ").at(-1), String(count), footer] : [String(count)]);
+      assert.deepEqual(texts.find(entry => entry.x === 37),
+        { text: String(count), x: 37, y: footer ? 38.4 : 12.6 });
       return draw.paint;
     }
     async function shot(page, name) {
       if (output) await page.locator("#map").screenshot({ path: path.join(output, name + ".png") });
     }
     async function zoomPair(page) {
-      const group = "2 ships · United States · Enterprise";
+      const group = "TF 16 · 2 ships · United States · Enterprise";
       const stockFor = paint => {
         const hull = paint.findIndex(entry => entry.shape === enterprise);
         return paint.findLast((entry, index) => index < hull && entry.stock)?.stock;
       };
       const enterprise = await page.evaluate(() => MidwayUnitArt.enterprise);
       const original = stockFor(await counter(page, group, "enterprise", 2));
+      await shot(page, "historical-us-" + page.viewportSize().width);
       const contrast = page.locator("#map-contrast");
       await contrast.click();
       await counter(page, group, "enterprise", 2, undefined, true);
