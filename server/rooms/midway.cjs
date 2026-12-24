@@ -39,8 +39,8 @@ function capture({ engine, sides }, { state, history }) {
     })),
     heading: g.elements.find(e => e.status === "air")?.heading ?? 0
   }));
-  const contacts = Object.fromEntries(sides.map(side => [side, Object.values(state.intel[side])
-    .filter(c => c.kind === "naval" || c.sunk || c.eliminated || state.time - c.seen < engine.MEMORY)]));
+  const contacts = Object.fromEntries(sides.map(side => [side,
+    engine.visibleContacts(Object.values(state.intel[side]), state.time)]));
   history.push(structuredClone({ time: state.time, ships, flights, contacts, midwayIntel: state.midwayIntel }));
 }
 

@@ -143,8 +143,14 @@ async function inspectLive(page, side, game, saved, expected) {
   const ship = contacts.find(c => c.kind === "naval" && (c.label === rival.name || time === 1));
   assert.ok(ship);
   const row = page.locator('#contact-list [data-key="' + ship.id + '"]');
-  await row.press("Enter");
-  assert.equal(await row.getAttribute("aria-pressed"), "true");
+  if (time === 34) {
+    assert.equal(await row.count(), 0);
+    assert.ok(await detail.isHidden());
+    assert.ok(game.events[side].some(event => event.key === "evShipSighted"));
+  } else {
+    await row.press("Enter");
+    assert.equal(await row.getAttribute("aria-pressed"), "true");
+  }
   if (time === 1) {
     const alert = game.events[side].find(e => e.key === "evNoBase");
     assert.deepEqual([alert?.time, alert?.unit], [0.25, mine.flight]);
@@ -164,7 +170,7 @@ async function inspectLive(page, side, game, saved, expected) {
     return;
   }
   assert.equal(ship.id, Object.keys(saved[1].intel[side])[0]);
-  assert.ok((await detail.innerText()).includes(rival.name));
+  if (time !== 34) assert.ok((await detail.innerText()).includes(rival.name));
   if (time === 3) {
     assert.ok(ship.live);
     assert.equal(ship.assessedAt, 3);
@@ -172,7 +178,7 @@ async function inspectLive(page, side, game, saved, expected) {
     return;
   }
   assert.equal(ship.live, false);
-  assert.equal(await detail.locator("[data-note-contact]").count(), 1);
+  assert.equal(await detail.locator("[data-note-contact]").count(), time === 34 ? 0 : 1);
   const group = game.flights[mine.flight];
   assert.deepEqual(Object.values(game.flights).filter(g => g.type === mine.type).map(g => g.id), [mine.flight]);
   assert.deepEqual([group.state, group.count, group.lostAt], ["lost", 0, expected.fuelLoss]);
@@ -182,7 +188,7 @@ async function inspectLive(page, side, game, saved, expected) {
     assert.equal(ship.seen, 3.5);
     assert.equal(ship.assessedAt, ship.seen);
     assert.equal(ship.damage, "damageNone");
-    assert.match(await detail.innerText(), /Last known position · 04:33/);
+    if (time !== 34) assert.match(await detail.innerText(), /Last known position · 04:33/);
     if (time > 6) assert.deepEqual(ship, saved[6].intel[side][ship.id]);
     if (time === 6) {
       assert.ok(await locate.isDisabled());
@@ -192,7 +198,6 @@ async function inspectLive(page, side, game, saved, expected) {
       await page.locator("#note-cancel").press("Enter");
     }
     if (time === 34) {
-      assert.match(await row.innerText(), /Contact lost/);
       const radar = contacts.find(c => c.source === "radar");
       if (side === "us") {
         assert.ok(radar.live && !radar.label && !radar.unitType);
@@ -374,6 +379,12 @@ async function review(page, owner, live, guide, frames) {
         continue;
       }
       const c = frames[index].contacts[side].find(c => c.id === rival.carrier);
+      if (time === 34) {
+        assert.equal(c, undefined);
+        assert.equal(await list.locator("button").filter({ hasText: rival.name }).count(), 0);
+        if (side === "us") assert.doesNotMatch(await list.innerHTML(), /akagi-val|D3A Val/i);
+        continue;
+      }
       const earlier = Object.values(game.intel[side]).find(item => item.kind === "naval" &&
         (time === 1 || item.label === rival.name));
       for (const key of ["label", "seen", "live", "pos", "assessedAt", "damage", "closed"]) {
@@ -387,8 +398,7 @@ async function review(page, owner, live, guide, frames) {
         assert.equal(await row.getAttribute("aria-pressed"), "true");
         await checkGuide(page, guide);
       }
-      if (time === 34 || time === 6) assert.match(await row.innerText(), /Last known position · 04:33/);
-      if (time === 34 && side === "us") assert.doesNotMatch(await list.innerHTML(), /akagi-val|D3A Val/i);
+      if (time === 6) assert.match(await row.innerText(), /Last known position · 04:33/);
       if (time === 1) {
         assert.ok(!(await list.innerHTML()).toLowerCase().includes(rival.carrier));
         assert.notEqual(await row.getAttribute("data-key"), identifiedKey);

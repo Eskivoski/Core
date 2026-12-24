@@ -356,6 +356,9 @@
       M.waveReturnGroups(game, game.human, wave).length ? wave : null;
   };
   const age = c => game.time - c.seen;
+  const liveSightings = () => M.visibleContacts(Object.values(game.intel[game.human]), game.time);
+  // Older saves can include expired naval tracks. Use the frame clock when rewinding.
+  const replaySightings = frame => M.visibleContacts(frame.contacts[replayView] ?? [], frame.time);
 
   // The full replay uses deployment IDs. Keep them out of the side's
   // contact buttons, including before a sighting is identified.
@@ -612,7 +615,7 @@
       updateHTML(detail, replayView === "jp" ? esc(tr("estimatedInstallations", replay.midwayIntel.installations) +
         " · " + runwayStatus(replay.midwayIntel)) : "");
       if (replayView !== "all") {
-        const contacts = [...distinctContacts(replay.contacts[replayView])];
+        const contacts = [...distinctContacts(replaySightings(replay))];
         const island = replayView === "jp" ? '<button type="button" class="land-marker" data-key="midway" aria-pressed="' +
           (marked === "midway") + '">' + esc(unitName(game.bases.midway.name)) + '</button>' : "";
         renderSightings(island, contacts.map(c => {
@@ -636,21 +639,19 @@
       updateHTML($("actions"), "");
       return;
     }
-    const contacts = [...distinctContacts(Object.values(game.intel[game.human]))].sort((a, b) =>
+    const contacts = [...distinctContacts(liveSightings())].sort((a, b) =>
       Number(Boolean(a.sunk || a.eliminated)) - Number(Boolean(b.sunk || b.eliminated)) || Number(b.live) - Number(a.live) ||
-      Number(age(a) >= M.MEMORY) - Number(age(b) >= M.MEMORY) ||
       (a.kind === b.kind ? b.seen - a.seen : a.kind === "naval" ? -1 : 1));
     const island = { id: "midway", label: game.bases.midway.name, unitType: "island", fixed: true };
     const scouts = followScouts();
     const row = c => {
       const name = contactName(c);
-      const expired = !c.fixed && !c.sunk && !c.eliminated && age(c) >= M.MEMORY;
       const subtitle = c.fixed ? (game.human === "jp" ? runwayStatus(game.midwayIntel) : tr("island")) :
-        c.sunk ? tr("sunkAt", time(c.sunkAt ?? c.seen)) : c.eliminated ? tr("eliminatedContact") : expired ? tr("contactExpired") : c.live ? tr(c.source === "radar" ? "radar" : "visual") :
+        c.sunk ? tr("sunkAt", time(c.sunkAt ?? c.seen)) : c.eliminated ? tr("eliminatedContact") : c.live ? tr(c.source === "radar" ? "radar" : "visual") :
         tr("lostContact", timer(Math.floor(age(c))));
       const trackable = c.kind === "naval" && c.live &&
         (mode === "shadow" ? canShadowContact(c) : scouts.some(g => M.canFollow(game, g, c.id)));
-      const style = c.fixed ? (game.human === "jp" && game.midwayIntel.destroyed ? "land-marker sunk-contact" : "land-marker") : (c.sunk || c.eliminated) ? "sunk-contact" : expired ? "stale expired" :
+      const style = c.fixed ? (game.human === "jp" && game.midwayIntel.destroyed ? "land-marker sunk-contact" : "land-marker") : (c.sunk || c.eliminated) ? "sunk-contact" :
         trackable ? "can-follow" : c.live ? "" : "stale";
       const faction = c.fixed ? game.bases.midway.side : M.other(game.human);
       return '<button type="button" data-key="' + esc(c.id) + '" class="' + style + '" data-faction="' + faction +
@@ -1227,10 +1228,10 @@
       commands.push(action("undo"));
     }
     if (mode === "approach") {
-      const contact = game.intel[game.human][approachTarget];
+      const contact = M.contactFor(game, game.human, approachTarget);
       const name = approachTarget === "midway" ? game.bases.midway.name : contact && contactName(contact);
       detail = [detail].flat().concat(name ? tr("attackingTarget", name) : tr("contactExpired"));
-      if (draft.length) detail.push(...flightForecast(groups, { kind: "attack", target: approachTarget, route: draft }));
+      if (name && draft.length) detail.push(...flightForecast(groups, { kind: "attack", target: approachTarget, route: draft }));
     }
     if (draft.length && groups.length && (searchMode() || mode === "route")) {
       const order = { kind: searchMode() ? "search" : "route", route: draft };
@@ -2797,7 +2798,7 @@
         }
       }
       if (replayView !== "all") {
-        const viewContacts = replay.contacts[replayView];
+        const viewContacts = replaySightings(replay);
         paintContacts(t, marker, replayView, viewContacts);
         paintContactLoss(t, viewContacts.find(c => c.id === marked));
       }
@@ -2932,8 +2933,7 @@
         paintFlight(g, e.pos, e.heading, t, marker, selected, Boolean(e.engagement), selected && airborne.length === 1);
       }
     }
-    paintContacts(t, marker, game.human,
-      Object.values(game.intel[game.human]).filter(c => c.kind === "naval" || age(c) < M.MEMORY), scouts);
+    paintContacts(t, marker, game.human, liveSightings(), scouts);
     for (const b of selectedShips()) if (!b.island && b.hp <= 0) paintLoss(t, b.pos, b.lostAt, unitName(b.name), true);
     for (const g of selectedGroups()) if (g.state === "lost") paintLoss(t, g.lostPosition, g.lostAt, groupName(g.name));
     paintContactLoss(t, game.intel[game.human][marked]);
@@ -2944,7 +2944,7 @@
         ((mode === "route" || mode === "approach") && g.count > 0 ? game.bases[g.base]?.pos : null)).filter(Boolean);
       waveRoute(origins, draft, selectionColor, mode === "withdrawalRoute");
       if (mode === "approach") {
-        const target = approachTarget === "midway" ? game.bases.midway : game.intel[game.human][approachTarget];
+        const target = approachTarget === "midway" ? game.bases.midway : M.contactFor(game, game.human, approachTarget);
         if (target?.pos) route([draft.at(-1), target.pos], selectionColor, true);
       }
     } else if ((routeMode() || searchMode()) && draft.length) {
@@ -3089,6 +3089,7 @@
       renderMap();
       return;
     }
+    if (contact && !M.contactFor(game, game.human, id)) return;
     if (mode === "escort") return send({ kind: "escort", target: id });
     if (mode === "shadow") {
       if (await remote({ kind: "shadow", id: first(), target: id })) {
@@ -3099,7 +3100,7 @@
       return;
     }
     marked = id;
-    if (!mode || (contact && age(contact) >= M.MEMORY)) {
+    if (!mode) {
       showTab("contacts");
       renderPanels();
       return;
@@ -3952,7 +3953,7 @@
     const key = b.dataset.key;
     const frame = replayFrame();
     if (!frame || key === "midway") return contactAction(key);
-    const contact = frame.contacts[replayView]?.find(c => replayContactKey(c) === key);
+    const contact = replaySightings(frame).find(c => replayContactKey(c) === key);
     if (contact) contactAction(contact.id);
   });
   $("actions").addEventListener("click", event => {
@@ -4060,7 +4061,7 @@
     // Do not carry a later identification back to an anonymous sighting,
     // or restore a marker after its contact disappeared from the history.
     if (marked && marked !== "midway") {
-      const sighting = frame => frame.contacts[replayView]?.find(c => c.id === marked);
+      const sighting = frame => replaySightings(frame).find(c => c.id === marked);
       const next = sighting(history[index]);
       if (!next || (!next.label && sighting(replayFrame())?.label)) marked = null;
     }
@@ -4993,6 +4994,9 @@
     } else if (changed) {
       const previous = game;
       game = room.game;
+      if (!replayFrame() && marked && marked !== "midway" && !liveSightings().some(c => c.id === marked)) {
+        marked = null;
+      }
       if (previous.organization && !replayFrame() && !busy) {
         for (const id of selection) {
           if (previous.flights[id] && !game.flights[id]) {
@@ -5300,6 +5304,7 @@
     labelSpeeds($("live-speed"), room?.mode);
     for (const option of $("replay-speed").options) option.textContent = tr("minutes", option.value);
     for (const node of document.querySelectorAll("[data-text]")) node.textContent = tr(node.dataset.text);
+    $("help-ops").textContent = tr("helpOps", M.contactMinutes("air"), M.contactMinutes("naval"));
     $("help-approach").hidden = !M.draftMissions;
     for (const node of document.querySelectorAll("[data-i18n-label]")) node.setAttribute("aria-label", tr(node.dataset.i18nLabel));
     for (const node of document.querySelectorAll("[data-i18n-title]")) node.title = tr(node.dataset.i18nTitle);

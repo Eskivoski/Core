@@ -519,8 +519,7 @@ function capture(room) {
     })),
     heading: g.elements.find(e => e.status === "air")?.heading ?? 0
   }));
-  const contacts = Object.fromEntries(sides.map(side => [side, Object.values(game.intel[side])
-    .filter(c => c.kind === "naval" || c.sunk || c.eliminated || game.time - c.seen < M.MEMORY)
+  const contacts = Object.fromEntries(sides.map(side => [side, M.visibleContacts(Object.values(game.intel[side]), game.time)
     .map(c => ({ ...c, pos: { ...c.pos } }))]));
   const frame = { time: game.time, ships, flights, contacts, midwayIntel: { ...game.midwayIntel } };
   if (game.taskForces) frame.taskForces = sides.flatMap(side => M.taskForces.view(game, side));
