@@ -1,6 +1,6 @@
 # Play modes and acceptance matrix
 
-Use a new game to check organization. Older standard saves retain their original format.
+The [new contact display](GAME.md#enemy-contacts) is merged for all modes and awaits deployment. Use a new game to check organization. Older standard saves retain their original format.
 
 The same Edition 1 package supports three modes. **A feature that ships for two humans is not automatically enabled against the computer.** Use this matrix to interpret GAME and INVENTORY. Run every shared-feature check for both sides in all applicable modes.
 
@@ -34,7 +34,7 @@ In solo games choose a side, set a speed and press Start. Controls include 0.5x,
 
 ## Organization by mode
 
-The [organization policy](https://github.com/Eskivoski/Core/blob/5d1615b0762f4b3d32b4260bf6c704dccda2e675/server/rooms/midway-organization.cjs) applies to new authenticated Midway rooms in all three modes. The lab enables organization and operational grouping. Existing standard rooms stay on save format 1. New organized rooms use format 2. Keep the remote organization setting enabled for recovery.
+The [organization policy](https://github.com/Eskivoski/Core/blob/5eea2717437b185ca261b838bc7513b0e6ac8035/server/rooms/midway-organization.cjs) applies to new authenticated Midway rooms in all three modes. The lab enables organization and operational grouping. Existing standard rooms stay on save format 1. New organized rooms use format 2. Keep the remote organization setting enabled for recovery.
 
 A Task Force requires at least two operational ships on the same side. US demo has Yorktown only. Midway is an installation. Japan can combine Akagi and Kaga. Use ready carrier fighters at their base to split a group. Individual ship navigation, visual grouping and operational orders are separate actions.
 
@@ -56,6 +56,6 @@ All four additional solo runs passed on the 5.6.2 package. Both AI games reached
 
 For each solo mode play once as the US and once as Japan. Record mode, side, revision and starting speed. Verify the opposing computer actually deploys, moves and reacts. Confirm the roster, ship and air routes, fuel warnings, visible contacts and recovery. Pause and resume, leave and return via My Games, confirm no opponent vote is requested, then check the result and replay. Compare only against information available to that side. Keep separate outcomes for all four cases.
 
-The [objectives](https://github.com/Eskivoski/Library/blob/fe0ca10e2cd565ce558c71c3a691783b2f63489c/scenarios/midway-1942/objectives.json) set the limits. The [deployment](https://github.com/Eskivoski/Library/blob/fe0ca10e2cd565ce558c71c3a691783b2f63489c/scenarios/midway-1942/deployment/units.json) supplies distinct demo counts. The [computer adapter](https://github.com/Eskivoski/Core/blob/5d1615b0762f4b3d32b4260bf6c704dccda2e675/server/adapters/midway-1942/computer.cjs) implements computer decisions. The policy does not demonstrate which commands the computer itself can plan.
+The [objectives](https://github.com/Eskivoski/Library/blob/bcbfce81758edf5f688a9548954fb4b4a2578074/scenarios/midway-1942/objectives.json) set the limits. The [deployment](https://github.com/Eskivoski/Library/blob/bcbfce81758edf5f688a9548954fb4b4a2578074/scenarios/midway-1942/deployment/units.json) supplies distinct demo counts. The [computer adapter](https://github.com/Eskivoski/Core/blob/5eea2717437b185ca261b838bc7513b0e6ac8035/server/adapters/midway-1942/computer.cjs) implements computer decisions. The policy does not demonstrate which commands the computer itself can plan.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.2 · 24 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.3 · 24 December 2026

@@ -2,7 +2,13 @@
 
 **Human acceptance is open.** Use the [installed revision](BASELINE.md) for all five runs. Keep it fixed while two people are playing. Record blockers before adding features.
 
+## Merged and awaiting deployment
+
+[Core #153 and Library #36](BASELINE.md#merged-on-github-pending-deployment) passed the joint contact checks. Keep deployment separate. When authorized, verify the module hashes, recovery and both views of the [contact examples](GAME.md#enemy-contacts). Track the pre-existing IC 004 discrepancy independently.
+
 ## Completed in the lab
+
+Core #152 fixed ship counters at 46 px and aircraft icons at 20 px.
 
 REUNIÓN fixed navigation appointments. DESPLIEGUE restored historical starts. [Core #150](GAME.md#naval-deployment-and-stacks) permits overlapping ships until play begins. AIRE added aircraft clusters and separate wave badges. CARTA supplied the inset. [Core #148](GAME.md#hidden-map-controls) hides its button and nine others. Right-drag measurement remains available. MAPA added the optional map counter finish. PARTES fixed numbering after reunions at base. See [the release history](HISTORY.md).
 
@@ -31,4 +37,4 @@ The hidden inset is a schematic. A replacement chart needs documented provenance
 
 Wait for the first real constructor export before fixing an interchange contract. Request the original layers, export version, area, settings and expected play effects. Email resend and Battle of Britain remain paused. Do not expand Midway into a carrier-management simulation. Submarines, extra ships and the 385-mile variant are outside this run. Local load samples are insufficient for a commercial concurrency claim.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.2 · 24 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.3 · 24 December 2026
