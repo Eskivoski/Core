@@ -1825,6 +1825,22 @@
     const eligible = new Map(naval.filter(sprite => sprite.unit.navalVisual).map(sprite => [sprite.id, sprite]));
     const representedIds = new Set(naval.filter(sprite => !eligible.has(sprite.id)).map(sprite => sprite.id));
 
+    // A historical label is presentation metadata, never a shared order.
+    // Count the full projected roster, including ships outside the viewport.
+    const formationSizes = new Map();
+    const formationKey = ship => ship.side + ":" + ship.counter.formation;
+    for (const ship of replay ? state.ships : Object.values(state.bases)) {
+      if (ship.island || !ship.counter?.formation) continue;
+      const key = formationKey(ship);
+      formationSizes.set(key, (formationSizes.get(key) ?? 0) + 1);
+    }
+    for (const sprite of eligible.values()) {
+      const ship = sprite.unit;
+      if (ship.counter?.formation && formationSizes.get(formationKey(ship)) === 1) {
+        sprite.singleFormation = ship.counter.formation;
+      }
+    }
+
     function group(members, anchor, { side, number, flagshipId, representativeId }) {
       const best = Math.min(...members.map(sprite => sprite.unit.navalVisual.priority));
       const peers = members.filter(sprite => sprite.unit.navalVisual.priority === best);
@@ -1838,8 +1854,13 @@
         representedIds.add(member.id);
         member.covered = member !== representative;
       }
+      const ship = representative.unit;
+      const formation = ship.counter?.formation;
+      const historical = number === undefined && formation &&
+        formationSizes.get(formationKey(ship)) === members.length &&
+        members.every(member => member.unit.counter?.formation === formation) ? formation : undefined;
       Object.assign(representative, { p, heading, selected: members.some(sprite => sprite.selected),
-        stack: { key, members, naval: true, number } });
+        stack: { key, members, naval: true, number, historical } });
     }
 
     for (const force of state.taskForces ?? []) {
@@ -1924,9 +1945,10 @@
     const { unit } = sprite;
     const { name, assignment, part } = unit.counter ? counterText(unit.counter) : { name: unitName(unit.name) };
     const navalGroup = sprite.stack?.naval ? sprite.stack : null;
-    const count = navalGroup && String(navalGroup.members.length);
-    const footer = navalGroup?.number === undefined ? "" : "TF " + navalGroup.number;
-    return { name, assignment: navalGroup || (sprite.family === "naval" && unit.navalVisual && /^TF \d+$/.test(assignment)) ? "" : assignment,
+    const count = navalGroup ? String(navalGroup.members.length) : sprite.singleFormation ? "1" : "";
+    const footer = navalGroup?.number !== undefined ? "TF·" + navalGroup.number :
+      navalGroup ? navalGroup.historical : assignment;
+    return { name: sprite.family === "naval" ? unitName(unit.name) : name, assignment,
       part, width, height: width * 62 / 68, scale: width / 68, count, footer,
       badge: stack && tr("stackSize", stack.members.length), depth: stack ? (stack.members.length > 2 ? 10 : 5) : 0 };
   }
@@ -2001,7 +2023,7 @@
   function paintChartCounter(sprite, { x, y }, { name, assignment, part, scale, depth, badge, count, footer }) {
     const { unit } = sprite;
     const { face, ink } = unit.counter?.profile ?? { face: "#eee6d4", ink: sprite.color };
-    const silhouetteKey = count ? unit.navalVisual.key : unit.counter.silhouetteKey;
+    const silhouetteKey = unit.navalVisual?.key ?? unit.counter.silhouetteKey;
     const silhouette = paths[sprite.unit.island ? "island" : silhouetteKey];
     ctx.save();
     ctx.translate(x, y);
@@ -2053,43 +2075,65 @@
     ctx.fillStyle = ink;
     ctx.textBaseline = "alphabetic";
     ctx.textAlign = "left";
-    const edgeLabel = badge || part;
-    ctx.font = "bold 13px Arial";
-    ctx.fillText(name, 5, 15, count ? 37 : edgeLabel ? 39 : 58);
-    if (count) {
-      ctx.beginPath();
-      if (footer) ctx.rect(46, 4, 18, 18);
-      else ctx.arc(55, 13, 9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = face;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.font = "bold 12px Arial";
-      ctx.fillText(count, 55, 13, 15);
-      ctx.fillStyle = ink;
-      ctx.textBaseline = "alphabetic";
-    } else if (edgeLabel) {
-      ctx.textAlign = "right";
-      ctx.font = "bold 12px Arial";
-      ctx.fillText(edgeLabel, 63, 15, 17);
+    if (sprite.family === "naval") {
+      paintNavalLabels(name, footer, count, face, ink);
+    } else {
+      const edgeLabel = badge || part;
+      ctx.font = "bold 13px Arial";
+      ctx.fillText(name, 5, 15, edgeLabel ? 39 : 58);
+      if (edgeLabel) {
+        ctx.textAlign = "right";
+        ctx.font = "bold 12px Arial";
+        ctx.fillText(edgeLabel, 63, 15, 17);
+      }
+      ctx.textAlign = "left";
+      ctx.font = "13px Arial";
+      if (assignment) ctx.fillText(assignment, 5, 55, 36);
     }
-    ctx.textAlign = "left";
-    ctx.font = "13px Arial";
-    if (assignment) ctx.fillText(assignment, 5, 55, 36);
-    if (footer) {
-      ctx.textAlign = "center";
-      ctx.font = "bold 12px Arial";
-      ctx.fillText(footer, 34, 56, 58);
-    }
-    // The projected Midway orders have no mission deadline. This corner stays blank.
     if (silhouette) {
       const angle = sprite.heading ?? 0;
-      const extent = sprite.family === "naval" ? 38 * Math.abs(Math.sin(angle)) + 20 * Math.abs(Math.cos(angle)) : 36;
-      const iconScale = Math.min(1.25, 28 / extent);
+      // Reserve the area between the name and the footer even on a north/south course.
+      const vertical = 38 * Math.abs(Math.sin(angle)) + 10 * Math.abs(Math.cos(angle));
+      const iconScale = sprite.family === "naval" ? Math.min(1.64, 18 / vertical) : 28 / 36;
       ctx.translate(34, 32);
       ctx.rotate(angle);
       ctx.scale(iconScale, iconScale);
       ctx.fill(silhouette);
+    }
+    ctx.restore();
+  }
+
+  function paintNavalLabels(name, footer, count, face, ink) {
+    ctx.save();
+    // Lay out the face in the approved 46 px design space, including overrides.
+    ctx.scale(68 / 46, 68 / 46);
+    if (count && !footer) {
+      ctx.beginPath();
+      ctx.arc(37, 9, 6.45, 0, Math.PI * 2);
+      ctx.fillStyle = "#fffaf0";
+      ctx.fill();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.15;
+      ctx.stroke();
+      ctx.fillStyle = ink;
+      ctx.font = "bold 10.8px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText(count, 37, 12.6, 10.8);
+    } else {
+      ctx.font = "bold 11px Arial";
+      ctx.fillText(name, 3, 12, 40);
+      if (footer) {
+        const width = count ? 26.8 : Math.min(42, Math.max(26.8, ctx.measureText(footer).width + 4));
+        ctx.beginPath();
+        ctx.roundRect(2, 28, width, 13, 1.6);
+        if (count) ctx.rect(30.5, 28, 13, 13);
+        ctx.fill();
+        ctx.fillStyle = face;
+        ctx.textAlign = "center";
+        if (count) ctx.fillText(count, 37, 38.4, 11);
+        ctx.font = footer.length > 5 ? "bold 9.5px Arial" : "bold 10.3px Arial";
+        ctx.fillText(footer, 2 + width / 2, 38, width - 2.3);
+      }
     }
     ctx.restore();
   }
@@ -2286,7 +2330,8 @@
           y: at.y }, width, fontSize + 8);
         symbols.set(box, { at, sprite, captionBox });
         mark(box, at, () => {
-          sprite.paint(at, representation && sprite.family === "naval" ? symbolMetrics.silhouetteExtent : undefined);
+          sprite.paint(at, representation && (sprite.family === "naval" || sprite.contactKind === "naval")
+            ? symbolMetrics.silhouetteExtent : undefined);
           if (width) caption(label, { x: left ? box.x + 2 : at.x + radius + 2, y: at.y + 4 }, sprite.color, fontSize);
         }, onAnchor);
         return true;
@@ -2376,9 +2421,10 @@
     $("stack-title").textContent = "";
   }
 
-  function navalGroupLabel({ number, members }) {
+  function navalGroupLabel({ number, members, historical }) {
     const count = tr(members.length === 1 ? "oneShip" : "shipCount", members.length);
-    return number === undefined ? count : "TF " + number + " · " + count;
+    const label = number === undefined ? historical : "TF " + number;
+    return label ? label + " · " + count : count;
   }
 
   function renderStack(stack) {
@@ -2728,7 +2774,8 @@
     overlays.push(paintCompass);
     const scaleY = height - 24;
     const scaleBar = EskivoskiInterface.mapScaleBar(t);
-    const symbolMetrics = EskivoskiInterface.mapSymbolMetrics(scaleBar, {
+    const symbolMetrics = EskivoskiInterface.mapSymbolMetrics({
+      sizes: MidwayUnitConfiguration.mapSymbolSizes,
       representation: MidwayUnitConfiguration.mapRepresentation,
       level,
       legacyCounter: camera.zoom >= counterZoom

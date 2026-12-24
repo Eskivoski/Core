@@ -143,15 +143,15 @@ const EskivoskiInterface = (() => {
     return { miles, width: miles * projection.scale };
   }
 
-  function mapSymbolMetrics(scaleBar, {
+  function mapSymbolMetrics({
     representation, level, legacyCounter = false,
-    silhouetteScaleBarPercent = 20, tokenScaleBarPercent = 47
+    sizes: { icon = 20, counter = 46 } = {}
   }) {
     const legacyMode = legacyCounter ? "counter" : "icon";
     return {
       // The target measures visible ink on the longest side of the silhouette.
-      silhouetteExtent: scaleBar.width * silhouetteScaleBarPercent / 100,
-      tokenWidth: scaleBar.width * tokenScaleBarPercent / 100,
+      silhouetteExtent: icon,
+      tokenWidth: counter,
       modeFor: family => representation ? representation[family]?.[level - 1] ?? "icon" : legacyMode
     };
   }

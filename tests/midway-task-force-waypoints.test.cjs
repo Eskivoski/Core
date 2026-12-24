@@ -78,7 +78,7 @@ test("Midway Task Force controls submit naval orders from grouped counters in Ch
     }
 
     const us = await visit("us", false);
-    const visualGroup = "2 ships · United States · Enterprise";
+    const visualGroup = "TF 16 · 2 ships · United States · Enterprise";
     await us.pick(visualGroup, "enterprise");
     assert.equal(await us.act("navalCreate").count(), 0);
     assert.equal(await us.act("navalCourse").count(), 0);

@@ -34,10 +34,18 @@ function loadHistoricalInset(data, id, readImage) {
 
 function resolveMapRepresentation(data, id) {
   const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
-  assert.ok(record(data) && Object.keys(data).length === 3, "Invalid map representation");
+  assert.ok(record(data) && Object.keys(data).every(key =>
+    ["schemaVersion", "scenarioId", "families", "symbolSizes"].includes(key)), "Invalid map representation");
   assert.equal(data.schemaVersion, 1, "Unsupported map representation schema");
   assert.equal(data.scenarioId, id, "Map representation scenario ID does not match manifest");
   assert.ok(record(data.families), "Invalid map representation families");
+  if (data.symbolSizes !== undefined) {
+    assert.ok(record(data.symbolSizes), "Invalid map symbol sizes");
+    for (const [kind, pixels] of Object.entries(data.symbolSizes)) {
+      assert.ok(["icon", "counter"].includes(kind) && Number.isFinite(pixels) && pixels > 0,
+        "Invalid map symbol size: " + kind);
+    }
+  }
   return Object.fromEntries(Object.entries(data.families).map(([family, ranges]) => {
     assert.match(family, identifier, "Invalid map representation family");
     assert.ok(Array.isArray(ranges), "Invalid map representation ranges: " + family);
@@ -209,6 +217,7 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
     scenario.navalVisuals = resolveNavalVisuals(optional(navalPriorityPath), deployment.surface, registry);
   }
   if (mapRepresentation !== undefined) scenario.mapRepresentation = mapRepresentation;
+  if (representation?.symbolSizes) scenario.mapSymbolSizes = representation.symbolSizes;
   if (inset !== undefined) {
     scenario.historicalInset = loadHistoricalInset(inset, id, () => read(scenarioDirectory + "historical-inset.svg"));
   }

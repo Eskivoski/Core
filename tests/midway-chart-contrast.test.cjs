@@ -34,6 +34,9 @@ async function rooms(t) {
     Object.assign(s.bases.yorktown, { pos: { x: 125, y: 94 }, deck: 82, disabledUntil: 22.25 });
     s.bases.hornet.pos = { x: 139, y: 103 };
     s.bases.akagi.pos = { x: 151, y: 98 };
+    // Force a real crossing independently of counter size and screen width.
+    const patrol = Object.values(s.flights).find(g => g.side === "us" && g.state === "air");
+    for (const element of patrol.elements) element.pos = { ...s.bases.yorktown.pos };
     s.events.us.unshift({ key: "evHitClosed", args: ["Yorktown", 1], side: "us", unit: "yorktown", time: 12 });
     if (name === "replay") {
       const first = { ...save.history[0], time: 12, ships: Object.values(s.bases) };
@@ -62,10 +65,16 @@ function instrument(source) {
   let labels, paintOrder;
   ctx.fillText = function (text, x, y, ...args) {
     const m = this.measureText(text);
+    // Counter labels are drawn in local coordinates and may be condensed.
+    // Compare their projected bounds with the chart's coordinate labels.
+    const { a, d, e, f } = this.getTransform();
+    const sx = a * (m.width && args[0] ? Math.min(1, args[0] / m.width) : 1);
+    x = x * a + e;
+    y = y * d + f;
     labels.push({ text, x, y, font: this.font,
-      left: Math.floor(x - m.actualBoundingBoxLeft), top: Math.floor(y - m.actualBoundingBoxAscent),
-      right: Math.ceil(x + m.actualBoundingBoxRight), bottom: Math.ceil(y + m.actualBoundingBoxDescent) });
-    return fillText.call(this, text, x, y, ...args);
+      left: Math.floor(x - sx * m.actualBoundingBoxLeft), top: Math.floor(y - d * m.actualBoundingBoxAscent),
+      right: Math.ceil(x + sx * m.actualBoundingBoxRight), bottom: Math.ceil(y + d * m.actualBoundingBoxDescent) });
+    return fillText.apply(this, arguments);
   };
   window.chartSample = () => ({
     camera, labels, selected: [...selection], draft, mode, marked, reportFilter, replayView, replayIndex, replayCursor,
@@ -278,7 +287,8 @@ test("Midway chart contrast changes only the presentation in play and replay",
       await page.locator("#map-center").press("Enter");
       const detail = await compare("detail", "us");
       assert.deepEqual(detail.selected, ["yorktown"]);
-      assert(detail.labels.some(l => l.text === "CV-5"));
+      assert(detail.labels.some(l => l.text === "Yorktown"));
+      assert(detail.labels.some(l => l.text === "TF 17"));
       await page.locator('#actions [data-key="route"]').press("Enter");
       await page.locator("#map").click({ position: { x: 60, y: 70 } });
       await page.mouse.move(0, 0);
