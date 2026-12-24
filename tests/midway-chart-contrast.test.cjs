@@ -81,7 +81,8 @@ function instrument(source) {
     time: (replayFrame() ?? game).time, width: canvas.width, height: canvas.height,
     marks: sprites.map(sprite => {
       const { id, kind, p, bounds, unit, airOverlay, onAnchor } = sprite;
-      return { id, kind, p, bounds, profile: unit?.counter?.profile, airOverlay, onAnchor, order: paintOrder.get(sprite) };
+      return { id, kind, p, bounds, profile: unit?.counter?.profile, family: sprite.family,
+        airOverlay, onAnchor, order: paintOrder.get(sprite) };
     }),
     description: mapView.textContent, heading: $("map-mode").textContent, urgent: $("urgent-text").textContent,
     fleet: $("fleet").innerText, contacts: $("contacts").innerText, feedback: $("feedback").textContent
@@ -143,6 +144,12 @@ function checkLayout({ marks, width, height, labels }, side) {
       const b = second.bounds;
       if (a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y) continue;
       const pair = first.id + " / " + second.id;
+      // Separate ships may overlap, including opposing fleets in the combined replay.
+      if (first.family === "naval" && second.family === "naval") {
+        assert(first.onAnchor && second.onAnchor, pair);
+        assert.notEqual(first.order, second.order, pair);
+        continue;
+      }
       assert(first.airOverlay || second.airOverlay, "Unexpected overlap: " + pair);
       if (first.airOverlay && second.airOverlay) {
         assert(first.onAnchor && second.onAnchor, pair);

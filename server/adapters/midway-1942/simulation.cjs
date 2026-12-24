@@ -106,6 +106,7 @@ function createSimulation(scenario) {
       "Midway mission rules require a valid Zero versus Catalina factor and cap");
   }
   const clientConfig = {
+    ...(balance.contactMemoryMinutes && { contactMemoryMinutes: balance.contactMemoryMinutes }),
     ...(rulesVersion > 1 ? { rulesVersion } : {}),
     objectives: { fullMinutes: objectives.fullMinutes, demoMinutes: objectives.demoMinutes },
     map: {
@@ -133,12 +134,19 @@ function createSimulation(scenario) {
     createTaskForces: options => createTaskForces({ ...options,
       navalPriority: id => scenario.navalVisuals?.get(id)?.priority }),
     configuration: { rulesVersion: scenario.manifest.rulesVersion, map: clientConfig.map, navalReturnPoints, objectives, types: serverTypes,
-      surface: balance.surface, airCombat: balance.airCombat, patrol } });
+      contactMemoryMinutes: balance.contactMemoryMinutes, surface: balance.surface, airCombat: balance.airCombat, patrol } });
   // Only the client gets the validated presentation layers. Keep the engine
   // map and the original definition (including an absent chart) intact.
   if (map.chart) clientConfig.map = { ...clientConfig.map, chart: map.chart };
   if (scenario.mapRepresentation !== undefined) clientConfig.mapRepresentation = scenario.mapRepresentation;
   if (scenario.mapSymbolSizes) clientConfig.mapSymbolSizes = scenario.mapSymbolSizes;
+  // Share the two surface palettes without exposing any deployment entries.
+  const palettes = {};
+  for (const { id, side } of deployment.surface) {
+    const profile = scenario.counters?.get(id)?.profile;
+    if (profile && id !== "midway") palettes[side] ??= { face: profile.face, ink: profile.ink };
+  }
+  if (Object.keys(palettes).length) clientConfig.surfacePalettes = palettes;
   if (scenario.historicalInset !== undefined) clientConfig.historicalInset = scenario.historicalInset;
 
   return {

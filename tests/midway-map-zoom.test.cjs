@@ -206,6 +206,10 @@ async function checkZoomControls(page, touch) {
     return bar;
   }
   const initialBar = await checkScale(0);
+  const plus = await page.locator("#zoom-in").boundingBox();
+  const minus = await page.locator("#zoom-out").boundingBox();
+  assert(plus && minus && plus.x + plus.width <= minus.x && plus.y === minus.y,
+    "Zoom in (+) appears to the left of zoom out (−) on the same row");
   const longLabel = "Nautical miles along the current chart scale";
   await page.evaluate(label => window.setScaleLabel(label), longLabel);
   assert.deepEqual(await page.evaluate(() => window.readScale()), { ...initialBar, label: longLabel });

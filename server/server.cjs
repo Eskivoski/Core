@@ -475,7 +475,7 @@ function visibleState(room, side) {
   const contacts = Object.values(intel).map(c => {
     const id = contactId(room, side, c.id);
     return [id, { ...fields(c, ["kind", "pos", "label", "source", "seen", "live", "velocity", "unitType",
-      "heading", "number", "maxSpeed", "damage", "closed", "assessedAt", "sunk", "sunkAt",
+      "observedClass", "heading", "number", "maxSpeed", "damage", "closed", "assessedAt", "sunk", "sunkAt",
       "eliminated", "observedLosses", "initialCount"]),
       airGroup: c.airGroup ? contactId(room, side, "group:" + c.airGroup) : undefined, id }];
   });
@@ -519,8 +519,7 @@ function capture(room) {
     })),
     heading: g.elements.find(e => e.status === "air")?.heading ?? 0
   }));
-  const contacts = Object.fromEntries(sides.map(side => [side, Object.values(game.intel[side])
-    .filter(c => c.kind === "naval" || c.sunk || c.eliminated || game.time - c.seen < M.MEMORY)
+  const contacts = Object.fromEntries(sides.map(side => [side, M.visibleContacts(Object.values(game.intel[side]), game.time)
     .map(c => ({ ...c, pos: { ...c.pos } }))]));
   const frame = { time: game.time, ships, flights, contacts, midwayIntel: { ...game.midwayIntel } };
   if (game.taskForces) frame.taskForces = sides.flatMap(side => M.taskForces.view(game, side));

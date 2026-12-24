@@ -79,6 +79,12 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   const SCALE = 3;
   const RADAR = 45;
   const MEMORY = 30;
+  const contactMinutes = kind => configuration.contactMemoryMinutes?.[kind] ?? MEMORY;
+  const currentContact = (c, time) => c.seen <= time && time - c.seen < contactMinutes(c.kind);
+  // Keep the underlying intelligence for reports and mission prerequisites.
+  // Confirmed losses are records, never actionable sightings.
+  const visibleContacts = (contacts, time) =>
+    contacts.filter(c => c.sunk || c.eliminated || currentContact(c, time));
   const NAVAL_IDENTIFICATION = 2;
   const RESERVE = 5;
   const carrierCapacity = b => CARRIER_CAPACITY[b?.id] ?? Infinity;
@@ -552,7 +558,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
 
   function contactFor(s, side, id) {
     const contact = s.intel[side][id];
-    return contact && !contact.sunk && !contact.eliminated && s.time - contact.seen < MEMORY ? contact : undefined;
+    return contact && !contact.sunk && !contact.eliminated && currentContact(contact, s.time) ? contact : undefined;
   }
 
   function canShadow(s, cruiser, id) {
@@ -596,7 +602,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   // END SERVER SIMULATION
 
   function known(s, side) {
-    return Object.values(s.intel[side]).filter(c => !c.sunk && !c.eliminated && s.time - c.seen < MEMORY);
+    return Object.values(s.intel[side]).filter(c => !c.sunk && !c.eliminated && currentContact(c, s.time));
   }
 
   function navalStrikeUnlocked(s, side) {
@@ -1932,6 +1938,15 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     const sighting = record(s, side, ship.id, "naval", ship.pos,
       identified ? ship.name : null, "visual", identified ? ship.kind : null);
     sighting.visualSince = visualSince;
+    // Classification is display intelligence only. Keep targeting, damage
+    // assessment and the identification report on the full observation clock.
+    if (draftFlight && !identified) {
+      if (visualSince != null && s.time - visualSince >= NAVAL_IDENTIFICATION / 2) {
+        sighting.observedClass = ship.kind;
+      } else {
+        sighting.observedClass ??= "vessel";
+      }
+    }
     if (!identified) return;
     sighting.maxSpeed = ship.speed;
     updateDamage(s, sighting, ship);
@@ -1966,10 +1981,11 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     const delta = last ? s.time - last.seen : 0;
     const velocity = delta > 0 && delta <= STEP * 1.01 ?
       { x: (pos.x - last.pos.x) / delta, y: (pos.y - last.pos.y) / delta } : { x: 0, y: 0 };
-    const first = !last || delta >= MEMORY;
+    const first = !last || !currentContact(last, s.time);
     const heading = Math.hypot(velocity.x, velocity.y) > .01 ? Math.atan2(velocity.y, velocity.x) : last?.heading ?? 0;
     const sighting = s.intel[side][id] = { ...last, id, kind, pos: copy(pos), label: label || last?.label, source, seen: s.time, live: true, velocity,
       unitType: unitType || last?.unitType, heading };
+    if (first || unitType) delete sighting.observedClass;
     if (airGroup) {
       const numbers = s.airContactNumbers[side];
       if (!numbers.has(airGroup)) numbers.set(airGroup, numbers.size + 1);
@@ -2715,6 +2731,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   // END SERVER SIMULATION
 
   const api = { aboard, carrierCapacity, inZone, inMap, distance, other, TYPES, RADAR, MEMORY, LIMIT, DEMO_LIMIT, SCALE,
+    contactMinutes, contactFor, visibleContacts,
     MAP, ZONES, PATROL_RADIUS, runwayCount, visualScouts, installationsPercent, shipVisualRange, canShadow,
     waveReturnGroups, patrolStart, setOpeningPatrol, facility, reachable, rendezvous, getPosition, coursePlan,
     validCourses, routeRisk, strikeNeedsContact, navalStrikeUnlocked, canAttackMidway, validOrder, canFollow, inCombat,

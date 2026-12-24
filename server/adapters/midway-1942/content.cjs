@@ -6,6 +6,19 @@ const sides = Object.freeze(["jp", "us"]);
 const overrideFields = new Set(["speed", "sea", "air", "fuel", "service"]);
 const instances = deployment => [...deployment.surface, ...deployment.groups];
 
+function normalizeBalance(balance) {
+  const minutes = balance.contactMemoryMinutes;
+  if (minutes === undefined) return;
+  assert.ok(minutes && Object.getPrototypeOf(minutes) === Object.prototype, "Invalid contactMemoryMinutes");
+  for (const [family, value] of Object.entries(minutes)) {
+    assert.ok(["air", "naval"].includes(family) && Number.isSafeInteger(value) && value > 0,
+      "Invalid contactMemoryMinutes." + family);
+    // Explicit legacy defaults must resolve to the original save definition.
+    if (value === 30) delete minutes[family];
+  }
+  if (!Object.keys(minutes).length) delete balance.contactMemoryMinutes;
+}
+
 function loadArtwork(types, read) {
   function art(file) {
     const shape = read(file).match(/<path\b[^>]*\bd="([Mm][0-9A-Za-z.,\s-]+)"/)?.[1];
@@ -46,4 +59,4 @@ function validateDefinition({ manifest, map, objectives }) {
   }
 }
 
-module.exports = { sides, instances, overrideFields, loadArtwork, validateDefinition };
+module.exports = { sides, instances, overrideFields, loadArtwork, validateDefinition, normalizeBalance };

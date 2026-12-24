@@ -132,6 +132,7 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
   }
   const deployment = loadAsset(manifest.deployment);
   const balance = loadAsset(manifest.balance);
+  content.normalizeBalance?.(balance);
   const map = loadAsset(manifest.map);
   if (Object.hasOwn(map, "chart")) validateChart(map);
   const objectives = loadAsset(manifest.objectives);
