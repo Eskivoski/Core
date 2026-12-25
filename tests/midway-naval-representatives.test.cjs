@@ -200,10 +200,23 @@ test("Midway paints one surface counter per visible group or Task Force in live 
       await counter(page, hornet, "hornet", 3, 1);
       await shot(page, "live-us-" + width);
       const button = page.getByRole("button", { name: hornet, exact: true });
+      const [card, map] = await Promise.all([button.boundingBox(), page.locator("#map").boundingBox()]);
+      const position = { x: card.x - map.x + card.width / 2, y: card.y - map.y + card.height / 2 };
       if (mobile) {
-        const [card, map] = await Promise.all([button.boundingBox(), page.locator("#map").boundingBox()]);
-        await page.locator("#map").tap({ position: { x: card.x - map.x + card.width / 2, y: card.y - map.y + card.height / 2 } });
+        await page.locator("#map").tap({ position });
       } else {
+        const preview = page.locator("#map-preview");
+        await page.locator("#map").hover({ position });
+        await preview.waitFor({ timeout: 3000 });
+        assert.match(await preview.innerText(), /TF 1/);
+        assert.deepEqual((await preview.locator(".preview-row span").allTextContents()).sort(),
+          ["Enterprise", "Hornet", "Yorktown"]);
+        assert.equal(await preview.evaluate(el => getComputedStyle(el).pointerEvents), "none");
+        if (output) await page.locator(".map-viewport").screenshot({ path: path.join(output, "task-force-preview.png") });
+        await page.locator("#map").click({ position });
+        await page.locator("#stack-picker[open]").waitFor();
+        assert.ok(await preview.isHidden());
+        await page.locator("#stack-close").click();
         await button.focus();
         await button.press("Enter");
       }

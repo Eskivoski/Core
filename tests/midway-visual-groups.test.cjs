@@ -7,11 +7,23 @@ const { test } = require("node:test");
 const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "../interface/web/interface.js"), "utf8");
-const { createMapViewport, mapScaleBar, midwayVisualGroups } =
+const { createMapViewport, mapScaleBar, midwayVisualGroups, hoverContacts } =
   vm.runInNewContext(source + "\nEskivoskiInterface");
 
 const ship = (id, x, side = "us", y = 0) => ({ id, side, pos: { x, y }, hp: 100, route: [] });
 const frame = ships => ({ ships, flights: [], contacts: { us: [], jp: [] } });
+
+test("Hover neighborhoods use visible reports of one family and never return underlying units", () => {
+  const report = (id, x, percent) => ({ id, enemy: "jp", contactKind: "naval", bounds: {}, p: { x, y: 1 },
+    symbol: { name: "Vessel", percent }, unit: { name: "Hidden carrier" } });
+  const a = report("a", 0, 31), b = report("b", 44, 80), c = report("c", 88, 14), d = report("d", 132, 90);
+  const markers = [d, a, b, c, { ...report("unpainted", 30, 50), bounds: null },
+    { ...report("air", 40, 100), contactKind: "air" }, { ...report("us", 43, 82), enemy: "us" }];
+  const group = (target, width) => Array.from(hoverContacts(markers, target, { width }));
+  assert.deepEqual(group(a, 100), [b.symbol, a.symbol, c.symbol]);
+  assert.deepEqual(group(d, 100), [d.symbol]);
+  assert.deepEqual(group(a, 90), [a.symbol]);
+});
 const zoomOut = (viewport, redraw) => viewport.zoomByStep(-1, () => {
   viewport.reset();
   redraw();
