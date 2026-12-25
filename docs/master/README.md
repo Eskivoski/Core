@@ -2,9 +2,9 @@
 
 **M42-E01 · Master 5.6.4 (working copy) · 25 December 2026** · [Previous snapshot 5.6.3](https://github.com/Eskivoski/Core/tree/master-v5.6.3/docs/master) · [5.6.3 PDF and Markdown](https://github.com/Eskivoski/Core/releases/tag/master-v5.6.3)
 
-**[Laboratory](https://eskivoski.infotec.cc/)** · Verified on 25 December at 00:58 UTC with [Core #155](https://github.com/Eskivoski/Core/pull/155). Midway includes [46 px off-map counters](GAME.md#off-map-counters) and the [contact display](GAME.md#enemy-contacts).
+**[Laboratory](https://eskivoski.infotec.cc/)** · [Core `a24709122`](BASELINE.md) · Verified on 25 December at 11:02 UTC. The same package serves demo, full games against the computer and two-player games.
 
-**Merged, awaiting deployment** · [Core #156](https://github.com/Eskivoski/Core/pull/156) introduces [compact game and map headers](GAME.md#compact-headers). The lab still uses the earlier controls.
+**Now live.** [Core #156](https://github.com/Eskivoski/Core/pull/156) moves contrast, notes and aircraft silhouettes above the chart and keeps the clock visible in the [compact header](GAME.md#compact-headers). [Core #158](https://github.com/Eskivoski/Core/pull/158) removes the dotted texture from [aircraft panel counters](GAME.md#off-map-counters). The naval finish and map symbols are unchanged.
 
 **Next step.** Complete four human solo games across demo and AI and one two-player game on separate networks. Keep the results separate from the automated checks.
 

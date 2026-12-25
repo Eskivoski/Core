@@ -2,11 +2,13 @@
 
 **Human acceptance is open.** Use the [installed revision](BASELINE.md) for all five runs. Keep it fixed while two people are playing. Record blockers before adding features.
 
-## Next deployment
+## Next human checks
 
-**Release operator, once authorized.** Package [the merged header change](BASELINE.md#merged-header-changes) with the pinned Website and Library revisions. Verify the backup and rehearse recovery on copies. After activation compare saves and public assets, run the [header checks](PLAYTEST.md#header-checks) and refresh the release matrix. Keep the five human results separate from automated evidence.
+**Playtesters.** Check [the headers and aircraft counters](PLAYTEST.md#interface-checks) on desktop and a physical phone. Record the side, device and viewport width if the clock wraps, a control is hard to reach or a counter is difficult to read. Continue with the four solo runs and the two-person run on separate networks.
 
 ## Completed in the lab
+
+[Core #156](GAME.md#compact-headers) and [Core #158](GAME.md#off-map-counters) shipped in [one package](BASELINE.md#last-deployed-checks). The compact controls and smooth aircraft faces are available together.
 
 [Core #155](GAME.md#off-map-counters) sets panel, picker and dialog counters to 46 px across the shared interfaces. Midway is the only scenario served in the lab.
 
