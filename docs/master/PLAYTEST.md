@@ -2,11 +2,17 @@
 
 For demo and full AI games, first follow [solo acceptance](MODES.md) as each side. Use the same incident fields and replace the guest with computer observations. Mark invitations and mutual consent as inapplicable. Record completion independently for all five runs.
 
+**All modes from #155.** At desktop and mobile widths, select a ship, expand its aircraft, multi-select two groups and inspect the stack and organization dialogs. Check the [46 px faces](GAME.md#off-map-counters), full accessible names and split numbers.
+
+## Header checks
+
+**Only on builds containing [#156](GAME.md#compact-headers).** Check the two mobile rows and visible clock. In play and pause, toggle contrast, create and reopen a note, inspect an aircraft and try zoom in, zoom out and reset. Confirm the scale and right-drag distance on desktop. Check language, controls, help and the lobby emblem. In solo play change speed. With two players, verify the host invitation from setup, fixed speed and the request, withdrawal and acceptance of a pause.
+
 ## Two-player game
 
 **Open.** Use two people, two accounts and distinct networks. Reserve more than two hours. An earlier decisive finish should be documented. Keep the revision fixed throughout the run. Use the actual lab at [Eskivoski Games](https://eskivoski.infotec.cc/). Do not publish account names, addresses, tokens, invitation links or private logs.
 
-**In the #153 lab build.** Verify plus on the left, pan across a group, and check centering. Compare radar, bow, class and name against each side’s reports. Lose contact, check freshness and confirm expiry in the list and on the map. Rewind to confirm the report survives.
+**From #153 onward.** Verify plus on the left, pan across a group, and check centering. Compare radar, bow, class and name against each side’s reports. Lose contact, check freshness and confirm expiry in the list and on the map. Rewind to confirm the report survives.
 
 ## Checklist
 

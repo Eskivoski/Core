@@ -2,11 +2,13 @@
 
 **Human acceptance is open.** Use the [installed revision](BASELINE.md) for all five runs. Keep it fixed while two people are playing. Record blockers before adding features.
 
-## Awaiting panel review
+## Next deployment
 
-Check [off-map counters](GAME.md#off-map-counters) at desktop and mobile widths. Select a ship, expand its aircraft, multi-select two groups and inspect the stack and organization dialogs. Verify 46 px faces, full accessible names and legible split numbers. Check air group choices in the historical client at each zoom. Keep deployment separate.
+**Release operator, once authorized.** Package [the merged header change](BASELINE.md#merged-header-changes) with the pinned Website and Library revisions. Verify the backup and rehearse recovery on copies. After activation compare saves and public assets, run the [header checks](PLAYTEST.md#header-checks) and refresh the release matrix. Keep the five human results separate from automated evidence.
 
 ## Completed in the lab
+
+[Core #155](GAME.md#off-map-counters) sets panel, picker and dialog counters to 46 px across the shared interfaces. Midway is the only scenario served in the lab.
 
 [Core #153 and Library #36](BASELINE.md#deployed-contact-changes) passed the deployment checks. Check the [contact examples](GAME.md#enemy-contacts) in the next human games. Track the historical IC 004 discrepancy independently.
 

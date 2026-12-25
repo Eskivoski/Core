@@ -12,13 +12,13 @@
 | 5.6.1 | [Core #148](https://github.com/Eskivoski/Core/pull/148) hides ten buttons. Right-drag measurement remains available. | Controls retained in 5.6.2. |
 | 5.6.2 | [Core #150](https://github.com/Eskivoski/Core/pull/150) allows overlap during deployment. Naval stacks start in play. | Superseded by #152 in the lab. |
 | 5.6.3 | [Core #152](https://github.com/Eskivoski/Core/pull/152) fixes symbol sizes. [Core #153](https://github.com/Eskivoski/Core/pull/153) and [Library #36](https://github.com/Eskivoski/Library/pull/36) update contacts and navigation. | The snapshot predates the #153 deployment. |
-| 5.6.4 working copy | Records #153 and Library #36 in the lab. Adds [compact panel counters](GAME.md#off-map-counters). | Panel change under review, outside the lab. |
+| 5.6.4 working copy | [#155 panel counters](GAME.md#off-map-counters) and [#156 compact headers](GAME.md#compact-headers). | #155 verified in the lab on 25 December. #156 merged and awaiting deployment. |
 
 The portable edition consolidates the operative decisions and priorities. The original Spanish working records, historical sketches and raw test logs remain outside the public repositories. This is a curated working edition, not a verbatim translation of the historical annexes. The new documentation does not change the simulation, rules, saved games or lab.
 
 ## Public checkpoints
 
-- The archived 5.7 icon experiment was reverted by [Core #147](https://github.com/Eskivoski/Core/pull/147), [Library #33](https://github.com/Eskivoski/Library/pull/33) and [Website #39](https://github.com/Eskivoski/Website/pull/39). Use 5.6.3 for the deployed controls, naval counters and aircraft icons.
+- The archived 5.7 icon experiment was reverted by [Core #147](https://github.com/Eskivoski/Core/pull/147), [Library #33](https://github.com/Eskivoski/Library/pull/33) and [Website #39](https://github.com/Eskivoski/Website/pull/39). Use the [release matrix](BASELINE.md) for the deployed controls, naval counters and aircraft icons.
 
 - [Core #138](https://github.com/Eskivoski/Core/pull/138) restored starting positions. [#139](https://github.com/Eskivoski/Core/pull/139) fixed appointments. [#140](https://github.com/Eskivoski/Core/pull/140) grouped visible aircraft. [#141](https://github.com/Eskivoski/Core/pull/141) finished optional air counters.
 - [Core #142](https://github.com/Eskivoski/Core/pull/142) and [Library #29](https://github.com/Eskivoski/Library/pull/29) supplied the inset. [Core #143](https://github.com/Eskivoski/Core/pull/143) preserved part numbers and updated regression tests.
