@@ -13,6 +13,12 @@ const parent = "yorktown-wildcat-1", child = parent + "d1";
 const service = "yorktown-sbd-1", launch = "midway-buffalo-1";
 const delayed = "yorktown-wildcat-2";
 
+// Keep the same offsets from Midway when the scenario chart grows.
+function scenePoint(s, x, y) {
+  const center = s.bases.midway.pos;
+  return { x: center.x + x - 137.5, y: center.y + y - 100 };
+}
+
 async function rooms(t) {
   const server = await fixture(t, { legacyPresentation: true });
   const cookie = await server.login("host");
@@ -33,8 +39,8 @@ async function rooms(t) {
     s.time = 12;
     save.paused = true;
     save.pauseReason = "manual";
-    Object.assign(s.bases.yorktown, { pos: { x: 125, y: 94 }, deck: 82, disabledUntil: 22.25 });
-    Object.assign(s.bases.akagi, { pos: { x: 128, y: 108 }, deck: 64, disabledUntil: 35 });
+    Object.assign(s.bases.yorktown, { pos: scenePoint(s, 125, 94), deck: 82, disabledUntil: 22.25 });
+    Object.assign(s.bases.akagi, { pos: scenePoint(s, 128, 108), deck: 64, disabledUntil: 35 });
     // Keep the legacy deadline scene independent of the opening patrol paths.
     for (const flight of Object.values(s.flights)) if (flight.state === "air") {
       Object.assign(flight, { state: "ready", elements: [] });
@@ -45,10 +51,10 @@ async function rooms(t) {
     const g = s.flights[parent];
     // An old launch deadline must not appear on an airborne counter.
     Object.assign(g, { state: "air", count: 7, until: 42, sorties: 1 });
-    g.elements = [{ id: parent + "-1", group: parent, status: "air", ...chartFlightFields(save, g), pos: { x: 149, y: 106 },
+    g.elements = [{ id: parent + "-1", group: parent, status: "air", ...chartFlightFields(save, g), pos: scenePoint(s, 149, 106),
       heading: .8, count: 7, fuel: 80, kind: "patrol", route: [], returning: false, engagement: null }];
     s.flights[child] = { ...g, id: child, name: { ...g.name, diverted: true }, home: "hornet", base: "hornet",
-      initial: 6, count: 6, elements: [{ ...g.elements[0], id: child + "-1", group: child, count: 6, pos: { x: 152, y: 87 } }] };
+      initial: 6, count: 6, elements: [{ ...g.elements[0], id: child + "-1", group: child, count: 6, pos: scenePoint(s, 152, 87) }] };
     if (phase === "replay") {
       const frame = {
         ...save.history[0], time: s.time, ships: Object.values(s.bases),
@@ -150,8 +156,8 @@ const overlap = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.
 
 function checkLayout(view) {
   const occupied = [...view.furniture];
-  for (const { bounds } of view.marks) if (bounds) {
-    assert(!occupied.some(box => overlap(box, bounds)));
+  for (const { id, bounds } of view.marks) if (bounds) {
+    assert(!occupied.some(box => overlap(box, bounds)), JSON.stringify({ id, bounds, other: occupied.find(box => overlap(box, bounds)) }));
     occupied.push(bounds);
   }
   for (const c of view.cards) {
@@ -342,7 +348,7 @@ test("Midway zoom keeps projected counters and simulation deadlines legible in p
             assert(ship.height >= 100);
             assert.deepEqual(lines(ship), ["CV-5", "TF 17", "Cubierta 10:15"]);
           }
-          assert(Math.abs(view.marks.find(m => m.id === "yorktown").world.x - 125) < 1e-8);
+          assert(Math.abs(view.marks.find(m => m.id === "yorktown").world.x - (rulesVersion === 4 ? 180 : 125)) < 1e-8);
           assert(!view.cards.some(c => c.id !== "yorktown" && lines(c).some(l => l.includes(":"))));
         }
         const deck = card(await select(page, service), "yorktown");

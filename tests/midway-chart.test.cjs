@@ -8,7 +8,7 @@ const { runInNewContext } = require("node:vm");
 const { loadScenario } = require("../server/scenario-content.cjs");
 const { createSimulation } = require("../server/adapters/midway-1942/simulation.cjs");
 const { definitionFor } = require("../server/room-format.cjs");
-const { variant, synthetic, temporary } = require("./scenario-fixture.cjs");
+const { copyMidwayContent, midway, synthetic, temporary } = require("./scenario-fixture.cjs");
 
 class Path {
   points = [];
@@ -204,13 +204,14 @@ test("the optional chart draws against the current camera and preserves measurem
 });
 
 function sample(t) {
-  const root = variant(temporary(t), "map", 1, 2);
-  const file = path.join(root, "scenarios", synthetic, "map.json");
+  // Keep the installed ruleset and scenario identity paired, including 5/4.
+  const root = copyMidwayContent(temporary(t));
+  const file = path.join(root, "scenarios", midway, "map.json");
   const data = JSON.parse(readFileSync(file));
   delete data.chart;
   return changes => {
     writeFileSync(file, JSON.stringify({ ...data, ...changes }));
-    return loadScenario(root, synthetic);
+    return loadScenario(root, midway);
   };
 }
 
@@ -234,7 +235,7 @@ test("a visual edit alone identifies a revision and projects only public map fie
   assert.deepEqual(first.manifest, second.manifest);
   assert.notDeepEqual(definitionFor(first), before);
   assert.notDeepEqual(definitionFor(second), definitionFor(first));
-  const extra = load({ chart: descriptor, internal: "hidden", anchor: { ...anchor, note: "hidden" } });
+  const extra = load({ chart: descriptor, internal: "hidden", anchor: { ...plain.map.anchor, note: "hidden" } });
   assert.deepEqual(publicMap(extra), { ...publicMap(plain), chart: descriptor });
 });
 
