@@ -134,7 +134,21 @@ function createSimulation(scenario) {
     assert.ok([factor, cap].every(value => Number.isFinite(value) && value >= 0 && value <= 1),
       "Midway mission rules require a valid Zero versus Catalina factor and cap");
   }
+  const { japaneseAI } = balance;
+  if (japaneseAI !== undefined) {
+    assert.ok(distanceFuel && capacityUnit === "aircraft" && japaneseAI &&
+      [japaneseAI.openingMinutes, japaneseAI.openingGroupLimit, japaneseAI.navalReportMinutes]
+        .every(value => Number.isSafeInteger(value) && value > 0),
+      "Invalid Midway computer strike policy");
+    const roles = japaneseAI.midwayStrikeByOrigin;
+    const carriers = deployment.surface.filter(b => b.side === "jp" && units[b.typeId].kind === "carrier");
+    assert.ok(roles && Object.keys(roles).length === carriers.length && carriers.every(b =>
+      Object.hasOwn(roles, b.id) && ["val", "kate"].includes(roles[b.id]) &&
+      deployment.groups.some(g => g.base === b.id && units[g.typeId].key === roles[b.id])),
+      "Missing or invalid Japanese carrier assignment");
+  }
   const clientConfig = {
+    ...(japaneseAI && { japaneseReserveHelp: true }),
     ...(coordinatedStrike && { coordinatedStrike }),
     ...(distanceFuel && { distanceFuel, airCombat: { fighterAmmoMinutes: airCombat.fighterAmmoMinutes } }),
     ...(balance.contactMemoryMinutes && { contactMemoryMinutes: balance.contactMemoryMinutes }),
@@ -165,7 +179,7 @@ function createSimulation(scenario) {
   const engine = createMidwayEngine({ units, deployment, computerFactory, flightOperations, formationRoute,
     createTaskForces: options => createTaskForces({ ...options,
       navalPriority: id => scenario.navalVisuals?.get(id)?.priority }),
-    configuration: { coordinatedStrike, distanceFuel, rulesVersion: scenario.manifest.rulesVersion, map: clientConfig.map, navalReturnPoints, objectives, types: serverTypes,
+    configuration: { japaneseAI, coordinatedStrike, distanceFuel, rulesVersion: scenario.manifest.rulesVersion, map: clientConfig.map, navalReturnPoints, objectives, types: serverTypes,
       contactMemoryMinutes: balance.contactMemoryMinutes, surface: balance.surface, airCombat: balance.airCombat, patrol } });
   // Only the client gets the validated presentation layers. Keep the engine
   // map and the original definition (including an absent chart) intact.

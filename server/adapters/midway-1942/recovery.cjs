@@ -250,6 +250,18 @@ function validCoordinated(room, engine) {
       (g.order?.coordination && point(e.posOrder))));
 }
 
+function validComputerReadiness(room, policy, engine) {
+  const s = room.state;
+  const computerSide = room.mode === "pvp" ? null : engine.other(room.hostSide);
+  if (s.computerSide !== computerSide) return false;
+  return Object.values(s.flights).every(g => {
+    if (!Object.hasOwn(g, "navalReadyAt")) return true;
+    return computerSide === "jp" && g.side === "jp" && g.state === "ready" && !g.order &&
+      g.count > 0 && ["val", "kate"].includes(g.type) && policy.midwayStrikeByOrigin[g.origin] !== g.type &&
+      Number.isFinite(g.navalReadyAt) && g.navalReadyAt >= 0 && g.navalReadyAt <= s.time + 6;
+  });
+}
+
 function createRecovery(scenario, engine, validateOrganization) {
   const legacyCompatible = supportsLegacy(scenario);
   return (room, legacy) => {
@@ -269,6 +281,9 @@ function createRecovery(scenario, engine, validateOrganization) {
     if ((!validateOrganization && (Object.hasOwn(room.state, "taskForces") ||
         Object.hasOwn(room.state, "nextTaskForce"))) || !engine.taskForces.valid(room.state, sides)) {
       throw new Error("Invalid Midway task forces");
+    }
+    if (scenario.balance.japaneseAI && !validComputerReadiness(room, scenario.balance.japaneseAI, engine)) {
+      throw new Error("Invalid Midway computer side or naval reserve preparation");
     }
     if (engine.coordination && !validCoordinated(room, engine)) throw new Error("Invalid coordinated strike");
     if (engine.aircraftCapacity && !validDeckLoads(room.state, engine)) throw new Error("Invalid Midway aircraft inventory");

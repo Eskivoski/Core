@@ -1,12 +1,73 @@
 "use strict";
 
 module.exports = ({
-  distanceFuel, interceptionFuel, timeLimit, RESERVE, TYPES, INTERCEPT, LAUNCH, advanceBase, assignedHome, canFollow, clamp, compatibleLandingBase,
+  japaneseAI, aboard, carrierCapacity, distanceFuel, interceptionFuel, timeLimit, RESERVE, TYPES, INTERCEPT, LAUNCH, advanceBase, assignedHome, canFollow, clamp, compatibleLandingBase,
   distance, facility, hasLandingSpace, holdingStrike, inCombat, known, landingPlan, launchCanReach, lead, log,
   navalReference, order, other, pendingStrike, reachable, retargetWave, returnWave, routeRisk, sectorPoint,
   setCourse, targetElement, validOrder, visualScouts, waveGroups, waveReturnGroups, draftFlight, flightEstimate,
   flightPerformance, withReserve, flightBudget, flightPlan
 }) => {
+  // Assignment follows the carrier of origin, even after a diversion. Scouts
+  // have separate runtime types and never become reserve torpedo bombers.
+  const raidGroup = g => japaneseAI && g.side === "jp" &&
+    japaneseAI.midwayStrikeByOrigin[g.origin] === g.type;
+  const reserveGroup = g => japaneseAI && g.side === "jp" &&
+    (g.type === "kate" || g.type === "val") && !raidGroup(g);
+  const recent = (s, c) => c.kind === "naval" && s.time - c.seen <= (japaneseAI?.navalReportMinutes ?? 16);
+
+  function permitted(g, contact) {
+    if (!japaneseAI || g.side !== "jp") return true;
+    if (contact.id === "midway") return raidGroup(g);
+    return !reserveGroup(g) || contact.unitType === "carrier";
+  }
+
+  function prepareReserve(s, flights, naval) {
+    for (const g of flights) {
+      if (!reserveGroup(g)) continue;
+      if (naval.length && g.count > 0 && g.state === "ready" && !g.order && facility(s, s.bases[g.base])) {
+        g.navalReadyAt ??= s.time + LAUNCH;
+      } else delete g.navalReadyAt;
+    }
+  }
+
+  // Recheck the computer's own reports, range and available recovery decks
+  // at actual departure. The target may have disappeared during preparation.
+  function canLaunchStrike(s, g) {
+    const target = g.order.target;
+    if (target === "midway") {
+      if (!raidGroup(g) || s.midwayIntel.destroyed) return false;
+    } else {
+      const report = known(s, g.side).find(c => c.id === target && recent(s, c));
+      if (!report || !permitted(g, report)) return false;
+    }
+    const estimate = flightEstimate(s, g, g.order);
+    return estimate?.returnMargin > 0 && s.time + estimate.eta < timeLimit(s);
+  }
+
+  function searchRoute(s, g, aim, sweep) {
+    if (!japaneseAI) return [aim, sweep];
+    // Try the complete sweep first. On the enlarged chart a distant patrol
+    // can still cover its sector with a shorter outbound leg and return.
+    const from = s.bases[g.base].pos;
+    const along = fraction => ({
+      x: from.x + (aim.x - from.x) * fraction,
+      y: from.y + (aim.y - from.y) * fraction
+    });
+    for (const route of [[aim, sweep], [aim], [along(.85)], [along(.7)], [along(.55)]]) {
+      const estimate = flightEstimate(s, g, { kind: "search", route });
+      if (estimate?.returnMargin > 0 && s.time + estimate.eta < timeLimit(s)) return route;
+    }
+    return null;
+  }
+
+  function spaceForReinforcement(s, base, fighter, flights) {
+    if (!japaneseAI || base.island) return true;
+    if (base.kind !== "carrier") return false;
+    const incoming = flights.filter(g => g.side === fighter.side && g.transferDestination === base.id &&
+      g.state !== "lost" && g.base !== base.id).reduce((sum, g) => sum + g.count, 0);
+    return aboard(s, base) + incoming + fighter.count <= carrierCapacity(base);
+  }
+
   function strikeRecoveryFits(s, g, e, target, outboundTime) {
     const arrival = s.time + outboundTime;
     const reserve = e.fuel - outboundTime - RESERVE;
@@ -40,7 +101,7 @@ module.exports = ({
       const options = [];
       for (const contact of contacts) {
         const attack = { kind: "attack", target: contact.id };
-        if (groups.some(unit => !validOrder(s, unit, attack))) continue;
+        if (groups.some(unit => !permitted(unit, contact) || !validOrder(s, unit, attack))) continue;
         let timeToTarget = 0;
         const viable = groups.every(unit => {
           if (draftFlight) {
@@ -80,12 +141,14 @@ module.exports = ({
   }
 
   function ai(s, side) {
+    if (japaneseAI && (!s.computerSide || s.computerSide !== side)) return;
     const available = g => g.state === "ready" && !g.order;
     const sightings = known(s, side);
     const ships = Object.values(s.bases).filter(b => b.side === side && b.hp > 0);
-    const naval = sightings.filter(c => c.kind === "naval" && s.time - c.seen <= 16);
+    const naval = sightings.filter(c => recent(s, c));
     const airborne = sightings.filter(c => c.kind === "air" && c.live);
     const all = Object.values(s.flights);
+    if (japaneseAI && side === "jp") prepareReserve(s, all, naval);
     redirectWaitingStrikes(s, side, all, naval);
     const committed = new Map();
     for (const g of all) {
@@ -120,8 +183,11 @@ module.exports = ({
           scoutingGroups.filter(unit => unit.state === "air").length >= 2;
         if (available(g) && !reserve && s.time < timeLimit(s) - 30) {
           const sweep = sectorPoint(other(side), clamp(fraction + (fraction < .5 ? .17 : -.17), 0, 1), 70);
-          order(s, side, [g.id], { kind: "search", route: [aim, sweep] });
-          g.searchSorties++;
+          const route = searchRoute(s, g, aim, sweep);
+          if (route) {
+            const sent = order(s, side, [g.id], { kind: "search", route });
+            if (!japaneseAI || sent.length) g.searchSorties++;
+          }
         } else if (g.state === "air" && !g.elements.some(maintainingContact)) {
           const target = objectives.find(c => c.live && !trackedContacts.has(c.id) && canFollow(s, g, c.id));
           if (target && order(s, side, [g.id], { kind: "follow", target: target.id }).length) {
@@ -170,6 +236,7 @@ module.exports = ({
       if (reservist && b.kind === "carrier" && standing && s.time > 32 && !objective &&
           !airborne.some(c => distance(c.pos, b.pos) < 30)) {
         const reinforcement = ships.filter(base => base.id !== b.id && facility(s, base) &&
+          spaceForReinforcement(s, base, reservist, all) &&
           airborne.some(c => distance(c.pos, base.pos) < 26 && !TYPES[c.unitType]?.scout) &&
           all.filter(g => g.side === side && TYPES[g.type].fighter && g.count &&
             (g.base === base.id || g.transferDestination === base.id)).length < 4)
@@ -183,11 +250,11 @@ module.exports = ({
           .find(c => launchCanReach(s, reservist, c.id, LAUNCH));
         if (threat) order(s, side, [reservist.id], { kind: "intercept", target: threat.id });
       }
-      const opening = side === "jp" && s.time < 8;
+      const opening = side === "jp" && s.time < (japaneseAI?.openingMinutes ?? 8);
       const attackers = mine.filter(g => (available(g) || (b.island && g.state === "air" && g.order?.kind === "route" && g.armed && !g.spent && g.elements.some(e => !e.returning))) && TYPES[g.type].strike && !TYPES[g.type].scout);
       if (!attackers.length) continue;
       const priorities = naval.slice();
-      const remainingMidwayRaid = Math.max(0, (opening ? 20 : Math.max(2, Math.ceil(s.midwayIntel.installations / 7))) - (committed.get("midway") || 0));
+      const remainingMidwayRaid = Math.max(0, (opening ? (japaneseAI?.openingGroupLimit ?? 20) : Math.max(2, Math.ceil(s.midwayIntel.installations / 7))) - (committed.get("midway") || 0));
       if (side === "jp" && remainingMidwayRaid && !s.midwayIntel.destroyed) {
         priorities.push({ id: "midway", pos: s.bases.midway.pos, live: true });
       }
@@ -198,7 +265,7 @@ module.exports = ({
         const miles = distance(b.pos, c.pos);
         const viable = attackers.filter(g => {
           const attack = { kind: "attack", target: c.id };
-          if (!validOrder(s, g, attack)) return false;
+          if (!permitted(g, c) || !validOrder(s, g, attack)) return false;
           if (draftFlight) {
             const estimate = flightEstimate(s, g, attack);
             return estimate?.returnMargin > 0 && s.time + estimate.eta < timeLimit(s);
@@ -231,5 +298,6 @@ module.exports = ({
     }
   }
 
+  if (japaneseAI) ai.canLaunchStrike = canLaunchStrike;
   return ai;
 };
