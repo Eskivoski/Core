@@ -39,6 +39,7 @@ const circuitPlayers = circuit?.pilotPlayers(process.env);
 const historicalPlayers = historical?.pilotPlayers(process.env);
 const localRequest = circuit || historical ? require("./rooms/local-pilot.cjs").localRequest : null;
 const scenarios = createCatalog({
+  pairedEdition: installed ? require.main.exports.pairedEdition : undefined,
   file: process.env.SCENARIO_CATALOG_FILE, basePath, singleId: process.env.SCENARIO_ID || "midway-1942",
   library: path.resolve(process.env.LIBRARY_DIR || path.join(__dirname, "../../Library"))
 }, { enableTestCircuit: Boolean(circuitPlayers), enableHistoricalPilot: Boolean(historicalPlayers) });

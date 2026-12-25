@@ -33,7 +33,21 @@ function checkRoutes() {
   for (const name of ["MIDWAY_PILOT_LOGIN", "MIDWAY_PILOT_ORGANIZATION", "MIDWAY_PILOT_GROUPING",
     "MIDWAY_PUBLIC_DEMO_ONLY"]) check(!env[name] || env[name] === "0", name);
 
-  const library = path.join(root, "Library");
+  const paired = fs.lstatSync(path.join(root, "E01"), { throwIfNoEntry: false }) ||
+    fs.lstatSync(path.join(root, "E02"), { throwIfNoEntry: false });
+  const edition = env.MIDWAY_NEW_EDITION ?? "E01";
+  check(edition === "E01" || (paired && edition === "E02"), "MIDWAY_NEW_EDITION");
+  if (paired) {
+    const manifest = readConfig(path.join(root, "manifest.json"), "manifest");
+    check(manifest.format === "eskivoski.midway.paired.v1", "manifest");
+    for (const name of ["E01", "E02"]) {
+      check(fs.lstatSync(path.join(root, name)).isDirectory() &&
+        fs.lstatSync(path.join(root, name, "Library")).isDirectory(), name);
+    }
+    // Internal fixed roots only. Never accept a catalog path from the environment.
+    module.exports.pairedEdition = edition;
+  }
+  const library = path.join(root, paired ? edition : "", "Library");
   check(!env.LIBRARY_DIR || (path.isAbsolute(env.LIBRARY_DIR) && !path.relative(library, env.LIBRARY_DIR)), "LIBRARY_DIR");
   check(fs.lstatSync(library).isDirectory(), "Library");
   env.LIBRARY_DIR = library;

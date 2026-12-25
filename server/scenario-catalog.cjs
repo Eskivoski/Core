@@ -12,10 +12,16 @@ const reserved = new Set(["api", "partida", "demo", "login", "web"]);
 
 // Only operator-supplied paths enter the loader. A route selects the current
 // release for creation. Existing rooms are indexed by their T03 fingerprint.
-function createCatalog({ file, library, singleId = midway, basePath = "" },
+function createCatalog({ file, library, singleId = midway, basePath = "", pairedEdition },
   { enableTestCircuit, enableHistoricalPilot } = {}) {
   const choose = identity => selectAdapter(identity, { enableTestCircuit, enableHistoricalPilot });
-  const entries = file ? JSON.parse(fs.readFileSync(file, "utf8")) : [{ id: singleId, launchBase: "./" }];
+  const entry = { id: singleId, launchBase: "./" };
+  if (pairedEdition !== undefined) {
+    assert.ok(!file && singleId === midway && ["E01", "E02"].includes(pairedEdition), "Invalid paired catalog");
+    const other = pairedEdition === "E01" ? "E02" : "E01";
+    entry.previousLibraries = [path.resolve(library, "../../" + other + "/Library")];
+  }
+  const entries = file ? JSON.parse(fs.readFileSync(file, "utf8")) : [entry];
   assert.ok(Array.isArray(entries) && entries.length, "Empty scenario catalog");
   const routes = new Map();
   const byId = new Map();
@@ -48,6 +54,14 @@ function createCatalog({ file, library, singleId = midway, basePath = "" },
   }
   const main = routes.get("");
   assert.ok(main, "Missing account base");
+  if (pairedEdition !== undefined) {
+    const expected = {
+      E01: "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279",
+      E02: "05b47d1c5059c42a3fa93cc8c4bf6150ed12390839a848dab39a89937f9d6dbd"
+    };
+    assert.ok(Object.values(expected).every(key => revisions.has(key)) &&
+      main.current === revisions.get(expected[pairedEdition]), "Unexpected paired definitions");
+  }
 
   function resolve(pathname) {
     const first = pathname.split("/", 2)[1];

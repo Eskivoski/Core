@@ -29,7 +29,7 @@ function snapshot(root) {
   return result;
 }
 
-function install(t) {
+function install(t, pairedRoot) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "l01-"));
   const runtime = path.join(root, "runtime");
   const privateDir = path.join(root, "private");
@@ -93,7 +93,8 @@ function install(t) {
   fs.writeFileSync(env.MIDWAY_SESSION_SECRET_FILE, randomBytes(32).toString("hex"), { mode: 0o600 });
 
   async function start() {
-    child = spawn(process.execPath, [entry], { env, cwd: root, windowsHide: true });
+    const launcher = pairedRoot ? path.join(pairedRoot, "Core/server/midway-service.cjs") : entry;
+    child = spawn(process.execPath, [launcher], { env, cwd: root, windowsHide: true });
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error("Service did not listen")), 8000);
       let output = "";
@@ -110,9 +111,7 @@ function install(t) {
   return { root, runtime, privateDir, entry, env, users, hostId, store, payments, start, stop };
 }
 
-test("L01 boots only the inventory and Midway data, serving the lobby and enforcing P1 across restart", async t => {
-  const p = install(t);
-  const before = snapshot(p.runtime);
+async function client(t, p) {
   const code = String(randomInt(100000, 1000000));
   const auth = http.createServer(async (req, res) => {
     let source = "";
@@ -143,11 +142,18 @@ test("L01 boots only the inventory and Midway data, serving the lobby and enforc
     assert.ok(cookie.includes("Path=" + prefix + "; HttpOnly; SameSite=Lax; Secure"));
     return cookie.split(";")[0];
   }
+  return { origin, request, login, async restart() { await p.stop(); origin = await p.start(); } };
+}
+
+test("L01 boots only the inventory and Midway data, serving the lobby and enforcing P1 across restart", async t => {
+  const p = install(t);
+  const before = snapshot(p.runtime);
+  const { origin, request, login, restart } = await client(t, p);
   assert.equal((await fetch(origin + "/")).status, 404);
   assert.equal((await request("", 308)).headers.get("location"), prefix + "/");
   const html = await (await request("/?scenarioId=midway-1942", 200)).text();
   const assets = [...html.matchAll(/(?:src|href)="\/play\/midway(\/[^"]+\.(?:js|ico))"/g)];
-  assert.equal(assets.length, 9);
+  assert.equal(assets.length, 10);
   for (const [, route] of assets) {
     const source = await (await request(route, 200)).arrayBuffer();
     assert.ok(source.byteLength);
@@ -184,7 +190,7 @@ test("L01 boots only the inventory and Midway data, serving the lobby and enforc
   write(p.env.MIDWAY_ACCESS_FILE, p.store);
   await p.stop();
   p.env.LIBRARY_DIR = path.join(p.runtime, "Library");
-  origin = await p.start();
+  await restart();
   assert.deepEqual((await (await request("/api/access", 200, host)).json()).modes, ["demo"]);
   const renewed = await login("host@example.test");
   const { games } = await (await request("/api/partidas", 200, renewed)).json();
@@ -204,12 +210,44 @@ test("L01 boots only the inventory and Midway data, serving the lobby and enforc
   const database = path.join(p.env.DATA_DIR, "profiles-and-invitations.sqlite");
   p.env.MIDWAY_INVITATIONS_DB = path.join(p.privateDir, "profiles.sqlite");
   fs.renameSync(database, p.env.MIDWAY_INVITATIONS_DB);
-  origin = await p.start();
+  await restart();
   await login("guest@example.test");
   await p.stop();
   assert.ok(!fs.existsSync(database));
   assert.deepEqual(snapshot(p.runtime), before);
 });
+
+test("paired installed service preserves saved editions across activation and rollback",
+  { skip: !process.env.MIDWAY_PAIRED_DIR }, async t => {
+    const root = path.resolve(process.env.MIDWAY_PAIRED_DIR);
+    const p = install(t, root);
+    const digest = "95f4cb669fa8ada698a565a983196b2305f52a4c3c097ccafd6b66a86dd3bddf";
+    const { verify } = require("../scripts/midway-edition-lab.cjs");
+    verify(root, digest, true);
+    const { editions } = JSON.parse(fs.readFileSync(path.join(root, "manifest.json")));
+    const { request, login, restart } = await client(t, p);
+    const saved = [];
+    for (const edition of ["E01", "E02", "E01"]) {
+      if (saved.length) {
+        p.env.MIDWAY_NEW_EDITION = edition;
+        await restart();
+      }
+      const host = await login("host@example.test");
+      const { id } = await (await request("/api/partidas", 201, host,
+        { mode: "pvp", side: "us", speed: 1 })).json();
+      saved.push({ id, edition });
+      for (const seat of saved) {
+        const api = "/api/partida/" + seat.id;
+        const headers = { "X-Midway-Control": randomUUID(), "X-Midway-Control-Entry": "1" };
+        const view = await (await request(api + "/estado", 200, host, undefined, headers)).json();
+        assert.deepEqual(view.definition, editions[seat.edition].definition);
+        assert.deepEqual(view.scenario, editions[seat.edition].scenario);
+        await request(api + "/release-control", 200, host, {}, headers);
+      }
+    }
+    await p.stop();
+    verify(root, digest, true);
+  });
 
 test("L01 rejects unsafe routes, local modes and invalid private inputs before writing anything", t => {
   const p = install(t);
@@ -246,6 +284,8 @@ test("L01 rejects unsafe routes, local modes and invalid private inputs before w
     MIDWAY_SESSION_SECRET_FILE: ["", path.join(runtime, "Core", "server", "server.cjs")]
   })) for (const value of values) reject({ [name]: value });
   reject({ MIDWAY_INVITATIONS_LIMIT: "-1" });
+  reject({ MIDWAY_NEW_EDITION: "E02" });
+  reject({ MIDWAY_NEW_EDITION: "../E02" });
   reject({ MIDWAY_INVITATIONS_DB: path.join(env.DATA_DIR, "a".repeat(24) + ".bin") }, "DATA_DIR");
   write(privateFile, { ...p.store, references: { local: {} } });
   reject({ MIDWAY_ACCESS_FILE: privateFile });

@@ -1,5 +1,7 @@
 # Midway 1942 · Edition 2 preparation
 
+See the [phase 10 paired installer and service checks](INSTALLED.md) for the installed-service candidate. The earlier external catalog remains laboratory-only.
+
 Phase 1 preserved the Edition 1 reference. The development candidate now contains Edition 2 rules. Use the [phase 9 package and rollback record](LAB.md) for a reproducible dual-edition rehearsal. The earlier single-checkout instructions below describe the initial pilot. No production deployment or data migration has taken place.
 
 ## Source recovery
