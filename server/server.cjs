@@ -850,7 +850,8 @@ async function switchSavedRoom(req, res, route, expectedView) {
     const selection = { id: token(), sessionKey, destination, control, epoch, expiresAt: now + savedRoomSwitchWindow };
     savedRoomSwitches.set(accountId, selection);
     return json(res, 200, { confirmation: selection.id, destination: destination.id,
-      source: { id: source.id, mode: source.mode, side: control.side, updatedAt: source.activeAt } });
+      source: { id: source.id, mode: source.mode, side: control.side, updatedAt: source.activeAt,
+        scenario: source.scenario } });
   }
   if (!commitRoomSwitch(req, control, destination, targetSide, now)) {
     return json(res, 503, { error: "switch_save" });

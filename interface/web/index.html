@@ -50,6 +50,8 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 .urgent-report #urgent-locate:not(:disabled):hover #urgent-text{text-decoration:underline}
 .urgent-report #urgent-locate:disabled{opacity:1}
 .urgent-note{display:block;font-size:.7rem;color:#f2cfa7}
+.contacts .track-card{display:grid;justify-items:center;min-width:3.3rem;padding:.2rem;border:1px solid currentColor;border-radius:.2rem;font-variant-numeric:tabular-nums}
+.contacts .track-card .unit-icon{width:2.4rem;height:1.55rem}
 .contacts .state{text-align:right;white-space:normal}
 .contact-detail{margin-bottom:.5rem;line-height:1.45}
 .contacts button.can-follow{box-shadow:inset 3px 0 #e1af67}.contacts button.can-follow .state{color:#f4d3a0}.wave-label{color:var(--teal);white-space:nowrap}.land-marker{--unit-color:#e2c288}
@@ -410,6 +412,12 @@ canvas.placing-note{cursor:crosshair}
 #coord-dialog{width:min(42rem,94vw);max-height:88dvh;overflow:auto}
 #coord-dialog input,#coord-dialog select{font:inherit;color:inherit;background:var(--panel);border:1px solid currentColor;border-radius:.35rem;padding:.38rem;max-width:100%}
 #coord-dialog label{display:grid;gap:.2rem;min-width:0}
+.report-heading:has(#detection-alarm:not([hidden])){flex-wrap:wrap}
+.report-heading #detection-alarm{min-height:44px}
+#detection-alarm[aria-pressed=true]{box-shadow:inset 0 -3px var(--gold)}
+#detection-alarm[aria-pressed=true]::before{content:"✓ "}
+#coord-dialog :is(button,input,select){min-height:44px;max-width:100%}
+#coord-dialog .coord-entry:has([aria-invalid=true]){border-inline-start:3px solid #ff978a;padding-inline-start:.5rem}
 #coord-times,.coord-entry{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.65rem 0}
 .coord-entry{border-top:1px solid #718487;padding-top:.45rem}
 .coord-entry strong{flex:1 1 11rem}
@@ -493,6 +501,7 @@ canvas.placing-note{cursor:crosshair}
     <button type="submit" data-text="accountSignIn">Sign in</button>
   </form>
   <form id="new-room" class="controls" hidden>
+    <strong id="new-edition" data-text="edition" hidden></strong>
     <label for="game-mode" data-text="chooseMode">Mode</label>
     <select id="game-mode">
       <option value="ai" data-text="modeAi">Against the AI</option>
@@ -518,6 +527,7 @@ canvas.placing-note{cursor:crosshair}
 <dialog id="coord-dialog" class="reference-dialog" aria-labelledby="coord-title">
   <h2 id="coord-title" data-text="coordAttack">Coordinated strike</h2>
   <p id="coord-summary"></p>
+  <p id="coord-margin" class="small"></p>
   <div id="coord-times">
     <label><span data-text="coordMeeting">Meeting</span><input id="coord-meet" type="time" step="15"></label>
     <label><span data-text="coordDeadline">Deadline</span><input id="coord-end" type="time" step="15"></label>
@@ -556,6 +566,7 @@ canvas.placing-note{cursor:crosshair}
   <section id="pane-log" class="box report" aria-labelledby="report-title">
     <div class="report-heading">
       <h2 id="report-title" data-text="reports">Reports</h2>
+      <button id="detection-alarm" type="button" aria-pressed="false" data-text="detectionAlarm" hidden>Detection alarm</button>
       <button id="toggle-report-filters" type="button" aria-controls="report-filters" aria-expanded="false" data-text="reportFilters">Filters</button>
     </div>
     <div id="report-filters" class="report-filters" role="group" data-i18n-label="reportFilters" aria-label="Filters" hidden>
@@ -870,6 +881,7 @@ canvas.placing-note{cursor:crosshair}
     <h3 data-text="helpForcesTitle">Forces</h3>
     <p data-text="helpForces"></p>
     <p id="japanese-reserve-help" data-text="japaneseReserveHelp" hidden></p>
+    <p id="alarm-help" data-text="detectionAlarmHelp" hidden></p>
     <div id="coord-help" hidden><h3 data-text="coordAttack"></h3><p data-text="coordHelp"></p></div>
     <h3 data-text="helpCapacityTitle">Carrier capacity</h3>
     <p data-text="helpCapacity"></p>
