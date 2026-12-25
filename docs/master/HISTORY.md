@@ -11,7 +11,8 @@
 | 5.6 | Historical setup, fixed navigation meetings, air clusters, chart inset and stable part numbers | Previous baseline after the icon experiment was reverted. |
 | 5.6.1 | [Core #148](https://github.com/Eskivoski/Core/pull/148) hides ten buttons. Right-drag measurement remains available. | Controls retained in 5.6.2. |
 | 5.6.2 | [Core #150](https://github.com/Eskivoski/Core/pull/150) allows overlap during deployment. Naval stacks start in play. | Superseded by #152 in the lab. |
-| 5.6.3 | [Core #152](https://github.com/Eskivoski/Core/pull/152) fixes symbol sizes. [Core #153](https://github.com/Eskivoski/Core/pull/153) and [Library #36](https://github.com/Eskivoski/Library/pull/36) update contacts and navigation. | #152 last verified. #153 and #36 await deployment. |
+| 5.6.3 | [Core #152](https://github.com/Eskivoski/Core/pull/152) fixes symbol sizes. [Core #153](https://github.com/Eskivoski/Core/pull/153) and [Library #36](https://github.com/Eskivoski/Library/pull/36) update contacts and navigation. | The snapshot predates the #153 deployment. |
+| 5.6.4 working copy | Records #153 and Library #36 in the lab. Adds [compact panel counters](GAME.md#off-map-counters). | Panel change under review, outside the lab. |
 
 The portable edition consolidates the operative decisions and priorities. The original Spanish working records, historical sketches and raw test logs remain outside the public repositories. This is a curated working edition, not a verbatim translation of the historical annexes. The new documentation does not change the simulation, rules, saved games or lab.
 
@@ -37,4 +38,4 @@ Keep M42-E01 for presentation, fixes and compatible iterations. Reserve M42-E02 
 3. For local-only work, stop at a tested local commit. Once publication is authorized, the task owner opens or updates the PR. The central reviewer inspects the exact head, pending comments, checks and dependencies. Test the combined tree for overlapping changes. Send any issue back with reproduction and expected behavior.
 4. Recheck heads and base before merging. Verify the resulting tree. Merge and deployment are separate actions. Refresh the master at batch close with the date, version pins, validation method, limitations and next owner.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.3 · 24 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.4 (working copy) · 25 December 2026

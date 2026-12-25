@@ -2,11 +2,13 @@
 
 **Human acceptance is open.** Use the [installed revision](BASELINE.md) for all five runs. Keep it fixed while two people are playing. Record blockers before adding features.
 
-## Merged and awaiting deployment
+## Awaiting panel review
 
-[Core #153 and Library #36](BASELINE.md#merged-on-github-pending-deployment) passed the joint contact checks. Keep deployment separate. When authorized, verify the module hashes, recovery and both views of the [contact examples](GAME.md#enemy-contacts). Track the pre-existing IC 004 discrepancy independently.
+Check [off-map counters](GAME.md#off-map-counters) at desktop and mobile widths. Select a ship, expand its aircraft, multi-select two groups and inspect the stack and organization dialogs. Verify 46 px faces, full accessible names and legible split numbers. Check air group choices in the historical client at each zoom. Keep deployment separate.
 
 ## Completed in the lab
+
+[Core #153 and Library #36](BASELINE.md#deployed-contact-changes) passed the deployment checks. Check the [contact examples](GAME.md#enemy-contacts) in the next human games. Track the historical IC 004 discrepancy independently.
 
 Core #152 fixed ship counters at 46 px and aircraft icons at 20 px.
 
@@ -37,4 +39,4 @@ The hidden inset is a schematic. A replacement chart needs documented provenance
 
 Wait for the first real constructor export before fixing an interchange contract. Request the original layers, export version, area, settings and expected play effects. Email resend and Battle of Britain remain paused. Do not expand Midway into a carrier-management simulation. Submarines, extra ships and the 385-mile variant are outside this run. Local load samples are insufficient for a commercial concurrency claim.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.3 · 24 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.4 (working copy) · 25 December 2026
