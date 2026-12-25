@@ -30,7 +30,7 @@ M06 and P02 were test corrections. The historical scenario and the current defin
 - **CIERRE.** Review the records for each mode and both perspectives against the tested build. Deliver a decision, reproduction steps and the smallest regression check for each blocker.
 ## Wave design review
 
-Review [Create wave](AIR-WAVES.md) before opening implementation work. Confirm the label, combined route semantics, role controls and simultaneous threat priorities. Automatic escort allocation is the approved direction.
+Review [Attack Group](AIR-WAVES.md) before opening implementation work. The button and panel title are **Attack Group**. Review [multiple interceptions and defensive penetration](AIR-WAVES.md#multiple-attacks-and-defensive-penetration) before tuning combat. Confirm combined route semantics, role controls and simultaneous threat priorities. Automatic escort allocation is the approved direction.
 
 **Brief for later use.** Read [the wave plan](AIR-WAVES.md#later-work-in-order), [current orders](AIR-OPERATIONS.md#which-waypoint-does-what) and the [pinned revisions](BASELINE.md). Work locally on the assigned wave task only, after approval. Reuse the current orders and TF interaction pattern. Preserve saves, private intelligence, quick commands and replay. Report the exact revisions and checks. Do not deploy.
 

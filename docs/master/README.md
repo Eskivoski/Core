@@ -6,7 +6,7 @@
 
 **Now live.** [Core #163](https://github.com/Eskivoski/Core/pull/163) centers visual stacks and their route lines. [Hover over a group](GAME.md#group-centers-and-mouse-previews) to see its members. An enemy preview shows only current sightings available to your side. Click and touch controls are unchanged.
 
-**Design review.** [Create wave](AIR-WAVES.md) shows the proposed controls and role assignments. Automatic escort allocation is approved for future work. The deployed game still uses its existing air orders.
+**Design review.** [Attack Group](AIR-WAVES.md) shows the proposed controls and role assignments. Automatic escort allocation is approved for future work. The deployed game still uses its existing air orders.
 
 **Next step.** Complete four human solo games across demo and AI and one two-player game on separate networks. Keep the results separate from the automated checks.
 
