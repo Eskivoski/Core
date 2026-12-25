@@ -274,7 +274,8 @@ test("Midway chart contrast changes only the presentation in play and replay",
       for (const [lang, text] of Object.entries({ es: "Contraste", de: "Kontrast", "zh-CN": "对比度",
         "pt-BR": "Contraste", en: "Contrast" })) {
         await page.locator("#language").selectOption(lang);
-        assert.equal(await button.innerText(), text);
+        assert.equal(await button.innerText(), "");
+        assert.equal(await button.locator('svg[aria-hidden="true"]').count(), 1);
         assert((await button.getAttribute("aria-label")).toLowerCase().includes(text.toLowerCase()));
         assert(await button.evaluate(b => {
           const rect = b.getBoundingClientRect();

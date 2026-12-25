@@ -70,16 +70,22 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 /* Match the zoom row's original line box on desktop. Extend the touch
    targets into the header padding without taking space from the chart. */
 .map-head{gap:.35rem}
-.map-navigation button{min-width:44px;min-height:44px;padding:calc(.48rem + 5px) .45rem}
+.map-head button{min-width:44px;min-height:44px;padding:calc(.48rem + 5px) .45rem}
 .map-shell:has(#map.zoomed) #zoom-out{color:#fff;background:#294956;border-color:#a4b9b9}
 .map-navigation button[aria-disabled=true]{color:var(--muted);background:var(--panel);cursor:default}
-.map-navigation button:focus-visible,.fleet .map-return:focus-visible{outline-offset:-3px}
-.map-directions,.map-zoom{display:flex;gap:3px}
+.map-head button:focus-visible,.fleet .map-return:focus-visible{outline-offset:-3px}
+.map-directions,.map-zoom{display:flex;align-items:center;gap:3px}
 .map-directions button{display:grid;place-items:center;min-height:44px;padding:0;font:1.35rem Arial}
-.map-navigation svg{display:block;width:18px;height:18px;margin:auto;fill:none;stroke:currentColor;stroke-width:2}
+#map-center svg,#zoom-reset svg{display:block;width:18px;height:18px;margin:auto;fill:none;stroke:currentColor;stroke-width:2}
+#map-zoom-level{min-width:1.3rem;text-align:center;font-variant-numeric:tabular-nums}
+.map-info,.map-navigation,.map-view-controls{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;min-width:0}
+.map-info{margin-inline-end:auto;overflow-wrap:anywhere}
+.map-tool-buttons{display:flex;flex-wrap:wrap;gap:.3rem}
+.map-tool-buttons button{display:inline-flex;align-items:center;justify-content:center;padding:.35rem .5rem}
+.map-tool-buttons button[aria-expanded=true]{color:var(--teal);border-color:var(--teal)}
 @media(min-width:1250px){
-  .map-navigation button{margin-block:-5px}
-  .map-navigation{row-gap:12px}
+  .map-head button{margin-block:-5px}
+  .map-head,.map-navigation{row-gap:12px}
 }
 #map:focus-visible{outline:3px solid var(--map-ink);outline-offset:-3px}
 .fleet .map-return{min-height:44px;justify-content:center;color:var(--teal);grid-column:1/-1}
@@ -143,8 +149,6 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 .chart-body{display:grid;grid-template-columns:minmax(0,1fr) min(44%,clamp(10rem,15vw,13rem));grid-template-rows:minmax(0,1fr);aspect-ratio:1.36;min-height:0}
 .map-viewport,.aircraft-guide-slot{position:relative;min-width:0;min-height:0}
 .aircraft-guide{position:absolute;inset-block:0;inset-inline-end:0;z-index:1;display:flex;flex-direction:column;gap:.3rem;min-width:min(100%,calc(26px + 1.04rem));max-width:100%;padding:.3rem;background:var(--panel);border-left:1px solid var(--border)}
-.map-tool-buttons{display:grid;gap:.3rem;justify-items:end}
-.map-tool-buttons > button{display:grid;place-items:center;align-self:center;padding:.22rem;min-width:28px}
 .aircraft-guide button[aria-expanded=true]{color:var(--teal);border-color:var(--teal)}
 .aircraft-guide{inset-inline:0;overflow:auto;scrollbar-color:#527279 #162329}
 .aircraft-guide #unit-actions{order:0;flex:none;min-width:0;padding:.4rem;overflow-wrap:anywhere}
@@ -152,13 +156,9 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 .flight-controls{flex:0 0 100%}
 .aircraft-guide #unit-actions .controls button{padding:.25rem .35rem;font-size:.78rem}
 .aircraft-guide .aircraft-guide-list{flex:0 0 auto;overflow:visible}
-.aircraft-guide .map-tool-buttons{display:flex;justify-content:flex-end;flex:none;container-type:inline-size}
-#map-contrast{display:flex;align-items:center;justify-content:center;gap:.35rem;min-width:44px;min-height:44px;margin-right:auto;padding:.35rem .5rem;font:600 .8rem Arial}
 #map-contrast svg{width:18px;height:18px;fill:currentColor}
 #map-contrast[aria-pressed=true]{background:var(--teal);color:var(--bg);box-shadow:inset 0 0 0 2px var(--bg)}
 #map-contrast[aria-pressed=true] svg{transform:rotate(180deg)}
-#map-contrast:focus-visible{outline-offset:1px}
-@container (max-width:11.5rem){#map-contrast span{display:none}}
 .aircraft-guide-list{width:100%;min-height:0;margin:0;padding:.12rem;overflow-y:auto;overflow-x:hidden;list-style:none}
 .aircraft-guide-list .guide-faction{margin:.35rem 0 .15rem;padding:.2rem .25rem;border-bottom:1px solid var(--border);color:var(--unit-color);font-size:.76rem;font-weight:700}
 .aircraft-guide-list .guide-entry{display:flex;align-items:center;gap:.3rem;width:100%;padding:.22rem .1rem;border:1px solid transparent;background:transparent;text-align:start;font-size:.74rem;line-height:1.2;overflow-wrap:anywhere}
@@ -268,16 +268,24 @@ canvas.placing-note{cursor:crosshair}
 }
 @media(max-width:849px){
   .map-head{padding-inline:.25rem;gap:.15rem}
-  /* Let the perspective wrap inside the control row without shifting the map. */
-  .map-shell:has(#replay-controls:not([hidden])) #map-mode{flex:1 0 9rem}
+  .map-navigation,.map-view-controls{flex:1 1 auto}
   .map-zoom{flex:auto;flex-wrap:wrap}
-  .map-zoom button{flex:auto}
+  .map-zoom button{flex:1 0 44px}
   .map-directions{flex:1 0 100%;margin-top:-.15rem;padding-top:4px;flex-wrap:wrap}
   .map-directions button{flex:1}
 }
+@media(max-width:550px){
+  .map-head{gap:.25rem 3px}
+  .map-info{flex-basis:100%}
+  .map-tool-buttons,.map-view-controls{gap:3px}
+}
+@media(max-width:374px){
+  .map-head{display:grid;grid-template-columns:minmax(0,1fr) auto}
+  .map-navigation{grid-column:1/-1}
+}
 #replay-controls{display:flex;align-items:center;gap:.6rem;padding:.5rem .7rem;background:var(--panel)}
 #map.panning{cursor:grabbing}
-#map-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#map-status,#map-zoom-label,.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #map.zoomed{touch-action:pinch-zoom}
 .sunk-contact .state{color:var(--red)}
 #replay-position{flex:1;min-width:0;accent-color:var(--teal)}
@@ -356,22 +364,49 @@ canvas.placing-note{cursor:crosshair}
 :is(#lobby-heading,#game-heading,#result-heading,.new-game-link):focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .instructions h3{margin-top:.95rem;color:var(--text);font-size:1rem}
 #replay-toggle[aria-disabled=true]{opacity:.65;cursor:wait}
-#home-link,.new-game-link{color:var(--teal)}
-.new-game-link{display:inline-flex;align-items:center;min-width:24px;min-height:24px}
+#home-link{color:var(--teal)}
+.new-game-link{display:inline-grid;place-items:center;flex:none;width:44px;height:44px;border:1px solid var(--border);border-radius:5px;background:#203238}
+.new-game-link:hover{border-color:var(--teal)}
+.game-subtitle{display:flex;align-items:baseline;gap:.12rem .45rem;flex-wrap:wrap}
+.toolbar .header-icon{display:inline-grid;place-items:center;flex:none;width:44px;height:44px;padding:0}
+.header-icon svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#pause svg > g{display:none}
+#pause[data-action="pause"] .pause-icon,#pause[data-action="resume"] .resume-icon,#pause[data-action="withdraw"] .withdraw-icon{display:inline}
+.header-select .select-face{display:none}
+.toolbar .header-select{position:relative;display:inline-grid;place-items:center;flex:none;min-width:44px;height:44px;padding:0 .32rem;border-radius:5px;background:#203238;box-shadow:inset 0 0 0 1px var(--border)}
+.toolbar .select-face{display:inline-flex;align-items:center;gap:3px;font-size:.83rem;font-weight:600;white-space:nowrap}
+.select-face svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6}
+.toolbar .header-select select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.toolbar .header-select select:disabled{cursor:default}
+.toolbar .header-select:has(select:hover:not(:disabled):not([hidden])){box-shadow:inset 0 0 0 1px var(--teal)}
+.header-select:has(select:focus-visible){outline:2px solid var(--gold);outline-offset:2px}
+.header-select:has(select:disabled:not([hidden])) .select-face{opacity:.42}
+.toolbar .header-select:has(#live-speed[hidden]){background:transparent;box-shadow:none;color:var(--muted)}
+@media(max-width:600px){
+  #game-header{position:relative}
+  .game-title{flex-basis:100%;min-height:44px;padding-inline-end:calc(44px + .35rem)}
+  .new-game-link{position:absolute;inset-block-start:.3rem;inset-inline-end:.7rem}
+  #switch-games{position:absolute;inset-block-start:.3rem;inset-inline-end:calc(.7rem + 44px + .35rem);width:4rem;min-height:44px;padding:.2rem;font-size:.72rem;overflow-wrap:anywhere}
+  #game-header:has(#switch-games:not([hidden])) .game-title{padding-inline-end:calc(44px + 4rem + .7rem)}
+  #game-header .toolbar{width:100%;column-gap:.22rem}
+  #clock{margin-inline-end:.1rem}
+}
 #toggle-report-filters,#close-selection,#toggle-selection,#chat-toggle{min-width:24px;min-height:24px}
 #multi{width:24px;height:24px}
 .multi-label{display:flex;align-items:center;gap:.4rem}
 #share-games{color:var(--gold);display:inline-flex;align-items:center;min-height:44px;font-weight:bold}
 #invite-url{width:min(14rem,60vw);min-width:0;background:var(--panel);color:var(--text);border:1px solid var(--border);padding:.3rem}
+.setup-invitation:not(:has(> :not([hidden]))){display:none}
+.setup-invitation{flex-basis:100%}
+.setup-invitation :is(button,input){min-height:44px}
 #room-status{max-width:16rem}
 @media (max-width:600px), (pointer:coarse){
-  .toolbar :is(button,select), .new-game-link, #start, #toggle-report-filters,
-  .map-tool-buttons button, #close-selection, #toggle-selection, #chat-toggle, .side-tabs button,
+  .toolbar :is(button,select), #start, #toggle-report-filters,
+  #close-selection, #toggle-selection, #chat-toggle, .side-tabs button,
   .lobby-heading select, #account-login :is(input,button), #new-room :is(button,select), #pane-help .reference-header button,
   #replay-toggle, #replay-controls :is(button,select), .fleet .base-toggle {
     min-width:44px;min-height:44px
   }
-  .new-game-link{display:inline-flex;align-items:center}
   .multi-label{display:flex;align-items:center;gap:.4rem;min-height:44px}
   #multi{width:24px;height:24px}
 }
@@ -379,33 +414,61 @@ canvas.placing-note{cursor:crosshair}
 </head>
 <body>
 <header id="game-header" hidden>
-  <div><h1 id="game-heading" data-text="headingTitle" tabindex="-1">Midway 1942</h1><p class="kicker" id="room-edition" data-text="edition"></p></div>
+  <div class="game-title">
+    <h1 id="game-heading" data-text="headingTitle" tabindex="-1">Midway 1942</h1>
+    <div class="game-subtitle">
+      <p class="kicker" id="room-edition" data-text="edition"></p>
+      <span id="room-status" class="small" role="status"></span>
+      <span id="invitation-quota" class="small" hidden></span>
+    </div>
+  </div>
   <button id="switch-games" type="button" data-text="accountGames" hidden>My Games</button>
   <div class="toolbar">
     <span id="clock" class="clock" role="timer" aria-label="Simulation time" data-i18n-label="gameTime">04:30</span>
-    <button id="pause" type="button" disabled data-text="pause">Pause</button>
-    <span data-text="speed">Speed</span>
-    <span id="room-speed"></span>
-    <select id="live-speed" data-i18n-label="speed" hidden aria-label="Speed">
-      <option value=".5">½× · 280 min</option><option value="1" selected>1× · 140 min</option><option value="2">2× · 70 min</option><option value="4">4× · 35 min</option>
-    </select>
-    <button id="open-controls" type="button" aria-haspopup="dialog" data-text="controls">Controls</button>
-    <button id="open-help" type="button" aria-haspopup="dialog" data-text="help">Help</button>
-    <a class="new-game-link" href="{{MIDWAY_BASE_PATH}}/" data-text="backToLobby">Back to lobby</a>
-    <!-- legacy invitation -->
-    <button id="copy-invite" type="button" data-text="onlineCopy" hidden>Copy invitation</button>
-    <input id="invite-url" type="url" readonly data-i18n-label="onlineInvite" hidden aria-label="Invitation link">
-    <!-- end invitation -->
-    <span id="invitation-quota" class="small" hidden></span>
-    <span id="room-status" class="small" role="status"></span>
+    <button id="pause" class="header-icon" type="button" disabled data-action="pause" title="Pause">
+      <span id="pause-label" class="visually-hidden">Pause</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <g class="pause-icon"><path d="M9 5v14m6-14v14" stroke-width="3"/></g>
+        <g class="resume-icon"><path d="m8 5 11 7-11 7z" fill="currentColor"/></g>
+        <g class="withdraw-icon"><path d="m6 6 12 12M18 6 6 18"/></g>
+      </svg>
+    </button>
+    <span class="header-select">
+      <span id="room-speed" class="visually-hidden" hidden></span>
+      <span id="live-speed-value" class="select-face" aria-hidden="true">1×</span>
+      <select id="live-speed" data-i18n-label="speed" data-i18n-title="speed" hidden aria-label="Speed">
+        <option value=".5">½× · 280 min</option><option value="1" selected>1× · 140 min</option><option value="2">2× · 70 min</option><option value="4">4× · 35 min</option>
+      </select>
+    </span>
+    <button id="open-controls" class="header-icon" type="button" aria-haspopup="dialog" aria-label="Controls"
+      title="Controls" data-i18n-label="controls" data-i18n-title="controls">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M8 6h8c2.1 0 3.5 1.4 4 3.4l1.5 5.2c.7 2.5-1.6 4.2-3.5 2.8L15 15H9l-3 2.4c-1.9 1.4-4.2-.3-3.5-2.8L4 9.4C4.5 7.4 5.9 6 8 6Z"/>
+        <path d="M8 9v4m-2-2h4m5 0h.01m3 1h.01" stroke-width="2"/>
+      </svg>
+    </button>
+    <button id="open-help" class="header-icon" type="button" aria-haspopup="dialog" aria-label="Help"
+      title="Help" data-i18n-label="help" data-i18n-title="help">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 4.1 2c-1.1.8-1.7 1.3-1.7 2.5m0 2.8h.01"/></svg>
+    </button>
+    <a class="new-game-link" href="{{MIDWAY_BASE_PATH}}/" aria-label="Back to lobby" title="Back to lobby"
+      data-i18n-label="backToLobby" data-i18n-title="backToLobby">
+      <img src="{{MIDWAY_BASE_PATH}}/favicon.ico" width="30" height="30" alt="">
+    </a>
   </div>
 </header>
 <section id="online-lobby" class="box online-lobby">
   <div class="lobby-heading">
     <h1 id="lobby-heading" data-text="pageTitle" tabindex="-1">Midway 1942</h1>
-    <select id="language" aria-label="Language" data-i18n-label="language">
-      <option value="es" lang="es">Español</option><option value="en" lang="en" selected>English</option><option value="de" lang="de">Deutsch</option><option value="zh-CN" lang="zh-CN">简体中文</option><option value="pt-BR" lang="pt-BR">Português do Brasil</option>
-    </select>
+    <span class="header-select">
+      <span class="select-face" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+        <span id="language-code">EN</span>
+      </span>
+      <select id="language" aria-label="Language" data-i18n-label="language" data-i18n-title="language">
+        <option value="es" lang="es">Español</option><option value="en" lang="en" selected>English</option><option value="de" lang="de">Deutsch</option><option value="zh-CN" lang="zh-CN">简体中文</option><option value="pt-BR" lang="pt-BR">Português do Brasil</option>
+      </select>
+    </span>
   </div>
   <p id="lobby-status" class="small" role="status"></p>
   <form id="account-login" class="controls" aria-describedby="lobby-status" hidden>
@@ -452,6 +515,12 @@ canvas.placing-note{cursor:crosshair}
       <button id="restore-deployment" type="button" data-text="restoreDeployment">Restore starting positions</button>
       <button id="start" type="button" class="primary" data-text="start">Start game</button>
     </div>
+    <div class="controls setup-invitation">
+      <!-- legacy invitation -->
+      <button id="copy-invite" type="button" data-text="onlineCopy" hidden>Copy invitation</button>
+      <input id="invite-url" type="url" readonly data-i18n-label="onlineInvite" hidden aria-label="Invitation link">
+      <!-- end invitation -->
+    </div>
   </div>
   <div id="end" class="box" hidden>
     <h2 id="result-heading" data-text="resultHeading" tabindex="-1">Battle result</h2>
@@ -485,23 +554,41 @@ canvas.placing-note{cursor:crosshair}
 </aside>
 <section class="map-area" aria-label="Operations map" data-i18n-label="operationsMap">
   <div class="map-shell">
-    <div class="map-head map-navigation" role="group" aria-label="Map navigation" data-i18n-label="mapNavigation">
-      <span id="map-mode" data-text="mapInitial">Choose your starting position</span>
-      <span class="small" data-text="distanceUnits">Distances in nautical miles</span>
-      <button id="map-center" type="button" aria-label="Center selected unit" data-i18n-label="centerUnit" data-i18n-title="centerUnit">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg>
-      </button>
-      <span class="small" id="map-zoom-level">Zoom 1/9</span>
-      <div class="map-zoom">
-        <button id="zoom-in" type="button" aria-label="Zoom in" data-i18n-label="zoomIn" data-i18n-title="zoomIn">+</button>
-        <button id="zoom-out" type="button" aria-label="Zoom out" data-i18n-label="zoomOut" data-i18n-title="zoomOut">−</button>
-        <button id="zoom-reset" type="button" data-text="resetZoom" data-i18n-title="resetZoom">Reset zoom</button>
+    <div class="map-head">
+      <div class="map-info">
+        <span id="map-mode" data-text="mapInitial">Choose your starting position</span>
       </div>
-      <div class="map-directions" hidden>
-        <button type="button" data-pan="ArrowLeft" aria-label="Pan left" data-i18n-label="panLeft" data-i18n-title="panLeft">←</button>
-        <button type="button" data-pan="ArrowUp" aria-label="Pan up" data-i18n-label="panUp" data-i18n-title="panUp">↑</button>
-        <button type="button" data-pan="ArrowDown" aria-label="Pan down" data-i18n-label="panDown" data-i18n-title="panDown">↓</button>
-        <button type="button" data-pan="ArrowRight" aria-label="Pan right" data-i18n-label="panRight" data-i18n-title="panRight">→</button>
+      <div class="map-tool-buttons" role="group" aria-label="Map tools" data-i18n-label="mapTools">
+        <button id="map-contrast" type="button" aria-controls="map" aria-pressed="false"
+          aria-label="High chart contrast" data-i18n-label="highChartContrast" data-i18n-title="highChartContrast">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 2a8 8 0 0 0 0 16Z"/></svg>
+        </button>
+        <button id="toggle-map-notes" type="button" aria-controls="map-notes" aria-expanded="false"
+          aria-label="Notes" data-i18n-label="mapNotes" data-i18n-title="mapNotes" title="Notes"><span aria-hidden="true">▤</span></button>
+        <button id="toggle-aircraft-guide" type="button" aria-controls="aircraft-guide-list" aria-expanded="false"
+          aria-label="Aircraft silhouettes" data-i18n-label="aircraftGuide" data-i18n-title="aircraftGuide" title="Aircraft silhouettes"></button>
+      </div>
+      <div class="map-navigation" role="group" aria-label="Map navigation" data-i18n-label="mapNavigation">
+        <div class="map-view-controls">
+          <button id="map-center" type="button" aria-label="Center selected unit" data-i18n-label="centerUnit" data-i18n-title="centerUnit">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg>
+          </button>
+          <div class="map-zoom">
+            <button id="zoom-in" type="button" aria-label="Zoom in" data-i18n-label="zoomIn" data-i18n-title="zoomIn">+</button>
+            <span class="small" id="map-zoom-level" aria-hidden="true">1/9</span>
+            <span id="map-zoom-label">Zoom 1/9</span>
+            <button id="zoom-out" type="button" aria-label="Zoom out" data-i18n-label="zoomOut" data-i18n-title="zoomOut">−</button>
+            <button id="zoom-reset" type="button" aria-label="Reset zoom" data-i18n-label="resetZoom" data-i18n-title="resetZoom" title="Reset zoom">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2.2 6.5M4 5v6h6"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="map-directions" hidden>
+          <button type="button" data-pan="ArrowLeft" aria-label="Pan left" data-i18n-label="panLeft" data-i18n-title="panLeft">←</button>
+          <button type="button" data-pan="ArrowUp" aria-label="Pan up" data-i18n-label="panUp" data-i18n-title="panUp">↑</button>
+          <button type="button" data-pan="ArrowDown" aria-label="Pan down" data-i18n-label="panDown" data-i18n-title="panDown">↓</button>
+          <button type="button" data-pan="ArrowRight" aria-label="Pan right" data-i18n-label="panRight" data-i18n-title="panRight">→</button>
+        </div>
       </div>
     </div>
     <div class="controls chart-measure" hidden>
@@ -541,17 +628,6 @@ canvas.placing-note{cursor:crosshair}
       </div>
       <div class="aircraft-guide-slot">
         <aside class="aircraft-guide" aria-label="Map tools" data-i18n-label="mapTools">
-          <div class="map-tool-buttons">
-          <button id="map-contrast" type="button" aria-controls="map" aria-pressed="false"
-            aria-label="High chart contrast" data-i18n-label="highChartContrast" data-i18n-title="highChartContrast">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 2a8 8 0 0 0 0 16Z"/></svg>
-            <span data-text="contrast">Contrast</span>
-          </button>
-          <button id="toggle-aircraft-guide" type="button" aria-controls="aircraft-guide-list" aria-expanded="false"
-            aria-label="Aircraft silhouettes" data-i18n-label="aircraftGuide" data-i18n-title="aircraftGuide" title="Aircraft silhouettes"></button>
-          <button id="toggle-map-notes" type="button" aria-controls="map-notes" aria-expanded="false"
-            aria-label="Notes" data-i18n-label="mapNotes" data-i18n-title="mapNotes" title="Notes"><span aria-hidden="true">▤</span></button>
-          </div>
           <section id="unit-actions" class="box actions" aria-label="Orders" data-i18n-label="orders">
             <div class="selection-heading">
               <h2 id="selection-title" data-text="ordersPane">Selected unit and orders</h2>
@@ -752,8 +828,8 @@ canvas.placing-note{cursor:crosshair}
     <h3 data-text="mapNavigation">Map navigation</h3>
     <p data-text="helpNavigation">Select a counter in Units to inspect it. Use Tab and Enter or tap the buttons. Drag the zoomed map or focus it and use the keyboard arrow keys to pan.</p>
     <div id="unit-legend" class="legend aircraft-reference" role="group" aria-label="Aircraft silhouettes" data-i18n-label="aircraftGuide"></div>
-    <p><strong data-text="aircraftGuide">Aircraft silhouettes</strong>. <span data-text="helpAircraftPopup">Click the aircraft silhouette to the right of the map. Pick a model to see its speed and endurance. Click the model row to return to the list, or click the silhouette button again to close.</span></p>
-    <p><strong data-text="mapNotes">Notes</strong>. <span data-text="helpNotesPopup">Click Notes to the right of the map to open or close the panel. Open a note from the list or its numbered marker. Press Esc or click an empty spot on the map to close the note card.</span></p>
+    <p><strong data-text="aircraftGuide">Aircraft silhouettes</strong>. <span data-text="helpAircraftPopup">Click the aircraft silhouette above the map. Pick a model to see its speed and endurance. Click the model row to return to the list, or click the silhouette button again to close.</span></p>
+    <p><strong data-text="mapNotes">Notes</strong>. <span data-text="helpNotesPopup">Click Notes above the map to open or close the panel. Open a note from the list or its numbered marker. Press Esc or click an empty spot on the map to close the note card.</span></p>
     <h3 data-text="deployment">Deployment</h3>
     <p data-text="helpDeploy"></p>
     <h3 data-text="helpReconTitle">Opening reconnaissance</h3>

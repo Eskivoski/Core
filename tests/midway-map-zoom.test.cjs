@@ -190,7 +190,7 @@ async function checkZoomControls(page, touch) {
   assert.equal(initial.zoom, 1);
   const size = page.viewportSize();
   async function checkScale(index) {
-    assert.equal(await page.locator("#map-zoom-level").textContent(), `Zoom ${index + 1}/9`);
+    assert.equal(await page.locator("#map-zoom-level").textContent(), `${index + 1}/9`);
     const bar = await page.evaluate(() => window.readScale());
     assert(Math.abs(bar.fiftyMiles - 50) < 1e-8);
     assert(Math.abs(bar.barMiles - bar.miles) < 1e-8);
@@ -207,9 +207,11 @@ async function checkZoomControls(page, touch) {
   }
   const initialBar = await checkScale(0);
   const plus = await page.locator("#zoom-in").boundingBox();
+  const level = await page.locator("#map-zoom-level").boundingBox();
   const minus = await page.locator("#zoom-out").boundingBox();
-  assert(plus && minus && plus.x + plus.width <= minus.x && plus.y === minus.y,
-    "Zoom in (+) appears to the left of zoom out (−) on the same row");
+  assert(plus && level && minus && plus.x + plus.width <= level.x && level.x + level.width <= minus.x &&
+    plus.y === minus.y && level.y > plus.y && level.y + level.height < plus.y + plus.height,
+    "Zoom in (+), the level and zoom out (−) appear in that order on the same row");
   const longLabel = "Nautical miles along the current chart scale";
   await page.evaluate(label => window.setScaleLabel(label), longLabel);
   assert.deepEqual(await page.evaluate(() => window.readScale()), { ...initialBar, label: longLabel });
