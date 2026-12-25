@@ -86,4 +86,4 @@ The register keeps all 67 IDs from 5.4. Shipped covers only the named scope. Ver
 | V15 | Reference | Results and replay |
 | V16 | Reference | Help and learning |
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.6 (working copy) · 25 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.7 (working copy) · 25 December 2026

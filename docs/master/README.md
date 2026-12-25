@@ -1,18 +1,18 @@
 # Midway 1942 · Edition 1
 
-**M42-E01 · Master 5.6.6 (working copy) · 25 December 2026** · [Previous snapshot 5.6.3](https://github.com/Eskivoski/Core/tree/master-v5.6.3/docs/master) · [5.6.3 PDF and Markdown](https://github.com/Eskivoski/Core/releases/tag/master-v5.6.3)
+**M42-E01 · Master 5.6.7 (working copy) · 25 December 2026** · [Previous snapshot 5.6.3](https://github.com/Eskivoski/Core/tree/master-v5.6.3/docs/master) · [5.6.3 PDF and Markdown](https://github.com/Eskivoski/Core/releases/tag/master-v5.6.3)
 
 **[Laboratory](https://eskivoski.infotec.cc/)** · [Core `8ae41e0b4`](BASELINE.md) · Verified on 25 December at 12:48 UTC. The same package serves demo, full games against the computer and two-player games.
 
 **Now live.** [Core #163](https://github.com/Eskivoski/Core/pull/163) centers visual stacks and their route lines. [Hover over a group](GAME.md#group-centers-and-mouse-previews) to see its members. An enemy preview shows only current sightings available to your side. Click and touch controls are unchanged.
 
-**Design review.** [Attack Group](AIR-WAVES.md) shows the proposed controls and role assignments. Automatic escort allocation is approved for future work. The deployed game still uses its existing air orders.
+**Design review.** [AG](AIR-WAVES.md) reuses multi-select and opens one planning panel. [COMBAT](COMBAT.md) covers automatic escort distribution, interception and defensive penetration. The deployed game still uses its existing orders and combat rules.
 
 **Next step.** Complete four human solo games across demo and AI and one two-player game on separate networks. Keep the results separate from the automated checks.
 
 | Question | Read first |
 | --- | --- |
-| What changed in 5.6.6? | [Wave planning and examples](AIR-WAVES.md), [escort allocation](AIR-WAVES.md#automatic-escort-allocation) and [implementation sequence](AIR-WAVES.md#later-work-in-order) |
+| What changed in 5.6.7? | [Desktop and mobile drafts](AIR-WAVES.md#one-planning-panel), [combat audit](COMBAT.md) and [independent task briefs](NEXT.md#ag-and-combat) |
 | What shipped with #163? | [Group centers and mouse previews](GAME.md#group-centers-and-mouse-previews), [playtest checks](PLAYTEST.md#interface-checks) and [release history](HISTORY.md) |
 | What is deployed? | [Version matrix, checksums and test evidence](BASELINE.md) |
 | What works in demo, against AI and in PvP? | [Mode matrix and solo test plan](MODES.md) |
@@ -24,7 +24,7 @@
 
 ## Start a remote session
 
-Open `BASELINE.md` before comparing code. For a new assistant, paste the paragraph below. If repository access is unavailable, attach the working Markdown files. The previous release is a historical reference. Share this index, its ten modules and the images folder for the full working copy. The linked 5.6.3 PDF predates these proposals. No private directory, chat history or operator account is required to read it.
+Open `BASELINE.md` before comparing code. For a new assistant, paste the paragraph below. If repository access is unavailable, attach the working Markdown files. The previous release is a historical reference. Share this index, its eleven modules and the images folder for the full working copy. The linked 5.6.3 PDF predates these proposals. No private directory, chat history or operator account is required to read it.
 
 > Work on Eskivoski Games, Midway 1942 Edition 1. Reply in my language. Use English for repository changes. Read the working master in docs/master on the supplied branch or https://github.com/Eskivoski/Core/tree/main/docs/master and its BASELINE.md and MODES.md first. Tell me the document version, deployed revision, merged changes awaiting deployment and the next open acceptance step for each mode. Compare the relevant source and tests at the pinned commits with current main and open PRs before suggesting work. Read only the module for my task. Separate shipped behavior, design decisions and evidence still needed. If a link is inaccessible, ask for the portable master. Do not invent status or make changes until I assign a task.
 

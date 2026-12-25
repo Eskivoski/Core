@@ -1,6 +1,6 @@
 # Eskivoski Games Core
 
-[Master 5.6.6 (working copy)](https://github.com/Eskivoski/Core/tree/main/docs/master) · [Previous snapshot 5.6.3](https://github.com/Eskivoski/Core/tree/master-v5.6.3/docs/master) · [Playtest](https://github.com/Eskivoski/Core/blob/main/docs/master/PLAYTEST.md)
+[Master 5.6.7 (working copy)](https://github.com/Eskivoski/Core/tree/main/docs/master) · [Previous snapshot 5.6.3](https://github.com/Eskivoski/Core/tree/master-v5.6.3/docs/master) · [Playtest](https://github.com/Eskivoski/Core/blob/main/docs/master/PLAYTEST.md)
 
 The shared game engine and common in-game interface live together in this repository as two modules.
 
