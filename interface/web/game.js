@@ -2736,8 +2736,10 @@
     viewport.syncCanvasSize();
     canvas.classList.toggle("zoomed", camera.zoom > 1);
     const level = viewport.zoomLevel();
+    const zoomLevel = level + "/9";
     const zoomLabel = tr("mapZoomLevel", level);
-    if ($("map-zoom-level").textContent !== zoomLabel) $("map-zoom-level").textContent = zoomLabel;
+    if ($("map-zoom-level").textContent !== zoomLevel) $("map-zoom-level").textContent = zoomLevel;
+    if ($("map-zoom-label").textContent !== zoomLabel) $("map-zoom-label").textContent = zoomLabel;
     const width = canvas.width, height = canvas.height;
     const t = projection();
     const marker = Math.min(1.2, Math.max(.83, width / 900));
@@ -3614,10 +3616,9 @@
   const historicalInsetDialog = $("historical-inset");
   const historicalInsetButton = $("historical-inset-open");
   const measurementBar = measureButton.parentElement;
-  const distanceUnits = document.querySelector('[data-text="distanceUnits"]');
-  // Reuse the units label area so measuring does not resize the desktop chart.
+  // Keep the pointer measurement in the desktop header.
   if (!extendedMapControls) {
-    distanceUnits.after(measurementBar);
+    $("map-mode").after(measurementBar);
     measurementBar.addEventListener("keydown", navigateMap);
   }
   measureButton.hidden = !extendedMapControls;
@@ -3632,10 +3633,7 @@
 
   function updateMeasurement() {
     const complete = measure && measurePointer === null;
-    if (!extendedMapControls) {
-      measurementBar.hidden = !complete;
-      distanceUnits.hidden = !!complete;
-    }
+    if (!extendedMapControls) measurementBar.hidden = !complete;
     measureClear.hidden = !complete;
     const label = complete
       ? tr("mapScale", M.distance(...measure).toLocaleString(getLanguage(), {
