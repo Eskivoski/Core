@@ -213,6 +213,43 @@ function validHistory(history, state, deployment, retired, engine) {
   return true;
 }
 
+function validCoordinated(room, engine) {
+  const s = room.state;
+  const plans = s.coordinated ?? [];
+  if (!Array.isArray(plans) || (plans.length && (!engine.coordination || s.phase === "setup"))) return false;
+  const used = new Set(), keys = new Set();
+  const point = p => Number.isFinite(p?.x) && Number.isFinite(p?.y) && engine.inMap(p);
+  const limit = s.demo ? engine.DEMO_LIMIT : engine.LIMIT;
+  const clock = t => Number.isFinite(t) && t >= 0 && t < limit && Number.isInteger(t * 4);
+  for (const p of plans) {
+    if (!isRecord(p) || !sides.includes(p.side) || p.side === s.computerSide ||
+        !Number.isSafeInteger(p.wave) || p.wave < 1 || !(p.wave < s.nextWave?.[p.side]) ||
+        p.id !== p.side + "-" + p.wave || keys.has(p.id) || !point(p.point) ||
+        !Array.isArray(p.route) || p.route.length > 31 || !p.route.every(point) ||
+        !clock(p.meetAt) || !clock(p.deadline) || p.deadline < p.meetAt ||
+        typeof p.target !== "string" || (p.target === "midway" ? p.side !== "jp" :
+          !Object.hasOwn(s.bases, p.target) || s.bases[p.target].side === p.side) ||
+        !["proceed", "cancel"].includes(p.fallback) || typeof p.awaiting !== "boolean" ||
+        (p.awaiting && (room.mode === "pvp" || !room.paused || s.time < p.deadline)) ||
+        !Array.isArray(p.ids) || p.ids.length < 2 || p.ids.length > 100) return false;
+    keys.add(p.id);
+    for (const id of p.ids) {
+      const g = s.flights[id];
+      if (!g || g.side !== p.side || used.has(id)) return false;
+      used.add(id);
+      // A member may already have returned or been lost before the deadline.
+      if (g.order?.coordination && (g.order.coordination !== p.id || !clock(g.order.launchAt) ||
+          g.order.launchAt > p.meetAt || (g.order.kind === "attack" ?
+            g.order.target !== p.target || g.package !== p.wave :
+            g.order.kind !== "escort" || g.order.escortPackage !== p.wave))) return false;
+    }
+  }
+  return Object.values(s.flights).every(g =>
+    (!g.order?.coordination || used.has(g.id)) &&
+    g.elements.every(e => e.kind !== "rendezvous" || e.returning || e.status !== "air" ||
+      (g.order?.coordination && point(e.posOrder))));
+}
+
 function createRecovery(scenario, engine, validateOrganization) {
   const legacyCompatible = supportsLegacy(scenario);
   return (room, legacy) => {
@@ -233,6 +270,7 @@ function createRecovery(scenario, engine, validateOrganization) {
         Object.hasOwn(room.state, "nextTaskForce"))) || !engine.taskForces.valid(room.state, sides)) {
       throw new Error("Invalid Midway task forces");
     }
+    if (engine.coordination && !validCoordinated(room, engine)) throw new Error("Invalid coordinated strike");
     if (engine.aircraftCapacity && !validDeckLoads(room.state, engine)) throw new Error("Invalid Midway aircraft inventory");
     if (engine.draftFlight && !validFlightProfiles(room.state)) throw new Error("Invalid Midway flight profiles");
     if (engine.draftMissions && !validMissionState(room.state, engine)) throw new Error("Invalid Midway mission state");
