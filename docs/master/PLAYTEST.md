@@ -4,6 +4,12 @@ For demo and full AI games, first follow [solo acceptance](MODES.md) as each sid
 
 ## Interface checks
 
+**[Group centers and previews · #163](GAME.md#group-centers-and-mouse-previews).** During play, plot a route from a carrier in a visual stack. Check that the line starts at the stack center. Zoom until the ships separate and confirm that the line returns to the carrier while waypoint 1 stays fixed.
+
+- With a mouse, hover for a quarter second over a naval stack and a TF. Compare names and counts with the existing click view. Check the colors for each side.
+- Compare a circular air count with a wave badge when the wave spans multiple stacks. Confirm that the preview closes when measuring and that clicking still selects or opens the usual picker. On a phone, check the existing tap behavior.
+- When contacts are available, compare each preview with that seat's reports. Look for an unexpected identity, an expired row or a freshness mismatch. Record unavailable cases as untested.
+
 **Counters · #155 and #158.** On desktop and mobile, select a ship, expand its aircraft, select two groups and inspect the stack and organization dialogs. Check the [46 px faces](GAME.md#off-map-counters), full accessible names and split numbers. Look for smooth light on the aircraft without a dot grid. Compare the ship's burnished edge and verify that aircraft still appear as icons on the chart.
 
 **[Headers · #156](GAME.md#compact-headers).** Check the two mobile rows and visible clock. In play and pause, toggle contrast, create and reopen a note, inspect an aircraft and try zoom in, zoom out and reset. Confirm the scale and right-drag distance on desktop. Check language, controls, help and the lobby emblem. In solo play change speed. With two players, verify the host invitation from setup, fixed speed and the request, withdrawal and acceptance of a pause.
@@ -53,4 +59,4 @@ For each incident record alias, wall-clock time with zone, game minute, action, 
 
 The central reviewer checks both accounts' observations and the tested revision. Classify blocking failures, nonblocking defects and design questions separately. Escalate a loss of control, wrong seat, broken recovery, private-data leak or inconsistent result before feature work. A technical rehearsal alone cannot close human acceptance.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.4 (working copy) · 25 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.5 (working copy) · 25 December 2026

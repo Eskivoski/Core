@@ -4,11 +4,13 @@
 
 ## Next human checks
 
-**Playtesters.** Check [the headers and aircraft counters](PLAYTEST.md#interface-checks) on desktop and a physical phone. Record the side, device and viewport width if the clock wraps, a control is hard to reach or a counter is difficult to read. Continue with the four solo runs and the two-person run on separate networks.
+**Playtesters.** Check [group centers, mouse previews, headers and aircraft counters](PLAYTEST.md#interface-checks) on desktop. On a physical phone, check touch selection and readability. Record the side, device and viewport width if the clock wraps, a control is hard to reach or a counter is difficult to read. Continue with the four solo runs and the two-person run on separate networks.
 
 ## Completed in the lab
 
-[Core #156](GAME.md#compact-headers) and [Core #158](GAME.md#off-map-counters) shipped in [one package](BASELINE.md#last-deployed-checks). The compact controls and smooth aircraft faces are available together.
+[Core #163](GAME.md#group-centers-and-mouse-previews) centers visual stacks and plotted route origins. Mouse previews distinguish group membership from sightings. See [deployment checks](BASELINE.md#last-deployed-checks).
+
+[Core #156](GAME.md#compact-headers) and [Core #158](GAME.md#off-map-counters) introduced the compact controls and smooth aircraft faces together.
 
 [Core #155](GAME.md#off-map-counters) sets panel, picker and dialog counters to 46 px across the shared interfaces. Midway is the only scenario served in the lab.
 
@@ -43,4 +45,4 @@ The hidden inset is a schematic. A replacement chart needs documented provenance
 
 Wait for the first real constructor export before fixing an interchange contract. Request the original layers, export version, area, settings and expected play effects. Email resend and Battle of Britain remain paused. Do not expand Midway into a carrier-management simulation. Submarines, extra ships and the 385-mile variant are outside this run. Local load samples are insufficient for a commercial concurrency claim.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.4 (working copy) · 25 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.5 (working copy) · 25 December 2026
