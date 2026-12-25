@@ -916,7 +916,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     if (!waypoints.length) return null;
     const airborne = g.elements.filter(e => e.status === "air" && !e.engagement && !e.returning);
     if (g.state === "air" && !airborne.length) return null;
-    const delay = airborne.length ? 0 : launchDelay(s, g);
+    const delay = airborne.length ? 0 : launchDelay(s, g, order.kind === "attack" ? order.target : null);
     const flights = airborne.length ? airborne : [{ pos: predictFlightBase(s.bases[g.base], delay), fuel: TYPES[g.type].fuel }];
     const wave = order === g.order && order.kind === "route" && s.airWaves?.get(waveKey(g.side, g.package));
     const waveTiming = wave && estimateWave(s, wave, g);
@@ -936,6 +936,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       const torpedo = draftMissions && order.kind === "attack" &&
         (g.type === "kate" && g.state === "air" ? g.payload : strikePayload(g, order.target)) === "torpedo";
       const track = torpedo && contactFor(s, g.side, order.target);
+      const movingShip = configuration.japaneseAI && g.side === s.computerSide &&
+        order.kind === "attack" && !torpedo && !approach && contactFor(s, g.side, order.target);
       let outbound;
       if (distanceFuel && order.kind === "intercept" && contactFor(s, g.side, order.target)?.live) {
         const contact = contactFor(s, g.side, order.target);
@@ -945,6 +947,12 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
           outbound.fuelCost += Math.min(e.ammo ?? fighterAmmo, INTERCEPT) *
             flightPerformance(g, outbound.level, false, true).rate;
         }
+      } else if (movingShip?.live) {
+        const cap = strikeSpeedLimit(s, g);
+        const stages = plan.map(stage => limitPerformance(stage, cap));
+        const trip = contactTrip(stages, e.pos, projectedTrack(movingShip, delay), STRIKE_RANGE);
+        outbound = Number.isFinite(trip.eta) ? flightBudget(stages, trip.eta) : trip;
+        if (Number.isFinite(trip.eta)) pos = projectedTrack(movingShip, delay + trip.eta).pos;
       } else if (track?.live) {
         // Fly the plotted legs at the ordered level before starting the moving-target descent.
         const cap = strikeSpeedLimit(s, g);
@@ -1341,12 +1349,18 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   }
   // END SERVER SIMULATION
 
-  function launchDelay(s, g) {
+  function preparationMinutes(s, g, target) {
+    if (!configuration.japaneseAI || s.computerSide !== "jp" || g.side !== "jp" ||
+        !target || target === "midway" || g.navalReadyAt == null) return LAUNCH;
+    return Math.max(1, g.navalReadyAt - s.time);
+  }
+
+  function launchDelay(s, g, target) {
     const base = s.bases[g.base];
     const openAt = draftMissions ? Math.max(s.time, base.disabledUntil) : s.time;
     if (g.state === "launching") return Math.max(openAt, g.until) - s.time;
     const ready = g.state === "service" ? Math.max(openAt, serviceTime(s, g)) : openAt;
-    return flightOperations.launchReadyAt(g, ready, LAUNCH) - s.time;
+    return flightOperations.launchReadyAt(g, ready, preparationMinutes(s, g, target)) - s.time;
   }
 
   const coordination = configuration.coordinatedStrike;
@@ -1917,6 +1931,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
 
   function launch(s, g, readyLandings) {
     const b = s.bases[g.base];
+    if (g.navalReadyAt != null && !facility(s, b)) delete g.navalReadyAt;
     if (g.state === "service" && b.island) {
       if (b.installations <= 0) return;
       g.serviceRemaining = Math.max(0, g.serviceRemaining - STEP / serviceFactor(b));
@@ -1951,7 +1966,9 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         return;
       }
       g.state = "launching";
-      g.launchReadyAt = g.until = flightOperations.launchReadyAt(g, s.time, LAUNCH);
+      const prep = preparationMinutes(s, g, o.kind === "attack" ? o.target : null);
+      delete g.navalReadyAt;
+      g.launchReadyAt = g.until = flightOperations.launchReadyAt(g, s.time, prep);
     }
     if (g.state !== "launching" || g.until > s.time) return;
     if (draftMissions && (b.priorityDepartureAt === s.time ||
@@ -1961,7 +1978,9 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       g.state = "ready";
       return;
     }
-    if (!g.order || !validOrder(s, g, g.order)) {
+    if (!g.order || !validOrder(s, g, g.order) ||
+        (g.side === s.computerSide && g.order.kind === "attack" &&
+          computer?.canLaunchStrike && !computer.canLaunchStrike(s, g))) {
       if (g.order?.kind === "intercept") reportCancellation(s, g, "evCancelContact");
       if (g.order?.kind === "transfer") reportCancellation(s, g, "evCancelTransfer", s.bases[g.order.target].name);
       cancelOrder(g);
@@ -2167,6 +2186,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     for (const parked of Object.values(s.flights)) {
       if (parked.base === b.id && parked.state !== "air" && parked.state !== "lost") {
         parked.count = 0; parked.state = "lost"; parked.order = null;
+        delete parked.navalReadyAt;
         reportFlightLoss(s, parked);
       } else if (parked.state === "air" && parked.count) {
         for (const unit of parked.elements) {
@@ -3115,6 +3135,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   }
 
   const computer = computerFactory?.({
+    japaneseAI: configuration.japaneseAI, aboard, carrierCapacity,
     distanceFuel, interceptionFuel, timeLimit, RESERVE, TYPES, INTERCEPT, LAUNCH, advanceBase, assignedHome, canFollow, clamp, compatibleLandingBase,
     distance, facility, hasLandingSpace, holdingStrike, inCombat, known, landingPlan, launchCanReach, lead, log,
     navalReference, order, other, pendingStrike, reachable, retargetWave, returnWave, routeRisk,

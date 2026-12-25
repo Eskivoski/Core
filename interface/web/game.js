@@ -420,6 +420,8 @@
     historicalInsetDialog.close();
     historicalInsetButton.hidden = !extendedMapControls || !historicalInset;
     game = view;
+    $("japanese-reserve-help").hidden = !MidwayUnitConfiguration.japaneseReserveHelp ||
+      room.mode === "pvp" || view.human !== "us";
     clearMapStatus();
     resetChat();
     history = [];
