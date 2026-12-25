@@ -1,6 +1,8 @@
 # Midway air operations and map scale
 
-[Master 5.6.5 (working copy)](README.md) · Edition 1 · scenario 4, rules 3
+[Master 5.6.6 (working copy)](README.md) · Edition 1 · scenario 4, rules 3
+
+See [Create wave](AIR-WAVES.md) for the proposed coordinated strike, per-group functions and future escort allocation. The table below describes the installed commands.
 
 ## Which version am I testing?
 

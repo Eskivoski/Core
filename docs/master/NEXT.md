@@ -28,6 +28,12 @@ M06 and P02 were test corrections. The historical scenario and the current defin
 - **PARTIDA.** Guide [the human test](PLAYTEST.md). Check the baseline and record both perspectives. Do not change versions or infer human results from a script.
 - **ACCESIBLE.** Check actual mobile and screen-reader access to selection, waypoints, cancellation, focus, recovery and replay. Record barriers when ship placement requires dragging or distance measurement requires a mouse.
 - **CIERRE.** Review the records for each mode and both perspectives against the tested build. Deliver a decision, reproduction steps and the smallest regression check for each blocker.
+## Wave design review
+
+Review [Create wave](AIR-WAVES.md) before opening implementation work. Confirm the label, combined route semantics, role controls and simultaneous threat priorities. Automatic escort allocation is the approved direction.
+
+**Brief for later use.** Read [the wave plan](AIR-WAVES.md#later-work-in-order), [current orders](AIR-OPERATIONS.md#which-waypoint-does-what) and the [pinned revisions](BASELINE.md). Work locally on the assigned wave task only, after approval. Reuse the current orders and TF interaction pattern. Preserve saves, private intelligence, quick commands and replay. Report the exact revisions and checks. Do not deploy.
+
 ## Decisions before further development
 
 - **TIEMPO.** Which orders have a binding mission end, and what happens when it expires? Keep the slot empty until the engine supplies that time. Readiness, fuel, a meeting, estimated arrival and session expiry cannot stand in for mission completion.
@@ -45,4 +51,4 @@ The hidden inset is a schematic. A replacement chart needs documented provenance
 
 Wait for the first real constructor export before fixing an interchange contract. Request the original layers, export version, area, settings and expected play effects. Email resend and Battle of Britain remain paused. Do not expand Midway into a carrier-management simulation. Submarines, extra ships and the 385-mile variant are outside this run. Local load samples are insufficient for a commercial concurrency claim.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.5 (working copy) · 25 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.6 (working copy) · 25 December 2026

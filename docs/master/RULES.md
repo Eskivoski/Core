@@ -47,10 +47,11 @@ This digest preserves the decision numbers. It describes intended behavior. To d
 ## Collective missions and recovery
 
 - **7.37 to 7.39.** Assign individual functions in a collective mission. Enable simultaneous, independent, staggered or conditional coordination by scenario. Midway favors simultaneous action. Required, optional, alternative and minimum-strength functions are deferred.
+- **Escort allocation under 7.37.** The player assigns functions. Core distributes eligible escorts automatically across interceptions. See [the design review](AIR-WAVES.md#automatic-escort-allocation) for the proposed tie rules and the current first-eligible behavior.
 - **7.40 to 7.42.** Allow concentrated, distributed, category-based, manual and autonomous targeting. Midway defaults to category. Support contact, side, category and individual identification thresholds. Require enemy identification and the ordered class when applicable. Use an ordered fallback list, initially restricted to the original category.
 - **7.43 and 7.44.** Break equal priority by higher identification confidence, then shorter estimated distance, then replayable seeded selection. Reassess targets only when permitted by commitment and execution phase.
 - **7.45 and 7.46.** Options include waiting, regrouping, independent withdrawal, another assigned function or the next mission. Midway favors regrouping for joint withdrawal. Present members leave at the planned time. Earlier departure is possible when all expected members are confirmed. Respect any additional wait limit and fuel constraints.
 - **7.47 and 7.48.** Permit ordered alternate bases with automatic recovery by default. Assess landing priority per aircraft while allowing player intervention.
 - **7.49 to 7.51.** Use simplified facility capacity. Automate deck operations and prioritize landings by default. Manual priority applies only to selected units and returns to automatic management. Do not require individual elevator, hangar or staff management.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.5 (working copy) · 25 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.6 (working copy) · 25 December 2026
