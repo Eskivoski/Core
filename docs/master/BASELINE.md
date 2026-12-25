@@ -1,6 +1,6 @@
 # Release matrix and verification
 
-M42-E01 · Master 5.6.6 (working copy) · 25 December 2026
+M42-E01 · Master 5.6.7 (working copy) · 25 December 2026
 
 **Laboratory last verified on 25 December 2026 at 12:48 UTC.** [Core #163](https://github.com/Eskivoski/Core/pull/163) shipped in `M42-E01-8ae41e0b4-e1cbfe687.zip`. [Deployment evidence](#last-deployed-checks)
 
@@ -16,7 +16,7 @@ The installed runtime contains 122 files. The scenario and rules remain at versi
 
 ```json
 {
-  "master": "5.6.6",
+  "master": "5.6.7",
   "documentationTag": null,
   "edition": "M42-E01",
   "runtimeTag": null,

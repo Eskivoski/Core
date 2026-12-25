@@ -93,7 +93,7 @@ Select two ships and choose independent courses or Create TF. The first point is
 
 A single ship can detach on an individual order. Add a free ship to an existing TF with a new route. A representative change preserves the TF number. Dissolving TF 2 leaves TF 3 unchanged and the next new number advances. Manual dissolution offers keep course or stop. Withdrawal ends at the final explicit waypoint or uses a configured return point or the last meeting as applicable.
 
-Compatible aircraft can form a wave, separate and regroup. The current route and attack commands create waves implicitly. The [explicit Attack Group control](AIR-WAVES.md) is under review. Navigation waves can return to the original meeting point without an explicit withdrawal route. Eligible attack groups and escorts can withdraw. The [organization adapter](https://github.com/Eskivoski/Core/blob/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c/server/adapters/midway-1942/organization.cjs) restricts splitting and redistributing aircraft to eligible ready carrier fighters at their base. Detaching a whole group in flight and splitting its aircraft are different operations.
+Compatible aircraft can form a wave, separate and regroup. The current route and attack commands create waves implicitly. The proposed [Attack Group panel](AIR-WAVES.md) reuses multi-select. The [combat review](COMBAT.md) is independent. Navigation waves can return to the original meeting point without an explicit withdrawal route. Eligible attack groups and escorts can withdraw. The [organization adapter](https://github.com/Eskivoski/Core/blob/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c/server/adapters/midway-1942/organization.cjs) restricts splitting and redistributing aircraft to eligible ready carrier fighters at their base. Detaching a whole group in flight and splitting its aircraft are different operations.
 
 **Example.** Split 13 ready fighters into parts 1, 2 and 3 with six, four and three aircraft. Merge 1 and 2 in either direction. Part 1 now has ten aircraft and part 3 still has three. The next split creates part 4. With gaps, the counter shows just the part number. Complete sequences display the fraction. Reopening an older room preserves the stored survivor ID and reconstructs its lower number at the correct replay frame.
 
@@ -174,4 +174,4 @@ The mobile view uses the same hidden controls. A touch-only device has no equiva
 
 **Verification.** Select Yorktown during setup and zoom in. Check that the hidden controls occupy no space and receive no focus. Right-drag on the desktop chart, then clear the result. The units label returns in place of the result. Repeat after changing language. The historical inset must stay hidden.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.6 (working copy) · 25 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.7 (working copy) · 25 December 2026

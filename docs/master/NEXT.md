@@ -28,11 +28,13 @@ M06 and P02 were test corrections. The historical scenario and the current defin
 - **PARTIDA.** Guide [the human test](PLAYTEST.md). Check the baseline and record both perspectives. Do not change versions or infer human results from a script.
 - **ACCESIBLE.** Check actual mobile and screen-reader access to selection, waypoints, cancellation, focus, recovery and replay. Record barriers when ship placement requires dragging or distance measurement requires a mouse.
 - **CIERRE.** Review the records for each mode and both perspectives against the tested build. Deliver a decision, reproduction steps and the smallest regression check for each blocker.
-## Wave design review
+## AG and COMBAT
 
-Review [Attack Group](AIR-WAVES.md) before opening implementation work. The button and panel title are **Attack Group**. Review [multiple interceptions and defensive penetration](AIR-WAVES.md#multiple-attacks-and-defensive-penetration) before tuning combat. Confirm combined route semantics, role controls and simultaneous threat priorities. Automatic escort allocation is the approved direction.
+The two tasks have separate acceptance criteria. AG can use the current combat engine. COMBAT can reproduce its reference cases with existing orders. Review the two together after both are available. These briefs are for later use.
 
-**Brief for later use.** Read [the wave plan](AIR-WAVES.md#later-work-in-order), [current orders](AIR-OPERATIONS.md#which-waypoint-does-what) and the [pinned revisions](BASELINE.md). Work locally on the assigned wave task only, after approval. Reuse the current orders and TF interaction pattern. Preserve saves, private intelligence, quick commands and replay. Report the exact revisions and checks. Do not deploy.
+**AG.** Read [Attack Group](AIR-WAVES.md), [current orders](AIR-OPERATIONS.md#which-waypoint-does-what) and the [baseline](BASELINE.md). Reuse multi-select and add one contextual Attack Group button. Open a single populated panel for functions, target, common route and withdrawal. Confirm atomically. Preserve previous orders on cancel or failure. Test the six mode and side combinations, old saves and replay. Leave combat resolution unchanged. Work locally without deployment.
+
+**COMBAT.** Read [the combat audit](COMBAT.md) and [baseline](BASELINE.md). Reproduce the two simultaneous interception cases with mirrored inputs. Compare timing, angles, altitude, speed, escort availability, anti-aircraft fire and saturation. Report the evidence and proposed rules before any balance changes. Keep AG controls unchanged. Work locally without deployment.
 
 ## Decisions before further development
 
@@ -51,4 +53,4 @@ The hidden inset is a schematic. A replacement chart needs documented provenance
 
 Wait for the first real constructor export before fixing an interchange contract. Request the original layers, export version, area, settings and expected play effects. Email resend and Battle of Britain remain paused. Do not expand Midway into a carrier-management simulation. Submarines, extra ships and the 385-mile variant are outside this run. Local load samples are insufficient for a commercial concurrency claim.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.6 (working copy) · 25 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.7 (working copy) · 25 December 2026
