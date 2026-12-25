@@ -42,7 +42,8 @@ test("A fresh radar fix extends a ship track and visual reacquisition after expi
   assert.ok(engine.start(game));
   const ship = game.bases.akagi;
   const far = ship.pos;
-  const near = { x: game.bases.midway.pos.x - 35, y: game.bases.midway.pos.y };
+  // The western opening PBY patrol can see the old radar-only position in E02.
+  const near = { x: game.bases.midway.pos.x + 35, y: game.bases.midway.pos.y };
   const reports = () => game.reports.filter(r => r.side === "us" && ["evShipRadar", "evShipSighted"].includes(r.key));
   const known = () => engine.known(game, "us").some(c => c.id === ship.id);
   ship.route = [];
@@ -80,7 +81,7 @@ test("Continuous visual observation reveals a ship class before its identity, wi
     const track = () => game.intel.us[id];
     const near = game.bases.midway.pos;
     ship.route = [];
-    ship.pos = { x: near.x - 35, y: near.y };
+    ship.pos = { x: near.x + 35, y: near.y };
     engine.tick(game);
     assert.equal(track().source, "radar");
     assert.equal(track().observedClass, undefined);

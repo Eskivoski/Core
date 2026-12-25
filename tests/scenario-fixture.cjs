@@ -21,12 +21,14 @@ const write = (file, value) => fs.writeFileSync(file, JSON.stringify(value));
 // configuration, map preview art, counters, HP and end times exercise different
 // parts of the server even though all runtime unit IDs are identical.
 function variant(root, tag, version, minutes) {
+  // Synthetic scenario IDs must not inherit the Midway-only 5/4 pairing.
+  const template = process.env.MIDWAY_E01_DIR || library;
   const directory = path.join(root, tag);
-  fs.cpSync(path.join(library, "units"), path.join(directory, "units"), { recursive: true });
+  fs.cpSync(path.join(template, "units"), path.join(directory, "units"), { recursive: true });
   const dir = path.join(directory, "scenarios", synthetic);
   fs.mkdirSync(path.join(dir, "deployment"), { recursive: true });
   function copy(file, edit = () => {}) {
-    const source = path.join(library, "scenarios", midway, file);
+    const source = path.join(template, "scenarios", midway, file);
     const data = JSON.parse(fs.readFileSync(source, "utf8").replaceAll(midway, synthetic));
     edit(data);
     write(path.join(dir, file), data);

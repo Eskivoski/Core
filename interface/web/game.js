@@ -2503,7 +2503,13 @@
     const layered = representation || visible.some(sprite => sprite.stack?.naval);
     const isAirOverlay = sprite => Boolean(layered && (sprite.family === "air" || sprite.contactKind === "air"));
     const anchors = visible.filter(sprite => !sprite.covered && !isAirOverlay(sprite))
-      .map(sprite => ({ sprite, box: centeredBox(sprite.p, sprite.fixed ? 2 * sprite.fixedRadius + 2 : 6) }));
+      .map(sprite => {
+        // A naval report stays at its observed point. Reserve its full face
+        // before placing even the selected ship's movable detail card.
+        const size = sprite.contactKind === "naval" && useCounter("naval")
+          ? symbolMetrics.tokenWidth : sprite.fixed ? 2 * sprite.fixedRadius + 2 : 6;
+        return { sprite, box: centeredBox(sprite.p, size) };
+      });
     for (const { sprite, box } of anchors) if (sprite.fixed) {
       furniture.push(box);
       if (sprite.fixedLabel) furniture.push(sprite.fixedLabel);
