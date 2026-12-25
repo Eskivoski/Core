@@ -12,7 +12,7 @@
 | 5.6.1 | [Core #148](https://github.com/Eskivoski/Core/pull/148) hides ten buttons. Right-drag measurement remains available. | Controls retained in 5.6.2. |
 | 5.6.2 | [Core #150](https://github.com/Eskivoski/Core/pull/150) allows overlap during deployment. Naval stacks start in play. | Superseded by #152 in the lab. |
 | 5.6.3 | [Core #152](https://github.com/Eskivoski/Core/pull/152) fixes symbol sizes. [Core #153](https://github.com/Eskivoski/Core/pull/153) and [Library #36](https://github.com/Eskivoski/Library/pull/36) update contacts and navigation. | The snapshot predates the #153 deployment. |
-| 5.6.4 working copy | [#155 panel counters](GAME.md#off-map-counters) and [#156 compact headers](GAME.md#compact-headers). | #155 verified in the lab on 25 December. #156 merged and awaiting deployment. |
+| 5.6.4 working copy | [#155 panel counters](GAME.md#off-map-counters), [#156 compact headers](GAME.md#compact-headers) and [#158 smooth aircraft finish](https://github.com/Eskivoski/Core/pull/158). | #156 and #158 shipped together on 25 December 2026 in [the verified lab package](BASELINE.md#last-deployed-checks). |
 
 The portable edition consolidates the operative decisions and priorities. The original Spanish working records, historical sketches and raw test logs remain outside the public repositories. This is a curated working edition, not a verbatim translation of the historical annexes. The new documentation does not change the simulation, rules, saved games or lab.
 

@@ -2,11 +2,11 @@
 
 For demo and full AI games, first follow [solo acceptance](MODES.md) as each side. Use the same incident fields and replace the guest with computer observations. Mark invitations and mutual consent as inapplicable. Record completion independently for all five runs.
 
-**All modes from #155.** At desktop and mobile widths, select a ship, expand its aircraft, multi-select two groups and inspect the stack and organization dialogs. Check the [46 px faces](GAME.md#off-map-counters), full accessible names and split numbers.
+## Interface checks
 
-## Header checks
+**Counters · #155 and #158.** On desktop and mobile, select a ship, expand its aircraft, select two groups and inspect the stack and organization dialogs. Check the [46 px faces](GAME.md#off-map-counters), full accessible names and split numbers. Look for smooth light on the aircraft without a dot grid. Compare the ship's burnished edge and verify that aircraft still appear as icons on the chart.
 
-**Only on builds containing [#156](GAME.md#compact-headers).** Check the two mobile rows and visible clock. In play and pause, toggle contrast, create and reopen a note, inspect an aircraft and try zoom in, zoom out and reset. Confirm the scale and right-drag distance on desktop. Check language, controls, help and the lobby emblem. In solo play change speed. With two players, verify the host invitation from setup, fixed speed and the request, withdrawal and acceptance of a pause.
+**[Headers · #156](GAME.md#compact-headers).** Check the two mobile rows and visible clock. In play and pause, toggle contrast, create and reopen a note, inspect an aircraft and try zoom in, zoom out and reset. Confirm the scale and right-drag distance on desktop. Check language, controls, help and the lobby emblem. In solo play change speed. With two players, verify the host invitation from setup, fixed speed and the request, withdrawal and acceptance of a pause.
 
 ## Two-player game
 
