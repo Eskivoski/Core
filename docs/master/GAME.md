@@ -7,7 +7,7 @@ The scenario is `midway-1942`, definition 4, rules 3. It incorporates the review
 ## Scope of the web game
 
 - [Website](https://github.com/Eskivoski/Website/blob/e1cbfe687b015c8551eced4cfb84e36603c8b890/site.js) opens the game in the same tab. During play the site header and footer retract. Each player keeps the game controls and can return through My Games.
-- [Core](https://github.com/Eskivoski/Core/blob/a247091225a0a91a981eae2221b6936add09048a/server/server.cjs) validates commands, state, visibility, sessions and replay. A seat can have only one controlling view. Explicit transfer disables the previous controller. Connection grace is 12 seconds. A change to another game requires confirmation within 30 seconds, saves and pauses the first game and alerts the opponent. Cancelling or failing to save leaves the second unopened.
+- [Core](https://github.com/Eskivoski/Core/blob/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c/server/server.cjs) validates commands, state, visibility, sessions and replay. A seat can have only one controlling view. Explicit transfer disables the previous controller. Connection grace is 12 seconds. A change to another game requires confirmation within 30 seconds, saves and pauses the first game and alerts the opponent. Cancelling or failing to save leaves the second unopened.
 - [Library](https://github.com/Eskivoski/Library/blob/c0cb026538b1a98df7b2f97f14c5c42c451cce0c/scenarios/midway-1942/scenario.json) declares the participating types, scenario instances, balance, objectives, starting positions and map. The scenario supplies data. Core applies shared rules. The external map constructor remains outside Core.
 
 The host chooses United States or Japan. Copy the invitation from My Games while the opposing seat is open. Recopying is supported. Both players use their saved entries to return. The invitation is bound to the relevant session. Only the host can delete the room. When the guest returns first they can inspect their own map, units and reports. Both connected players must agree to resume.
@@ -34,9 +34,36 @@ The [full roster](https://github.com/Eskivoski/Library/blob/c0cb026538b1a98df7b2
 
 The [map](https://github.com/Eskivoski/Library/blob/c0cb026538b1a98df7b2f97f14c5c42c451cce0c/scenarios/midway-1942/map.json) spans 275 by 200 nautical miles. The azimuthal equidistant grid is anchored at 28°12' N, 177°23' W. It has schematic outlines. The alternative 385-mile proposal is outside this build. The historical inset remains in the scenario data. Its [button is hidden](#hidden-map-controls) in this build. Use the operational grid for distance and orders. The inset identifies the 1942 battle, the 1943 chart and 1959 reference points.
 
-The wheel and buttons use nine zoom levels. [Presentation data](https://github.com/Eskivoski/Library/blob/c0cb026538b1a98df7b2f97f14c5c42c451cce0c/scenarios/midway-1942/map-representation.json) selects icons or counters by family and level. Since #152, icons measure 20 px and counters 46 px at all nine levels. The scale bar measures chart distance independently. Aircraft icons sit at the actual position and render above ships. Naval counters use textured stock and burnished edges in standard contrast. The selected aircraft card uses printed stock and soft light with no outer frame or shadow. High contrast keeps the earlier naval treatment. If a developer enables map aircraft counters, they share the naval finish and keep their aircraft colors. All nine levels in Midway still use air icons.
+The wheel and buttons use nine zoom levels. [Presentation data](https://github.com/Eskivoski/Library/blob/c0cb026538b1a98df7b2f97f14c5c42c451cce0c/scenarios/midway-1942/map-representation.json) selects icons or counters by family and level. Since #152, icons measure 20 px and counters 46 px at all nine levels. The scale bar measures chart distance independently. Individual aircraft icons sit at their chart positions and render above ships. Naval counters use textured stock and burnished edges in standard contrast. The selected aircraft card uses printed stock and soft light with no outer frame or shadow. High contrast keeps the earlier naval treatment. If a developer enables map aircraft counters, they share the naval finish and keep their aircraft colors. All nine levels in Midway still use air icons.
 
-Once play starts, [map grouping](https://github.com/Eskivoski/Core/blob/a247091225a0a91a981eae2221b6936add09048a/interface/web/interface.js) uses 45% of the scale-bar distance as its radius. The densest visible group is resolved first. Assigned members cannot be counted twice. Eligible ships and visible aircraft group separately. A circular count reflects proximity. A live wave can display a separate badge such as O·3. A complete historical group and a player TF use a square count at the lower right. A TF keeps its number and the representative ship chosen by Library priority. Zoom leaves orders, formation membership and aircraft numbers alone.
+Once play starts, [map grouping](https://github.com/Eskivoski/Core/blob/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c/interface/web/interface.js) uses 45% of the scale-bar distance as its radius. The densest visible group is resolved first. Assigned members cannot be counted twice. Eligible ships and visible aircraft group separately. A circular count reflects proximity. A live wave can display a separate badge such as O·3. A complete historical group and a player TF use a square count at the lower right. A TF keeps its number and the representative ship chosen by Library priority. Zoom leaves orders, formation membership and aircraft numbers alone.
+
+## Group centers and mouse previews
+
+[Core #163](https://github.com/Eskivoski/Core/pull/163) applies in demo, against the computer and in two-player games. **A visual stack sits at the average screen position of its members.** Each ship or air group contributes equally. The ship that supplies the silhouette has no extra weight. A numbered Task Force keeps its formation anchor. During [deployment](#naval-deployment-and-stacks), ship counters can still overlap.
+
+**Plotting a route.** The first line starts at the displayed stack center, including a flight route from a stacked carrier. Zoom in until the stack separates and the line follows the individual origin again. Only the drawn start moves. Unit positions, waypoint coordinates, orders and flight times stay the same.
+
+**Inspecting a group.** Rest the mouse on a marker for 250 ms. The preview uses the naval counter colors of the side shown. Move away to dismiss it. The preview leaves clicks available to the map and stays hidden during a drag or measurement. Touch controls are unchanged.
+
+| Mouse target | What the preview shows |
+| --- | --- |
+| Ship stack or Task Force | Ship silhouettes, names and available designations. A numbered TF also shows its number and ship count. |
+| Air stack or circular badge | Nearby groups, split identifiers where applicable, aircraft per group and total aircraft. |
+| Wave badge | Members of that wave visible to this view, even across several stacks. |
+| Enemy contact | Nearby [current reports](#enemy-contacts) of the same family, freshest first. Each row shows only the reported identity or class, or an unknown symbol, and the remaining freshness. |
+
+**Reading enemy reports.** Three rows mean three sightings. They do not prove that three ships are in a TF. Freshness describes the age of the report. Expired contacts leave the preview and the chart together. The report history remains available.
+
+### Examples from local browser tests
+
+| TF 1 with three carriers | Wave 3 with 37 aircraft across three groups |
+| --- | --- |
+| ![TF 1 lists Yorktown, Hornet and Enterprise with hull numbers.](images/groups/task-force.png) | ![Wave 3 shows two SBD groups of 12 aircraft and VF-3 with 13.](images/groups/wave.png) |
+
+The US seat in this Spanish-language test sees Akagi at 93% freshness, a carrier at 57% and a ship at 17%. The separate sighting to the east falls outside this preview.
+
+![Three Japanese naval reports in the US view, with only Akagi identified by name.](images/groups/sightings.png)
 
 ## Compact headers
 
@@ -66,7 +93,7 @@ Select two ships and choose independent courses or Create TF. The first point is
 
 A single ship can detach on an individual order. Add a free ship to an existing TF with a new route. A representative change preserves the TF number. Dissolving TF 2 leaves TF 3 unchanged and the next new number advances. Manual dissolution offers keep course or stop. Withdrawal ends at the final explicit waypoint or uses a configured return point or the last meeting as applicable.
 
-Compatible aircraft can form a wave, separate and regroup. Navigation waves can return to the original meeting point without an explicit withdrawal route. Eligible attack groups and escorts can withdraw. The [organization adapter](https://github.com/Eskivoski/Core/blob/a247091225a0a91a981eae2221b6936add09048a/server/adapters/midway-1942/organization.cjs) restricts splitting and redistributing aircraft to eligible ready carrier fighters at their base. Detaching a whole group in flight and splitting its aircraft are different operations.
+Compatible aircraft can form a wave, separate and regroup. Navigation waves can return to the original meeting point without an explicit withdrawal route. Eligible attack groups and escorts can withdraw. The [organization adapter](https://github.com/Eskivoski/Core/blob/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c/server/adapters/midway-1942/organization.cjs) restricts splitting and redistributing aircraft to eligible ready carrier fighters at their base. Detaching a whole group in flight and splitting its aircraft are different operations.
 
 **Example.** Split 13 ready fighters into parts 1, 2 and 3 with six, four and three aircraft. Merge 1 and 2 in either direction. Part 1 now has ten aircraft and part 3 still has three. The next split creates part 4. With gaps, the counter shows just the part number. Complete sequences display the fraction. Reopening an older room preserves the stored survivor ID and reconstructs its lower number at the correct replay frame.
 
@@ -80,7 +107,7 @@ Search corridors gain two nautical miles of naval observation radius per level. 
 
 ## Enemy contacts
 
-**Deployed with Core #153 and Library #36.** In demo, AI and PvP, the plus button sits to the left of minus. Naval counters stay centered at their chart position while panning and zooming. Overlap is allowed. No connector line or position dot is added. Aircraft fly above them.
+**Deployed with Core #153 and Library #36.** In demo, AI and PvP, the plus button sits to the left of minus. Individual naval counters stay centered at their chart positions while panning and zooming. Overlap is allowed. No connector line or position dot is added. Aircraft fly above them.
 
 **Reading a naval contact.** A question mark represents an unclassified radar fix. A visual sighting shows a ship bow reduced by 10%. After one minute of continuous qualifying observation, CV or CA uses a representative carrier or heavy cruiser silhouette. After two minutes the reported name and individual silhouette appear. The intermediate class grants no new targeting rights.
 
@@ -147,4 +174,4 @@ The mobile view uses the same hidden controls. A touch-only device has no equiva
 
 **Verification.** Select Yorktown during setup and zoom in. Check that the hidden controls occupy no space and receive no focus. Right-drag on the desktop chart, then clear the result. The units label returns in place of the result. Repeat after changing language. The historical inset must stay hidden.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.4 (working copy) · 25 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.5 (working copy) · 25 December 2026

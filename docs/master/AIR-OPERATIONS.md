@@ -1,6 +1,6 @@
 # Midway air operations and map scale
 
-[Master 5.6.4 (working copy)](README.md) · Edition 1 · scenario 4, rules 3
+[Master 5.6.5 (working copy)](README.md) · Edition 1 · scenario 4, rules 3
 
 ## Which version am I testing?
 

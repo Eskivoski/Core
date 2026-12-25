@@ -1,12 +1,12 @@
 # Release matrix and verification
 
-M42-E01 · Master 5.6.4 (working copy) · 25 December 2026
+M42-E01 · Master 5.6.5 (working copy) · 25 December 2026
 
-**Laboratory last verified on 25 December 2026 at 11:02 UTC.** [Core #156](https://github.com/Eskivoski/Core/pull/156) and [Core #158](https://github.com/Eskivoski/Core/pull/158) shipped together in `M42-E01-a24709122-e1cbfe687.zip`. [Deployment evidence](#last-deployed-checks)
+**Laboratory last verified on 25 December 2026 at 12:48 UTC.** [Core #163](https://github.com/Eskivoski/Core/pull/163) shipped in `M42-E01-8ae41e0b4-e1cbfe687.zip`. [Deployment evidence](#last-deployed-checks)
 
 | Repository | Deployed commit | Ownership |
 | --- | --- | --- |
-| [Core](https://github.com/Eskivoski/Core/tree/a247091225a0a91a981eae2221b6936add09048a) | [`a24709122`](https://github.com/Eskivoski/Core/commit/a247091225a0a91a981eae2221b6936add09048a) | Simulation, room service, shared game UI |
+| [Core](https://github.com/Eskivoski/Core/tree/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c) | [`8ae41e0b4`](https://github.com/Eskivoski/Core/commit/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c) | Simulation, room service, shared game UI |
 | [Library](https://github.com/Eskivoski/Library/tree/c0cb026538b1a98df7b2f97f14c5c42c451cce0c) | [`c0cb02653`](https://github.com/Eskivoski/Library/commit/c0cb026538b1a98df7b2f97f14c5c42c451cce0c) | Unit types, scenario instances, rules data, art |
 | [Website](https://github.com/Eskivoski/Website/tree/e1cbfe687b015c8551eced4cfb84e36603c8b890) | [`e1cbfe687`](https://github.com/Eskivoski/Website/commit/e1cbfe687b015c8551eced4cfb84e36603c8b890) | Play, account shell, lobby and saved games |
 
@@ -16,13 +16,13 @@ The installed runtime contains 122 files. The scenario and rules remain at versi
 
 ```json
 {
-  "master": "5.6.4",
+  "master": "5.6.5",
   "documentationTag": null,
   "edition": "M42-E01",
   "runtimeTag": null,
-  "verifiedAt": "2026-12-25T11:02:30Z",
+  "verifiedAt": "2026-12-25T12:48:34Z",
   "repositories": {
-    "Core": "a247091225a0a91a981eae2221b6936add09048a",
+    "Core": "8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c",
     "Website": "e1cbfe687b015c8551eced4cfb84e36603c8b890",
     "Library": "c0cb026538b1a98df7b2f97f14c5c42c451cce0c"
   },
@@ -33,9 +33,9 @@ The installed runtime contains 122 files. The scenario and rules remain at versi
     "rulesVersion": 3
   },
   "definitionSha256": "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279",
-  "runtimeManifestSha256": "8c98d1a8e8bf5ccdaf991b06a5b36087a4ef80f1a6f74e183486f4f87fee3ce7",
+  "runtimeManifestSha256": "8b4e3321e0e9f2b76841912cecf60a693ca432bca14b317f015be4433ea84848",
   "runtimeFiles": 122,
-  "bundleSha256": "c5bb4d9b50c031b9bbc4aa185739ee279df81932250b4fe6db96d861119bad2a",
+  "bundleSha256": "c3a95b7fcdf14be9b21a5fb32b1de9da64a037cfda4700f27f1dd14cdc6c2a6b",
   "humanAcceptance": "open",
   "humanRuns": {
     "demo": [
@@ -67,13 +67,13 @@ The contact changes first shipped with Core [54f277301](https://github.com/Eskiv
 
 ## Last deployed checks
 
-**Package.** All 122 files from the merged Core revision matched the tested candidate. Compared with [#155](https://github.com/Eskivoski/Core/pull/155), only `interface/web/index.html`, `game.js` and `text.js` changed in the runtime. The simulation, scenario data and save format stayed the same.
+**Package.** All 122 files from the merged Core revision matched the tested candidate. Compared with [the previous deployment](https://github.com/Eskivoski/Core/commit/a247091225a0a91a981eae2221b6936add09048a), only four files changed under `interface/web/` — `game.js`, `index.html`, `interface.js` and `text.js`. Simulation, scenario data and save formats stayed the same.
 
-**Recovery.** The operator rehearsed a restart on isolated copies, verified a private backup and activated the package at 10:55 UTC. All three saved games matched the backup field by field after activation. All four profiles were preserved.
+**Recovery.** An isolated restart using copies of the saved games succeeded. The operator verified a private backup before activation at 12:48 UTC. All three saves matched field by field after activation. All four profiles were preserved.
 
-**Public verification.** The lab served 34 matching resources over HTTPS. Checks covered the [compact headers](GAME.md#compact-headers), the complete panel stylesheet, nine zoom levels, grouping, five localized titles and protected access to My Games.
+**Public verification.** The lab served 34 resources with matching SHA-256 digests over HTTPS. Checks covered the deployed code for [stack centers and previews](GAME.md#group-centers-and-mouse-previews), nine zoom levels, five localized titles, scenario identity and protected access to My Games.
 
-**Local verification.** The header review at [ca3de6767](https://github.com/Eskivoski/Core/commit/ca3de6767ccc04e66c341895e881cb724f3cbb92) passed 34 checks. The combined package passed eight interface checks, six accessibility checks and one assisted two-seat HTTPS run. Both sides were checked at 1440, 390 and 320 CSS pixels, with touch emulation on mobile. After disconnection, restart and recovery the game reached minute 420. Both replays matched across 422 frames.
+**Local verification.** All 86 regression tests passed without skips. The [route tests](../../tests/midway-waypoint-chart.test.cjs) cover ship and deck flight origins as stacks separate. The [intelligence tests](../../tests/midway-hover-intel.test.cjs) check both sides, expiry and clicks. A separate automated two-seat HTTPS run with an assisted clock reached minute 420 after recovery. Both replays matched across 422 frames.
 
 **Open evidence.** The [five human runs](PLAYTEST.md) remain open. Seven archived V13 checks still expect the earlier My Games response and also failed before #155.
 

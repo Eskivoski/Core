@@ -1,16 +1,16 @@
 # Midway 1942 · Edition 1
 
-**M42-E01 · Master 5.6.4 (working copy) · 25 December 2026** · [Previous snapshot 5.6.3](https://github.com/Eskivoski/Core/tree/master-v5.6.3/docs/master) · [5.6.3 PDF and Markdown](https://github.com/Eskivoski/Core/releases/tag/master-v5.6.3)
+**M42-E01 · Master 5.6.5 (working copy) · 25 December 2026** · [Previous snapshot 5.6.3](https://github.com/Eskivoski/Core/tree/master-v5.6.3/docs/master) · [5.6.3 PDF and Markdown](https://github.com/Eskivoski/Core/releases/tag/master-v5.6.3)
 
-**[Laboratory](https://eskivoski.infotec.cc/)** · [Core `a24709122`](BASELINE.md) · Verified on 25 December at 11:02 UTC. The same package serves demo, full games against the computer and two-player games.
+**[Laboratory](https://eskivoski.infotec.cc/)** · [Core `8ae41e0b4`](BASELINE.md) · Verified on 25 December at 12:48 UTC. The same package serves demo, full games against the computer and two-player games.
 
-**Now live.** [Core #156](https://github.com/Eskivoski/Core/pull/156) moves contrast, notes and aircraft silhouettes above the chart and keeps the clock visible in the [compact header](GAME.md#compact-headers). [Core #158](https://github.com/Eskivoski/Core/pull/158) removes the dotted texture from [aircraft panel counters](GAME.md#off-map-counters). The naval finish and map symbols are unchanged.
+**Now live.** [Core #163](https://github.com/Eskivoski/Core/pull/163) centers visual stacks and their route lines. [Hover over a group](GAME.md#group-centers-and-mouse-previews) to see its members. An enemy preview shows only current sightings available to your side. Click and touch controls are unchanged.
 
 **Next step.** Complete four human solo games across demo and AI and one two-player game on separate networks. Keep the results separate from the automated checks.
 
 | Question | Read first |
 | --- | --- |
-| What changed in 5.6.4? | [Off-map counters](GAME.md#off-map-counters), [compact headers](GAME.md#compact-headers) and [release history](HISTORY.md) |
+| What changed in 5.6.5? | [Group centers and mouse previews](GAME.md#group-centers-and-mouse-previews), [playtest checks](PLAYTEST.md#interface-checks) and [release history](HISTORY.md) |
 | What is deployed? | [Version matrix, checksums and test evidence](BASELINE.md) |
 | What works in demo, against AI and in PvP? | [Mode matrix and solo test plan](MODES.md) |
 | What can I do in the game? | [Game and architecture](GAME.md) and [air operations](AIR-OPERATIONS.md) |
