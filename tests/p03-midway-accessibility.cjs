@@ -163,6 +163,9 @@ test("P03 lobby, deployment, roster and general help in five languages", { timeo
             assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(n => n.offsetWidth)), [46, 46]);
             assert.match(await cards.first().ariaSnapshot(), /img "VF-3 · .*Yorktown/);
             assert.equal(await cards.first().evaluate(card => getComputedStyle(card).boxShadow), "none");
+            const finish = await cards.first().evaluate(card => getComputedStyle(card).backgroundImage);
+            assert.match(finish, /^linear-gradient\(/);
+            assert.doesNotMatch(finish, /radial-gradient|repeating-/);
             await activate(page, disclosure, touch);
             assert.equal(await disclosure.getAttribute("aria-expanded"), "false");
             assert.equal(await cards.first().isVisible(), false);
