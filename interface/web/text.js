@@ -143,6 +143,7 @@ const MidwayText = (() => {
     "zoomIn": ["Acercar", "Zoom in", "Vergrößern", "放大", "Aproximar"],
     "zoomOut": ["Alejar", "Zoom out", "Verkleinern", "缩小", "Afastar"],
     "edition": ["Escenario", "Scenario", "Szenario", "剧本", "Cenário"],
+    "editionTwo": ["Edición 2", "Edition 2", "Ausgabe 2", "第 2 版", "Edição 2"],
     "editionOne": ["Edición 1", "Edition 1", "Ausgabe 1", "第 1 版", "Edição 1"],
     "chatTitle": ["Chat", "Chat", "Chat", "聊天", "Chat"],
     "chatDemo": ["Chat de prueba", "Test chat", "Testchat", "测试聊天", "Chat de teste"],
@@ -211,7 +212,7 @@ const MidwayText = (() => {
     "help": ["Ayuda", "Help", "Hilfe", "帮助", "Ajuda"],
     "multiSelect": ["Selección múltiple", "Multi-select", "Mehrfachauswahl", "多选", "Seleção múltipla"],
     "silhouettes": ["Siluetas de unidades", "Unit silhouettes", "Einheitensilhouetten", "单位剪影", "Silhuetas das unidades"],
-    "helpDeploy": ["Cada buque puede partir a entre 65 y 115 mn de Midway. Japón despliega entre el noroeste y el suroeste. Estados Unidos, entre el noreste y el sureste. La posición inicial de la flota rival varía en cada partida.", "Ships may start 65 to 115 nautical miles from Midway. Japan deploys from northwest to southwest and the United States from northeast to southeast. The opposing fleet’s starting position varies each game.", "Schiffe können 65 bis 115 Seemeilen von Midway entfernt starten. Japan stellt zwischen Nordwesten und Südwesten auf, die USA zwischen Nordosten und Südosten. Die Startposition der gegnerischen Flotte variiert von Partie zu Partie.", "舰艇可部署在距中途岛65至115海里的范围内。日方部署区从西北延伸至西南，美方从东北延伸至东南。敌方舰队的起始位置每局不同。", "Os navios podem começar entre 65 e 115 milhas náuticas de Midway. O Japão se posiciona entre noroeste e sudoeste, e os Estados Unidos, entre nordeste e sudeste. A posição inicial da frota inimiga varia a cada partida."],
+    "helpDeploy": ["Cada buque puede partir a entre {inner} y {outer} mn de Midway. Japón despliega entre el noroeste y el suroeste. Estados Unidos, entre el noreste y el sureste. La posición inicial de la flota rival varía en cada partida.", "Ships may start {inner} to {outer} nautical miles from Midway. Japan deploys from northwest to southwest and the United States from northeast to southeast. The opposing fleet’s starting position varies each game.", "Schiffe können {inner} bis {outer} Seemeilen von Midway entfernt starten. Japan stellt zwischen Nordwesten und Südwesten auf, die USA zwischen Nordosten und Südosten. Die Startposition der gegnerischen Flotte variiert von Partie zu Partie.", "舰艇可部署在距中途岛{inner}至{outer}海里的范围内。日方部署区从西北延伸至西南，美方从东北延伸至东南。敌方舰队的起始位置每局不同。", "Os navios podem começar entre {inner} e {outer} milhas náuticas de Midway. O Japão se posiciona entre noroeste e sudoeste, e os Estados Unidos, entre nordeste e sudeste. A posição inicial da frota inimiga varia a cada partida."],
     "helpReconTitle": ["Reconocimiento inicial", "Opening reconnaissance", "Aufklärung zu Spielbeginn", "初始侦察", "Reconhecimento inicial"],
     "helpRecon": ["Dos grupos de 11 Catalina ya llevan 15 min en vuelo. Arrastra cada grupo sobre el círculo de patrulla para recolocarlo. Para cambiar la dirección de vuelo, selecciona el grupo y pulsa «Rumbo inicial». Los otros ocho Catalina quedan en Midway. El hidroavión n.º 4 del Tone tiene un barrido preparado para las 05:00 que puedes cambiar o cancelar si juegas con Japón.", "Two flights of 11 Catalinas have already been airborne for 15 min. Drag each flight along the patrol circle to reposition it. Select a flight and click Initial heading to change its direction. The other eight Catalinas stay at Midway. Tone’s No. 4 floatplane has a sweep planned for 05:00 that you can change or cancel as Japan.", "Zwei Gruppen mit je 11 Catalina sind bereits seit 15 Min. in der Luft. Ziehe jede Gruppe auf dem Patrouillenkreis an ihre neue Position. Um die Flugrichtung zu ändern, wähle die Gruppe und klicke auf „Anfangskurs“. Die übrigen acht Catalina bleiben auf Midway. Das Bordflugzeug Nr. 4 der Tone hat für 05:00 einen Suchflug eingeplant, den du als Japan ändern oder streichen kannst.", "两支各有 11 架飞机的卡特琳娜机群已升空 15 分钟。沿巡逻圆周拖动机群即可重新定位。选中机群后点击“初始航向”可改变飞行方向。其余八架卡特琳娜留在中途岛。选择日本时，可以更改或取消利根号 4 号水上飞机原定于 05:00 执行的搜索任务。", "Dois grupos de 11 Catalinas já estão em voo há 15 min. Arraste cada grupo ao longo do círculo de patrulha para reposicioná-lo. Para alterar a direção de voo, selecione o grupo e clique em Rumo inicial. Os outros oito Catalinas ficam em Midway. O hidroavião n.º 4 do Tone tem uma busca prevista para as 05:00, que você pode alterar ou cancelar ao jogar com o Japão."],
     "helpSortieTitle": ["Primera salida", "First sortie", "Erster Einsatz", "首次出击", "Primeira missão"],
@@ -670,10 +671,17 @@ const MidwayText = (() => {
 
   function tr(key, ...args) {
     // The configuration loads after this script. Older rooms keep a neutral label.
+    if (key === "helpDeploy") {
+      const zone = typeof MidwayUnitConfiguration !== "undefined" && MidwayUnitConfiguration?.map?.zones?.us;
+      return catalog.helpDeploy[index].replace("{inner}", zone?.inner ?? 65).replace("{outer}", zone?.outer ?? 115);
+    }
     if ((key === "pageTitle" || key === "edition") && typeof MidwayIdentity !== "undefined") {
       const scenario = MidwayIdentity?.scenario;
-      if (scenario?.id === "midway-1942" && scenario.version === 4 && scenario.rulesVersion === 3) {
-        const label = catalog.editionOne[index];
+      const midway = scenario?.id === "midway-1942";
+      const first = midway && scenario.version === 4 && scenario.rulesVersion === 3;
+      const second = midway && scenario.version === 5 && scenario.rulesVersion === 4;
+      if (first || second) {
+        const label = (second ? catalog.editionTwo : catalog.editionOne)[index];
         return key === "edition" ? label : catalog.headingTitle[index] + " · " + label;
       }
     }

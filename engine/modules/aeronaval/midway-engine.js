@@ -7,7 +7,11 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     runwayRepairRate, runwayLaunchInterval, legacySpeed } = landBase;
 
   const draftFlight = configuration.rulesVersion >= 2;
-  const draftMissions = configuration.rulesVersion === 3;
+  const editionTwo = configuration.rulesVersion === 4;
+  const draftMissions = configuration.rulesVersion === 3 || editionTwo;
+  // Library already supplies absolute deployment and opening-search ranges.
+  // Only generated strategic routes scale. Sensors and aircraft use physical NM.
+  const routeScale = editionTwo ? 1.4 : 1;
   const fighterAmmo = airCombat?.fighterAmmoMinutes;
   const hasAmmo = e => !draftMissions || e.ammo > 0;
   const LEVEL_FUEL_RATE = [1.1, 1, .9];
@@ -243,7 +247,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       ((direction > 0 ? limit : 0) - value) / direction;
     const reachX = edge(pos.x, MAP.width, Math.cos(heading));
     const reachY = edge(pos.y, MAP.height, Math.sin(heading));
-    const aim = withinMap(fromBearing(pos, heading, Math.min(95, reachX, reachY)));
+    const aim = withinMap(fromBearing(pos, heading, Math.min(95 * routeScale, reachX, reachY)));
     return { pos, heading, aim, fuel: type.fuel - leg.fuelCost };
   }
 
@@ -2724,7 +2728,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   const computer = computerFactory?.({
     timeLimit, RESERVE, TYPES, INTERCEPT, LAUNCH, advanceBase, assignedHome, canFollow, clamp, compatibleLandingBase,
     distance, facility, hasLandingSpace, holdingStrike, inCombat, known, landingPlan, launchCanReach, lead, log,
-    navalReference, order, other, pendingStrike, reachable, retargetWave, returnWave, routeRisk, sectorPoint,
+    navalReference, order, other, pendingStrike, reachable, retargetWave, returnWave, routeRisk,
+    sectorPoint: (side, fraction, miles) => sectorPoint(side, fraction, miles * routeScale),
     setCourse, targetElement, validOrder, visualScouts, waveGroups, waveReturnGroups, draftFlight, flightEstimate,
     flightPerformance, withReserve, flightBudget, flightPlan
   });
