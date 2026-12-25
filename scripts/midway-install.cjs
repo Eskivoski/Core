@@ -6,7 +6,8 @@ const path = require("node:path");
 const { isDeepStrictEqual, parseArgs } = require("node:util");
 
 const tools = path.dirname(__dirname);
-const verifier = path.join(__dirname, "midway-release.cjs");
+const paired = process.argv[2] === "--paired";
+const verifier = path.join(__dirname, paired ? "midway-edition-lab.cjs" : "midway-release.cjs");
 const fail = message => { throw new Error(message); };
 const stat = file => fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
 const identity = info => info && [info.dev, info.ino, info.birthtimeNs].join(":");
@@ -50,7 +51,8 @@ function verify(dir, sha256, phase) {
   checkParents(__dirname);
   const info = stat(verifier);
   if (!info?.isFile() || info.nlink !== 1n) fail("Missing or linked trusted Midway verifier");
-  const result = spawnSync(process.execPath, [verifier, "verify", "--dir", dir, "--sha256", sha256], {
+  const args = paired ? ["verify-pair", dir, sha256] : ["verify", "--dir", dir, "--sha256", sha256];
+  const result = spawnSync(process.execPath, [verifier, ...args], {
     cwd: tools, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, NODE_PATH: "", NODE_OPTIONS: "" }
   });
@@ -220,7 +222,7 @@ function main(args) {
 }
 
 try {
-  console.log(JSON.stringify(main(process.argv.slice(2))));
+  console.log(JSON.stringify(main(process.argv.slice(paired ? 3 : 2))));
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;
