@@ -70,6 +70,9 @@
   const markerInset = 4;
   const counterZoom = 3;
   const stackPicker = $("stack-picker");
+  const mapPreview = $("map-preview");
+  const previewDelayMs = 250;
+  let previewTarget, previewSince, previewContent, previewSize;
   const stackControls = new Map();
   let activeStack = null, pressedStack = null;
   const narrowMap = () => canvas.width < 600;
@@ -2661,9 +2664,135 @@
     return tr(contactKind === "naval" ? "unknownNaval" : "unknownAircraft");
   }
 
-  function hoverLabel(occupied) {
-    if (!hoverPoint || measurePointer !== null || (pan && dragged) || deploymentDrag?.moved) return;
+  function hideMapPreview() {
+    previewTarget = previewContent = null;
+    if (mapPreview.hidden) return;
+    mapPreview.hidden = true;
+    mapPreview.replaceChildren();
+  }
+
+  function clearMapHover() {
+    hoverPoint = null;
+    hideMapPreview();
+  }
+
+  function contactPreview(target, scaleBar) {
+    const reports = EskivoskiInterface.hoverContacts(sprites, target, scaleBar);
+    const air = target.contactKind === "air";
+    const title = reports.length === 1 ? tr(air ? "unknownAircraft" : "unknownNaval") :
+      tr(air ? "previewAirContacts" : "previewNavalContacts");
+    const rows = reports.map(symbol => {
+      const unknown = symbol.icon === "aircraftContact" || symbol.icon === "unknownTrack";
+      return {
+        icon: unknown ? "unknownTrack" : symbol.icon,
+        label: unknown ? tr("unknownTrack") : symbol.name,
+        detail: symbol.percent + "%", opacity: highContrast ? 1 : Math.max(.45, symbol.opacity)
+      };
+    });
+    return { side: target.enemy, air, title, subtitle: tr("previewFreshness"), rows };
+  }
+
+  function unitPreview(target) {
+    const { stack, unit: { side }, family } = target;
+    const air = family === "air";
+    // The circular badge describes the stack. The wave badge can span
+    // several stacks, including members covered by another visible icon.
+    const waveBadge = target.wave && target.badges?.some(b => !b.circular && contains(b, hoverPoint));
+    const members = stack && !waveBadge ? stack.members : sprites.filter(s => (s.bounds || s.covered) &&
+      s.family === family && s.unit?.side === side && s.wave?.number === target.wave.number);
+    const unique = [...new Map(members.map(s => [s.id, s])).values()];
+    const wave = unique.every(s => s.wave?.number === target.wave?.number) && target.wave;
+    const designations = unique.map(({ unit }) => unitName(unit.counter?.designation));
+    const rows = unique.map(({ unit, type }, index) => {
+      const icon = unit.navalVisual?.key ?? unit.counter?.silhouetteKey ?? type;
+      const designation = designations[index];
+      if (air) {
+        const part = unit.counter?.part ? " " + counterText(unit.counter).part : "";
+        const number = unit.name?.serial || unit.name?.number;
+        const duplicate = designation && designations.indexOf(designation) !== designations.lastIndexOf(designation);
+        const label = duplicate && number && !part ? tr("numberedAircraft", designation, number) :
+          designation || groupName(unit.name);
+        return { icon, label: label + part, detail: unit.count };
+      }
+      const label = unitName(unit.name);
+      return { icon, label, detail: designation && designation !== label ? designation : "" };
+    });
+    const title = stack?.number !== undefined ? "TF " + stack.number : stack?.historical || wave?.label;
+    const count = family === "naval" ? tr(rows.length === 1 ? "oneShip" : "shipCount", rows.length) :
+      tr("stackSize", rows.length);
+    const subtitle = air && rows.every(row => Number.isFinite(row.detail)) ?
+      tr("previewAircraft", rows.reduce((total, row) => total + row.detail, 0)) : title ? count : tr(side);
+    return { side, air, title: title || count, subtitle, rows };
+  }
+
+  function placeMapPreview(target, occupied, traces) {
+    const { width, height } = previewSize;
+    const marks = [target.bounds, ...(target.badges ?? [])];
+    const left = Math.min(...marks.map(b => b.x)), right = Math.max(...marks.map(b => b.x + b.width));
+    const top = Math.min(...marks.map(b => b.y)), bottom = Math.max(...marks.map(b => b.y + b.height));
+    const x = (left + right - width) / 2, y = (top + bottom - height) / 2;
+    let best, collisions = Infinity;
+    for (const [px, py] of [[right + 9, y], [left - width - 9, y], [x, bottom + 9], [x, top - height - 9]]) {
+      const box = { width, height, x: Math.round(Math.max(4, Math.min(canvas.width - width - 4, px))),
+        y: Math.round(Math.max(4, Math.min(canvas.height - height - 4, py))) };
+      if (marks.some(b => overlaps(box, b))) continue;
+      const hits = occupied.filter(b => overlaps(box, b)).length +
+        Number(traces.some(({ path }) => path.some((p, i) => i && crosses(box, path[i - 1], p))));
+      if (hits < collisions) { best = box; collisions = hits; }
+      if (!hits) break;
+    }
+    if (!best) return hideMapPreview();
+    mapPreview.style.left = best.x + "px";
+    mapPreview.style.top = best.y + "px";
+  }
+
+  function showMapPreview(target, occupied, scaleBar, traces) {
+    const key = JSON.stringify([room.roomId, room.epoch, replayFrame() ? replayView : game.human,
+      target.kind, target.family ?? target.contactKind, target.id]);
+    if (previewTarget !== key) {
+      hideMapPreview();
+      previewTarget = key;
+      previewSince = performance.now();
+    }
+    if (performance.now() - previewSince < previewDelayMs) return;
+    const { side, air, title, subtitle, rows } = target.symbol ?
+      contactPreview(target, scaleBar) : unitPreview(target);
+    if (!rows.length) return hideMapPreview();
+    const palette = MidwayUnitConfiguration.surfacePalettes?.[side] ?? { face: "#eee6d4", ink: factionColor[side] };
+    const { x, y, width, height } = target.bounds;
+    const roomAboveOrBelow = Math.max(y, canvas.height - y - height) - 13;
+    const roomBeside = Math.max(x, canvas.width - x - width) - 13;
+    const available = roomBeside >= 230 ? canvas.height - 8 : roomAboveOrBelow;
+    const limit = Math.max(1, Math.floor((available - 40) / 21));
+    const content = JSON.stringify([title, subtitle, rows, palette, air, highContrast, limit, canvas.width]);
+    if (content !== previewContent) {
+      previewContent = content;
+      mapPreview.style.setProperty("--face", palette.face);
+      mapPreview.style.setProperty("--ink", palette.ink);
+      mapPreview.classList.toggle("contrast", highContrast);
+      mapPreview.classList.toggle("preview-contacts", Boolean(target.symbol));
+      const visible = rows.length > limit ? rows.slice(0, Math.max(1, limit - 1)) : rows;
+      mapPreview.innerHTML = '<div class="preview-heading"><b>' + esc(title) + '</b><span>' + esc(subtitle) +
+        '</span></div>' + visible.map(({ icon, label, detail, opacity }) =>
+          '<div class="preview-row" style="--strength:' + (opacity ?? 1) + '">' +
+          iconMarkup(icon, icon === "unknownTrack" ? "unknown" : air ? "air" : "", true) +
+          '<span>' + esc(label) + '</span><small>' + esc(detail ?? "") + '</small></div>').join("") +
+        (visible.length < rows.length ? '<small>+' + (rows.length - visible.length) + '</small>' : "");
+      mapPreview.hidden = false;
+      previewSize = { width: mapPreview.offsetWidth, height: mapPreview.offsetHeight };
+    }
+    placeMapPreview(target, occupied, traces);
+  }
+
+  function hoverLabel(occupied, scaleBar, traces) {
+    if (!hoverPoint || measurePointer !== null || pan || deploymentDrag || stackPicker.open || leaving) {
+      return hideMapPreview();
+    }
     const [nearest] = spritesAt(hoverPoint);
+    if (nearest?.bounds && (nearest.stack || nearest.wave || nearest.symbol)) {
+      return showMapPreview(nearest, occupied, scaleBar, traces);
+    }
+    hideMapPreview();
     if (!nearest) return;
     const label = nearest.symbol?.name ?? unitTypeLabel(nearest.type, nearest.contactKind);
     ctx.save();
@@ -2846,7 +2975,7 @@
       }
       const markers = paintOperationalMarkers(furniture, symbolMetrics);
       updateMapNavigation();
-      const hover = hoverLabel(markers.occupied);
+      const hover = hoverLabel(markers.occupied, scaleBar, traces);
       const labels = [];
       for (const { p, label, color } of waypointLabels) {
         const size = captionWidth(label, 13);
@@ -3824,6 +3953,7 @@
 
   canvas.addEventListener("contextmenu", event => event.preventDefault());
   canvas.addEventListener("pointerdown", event => {
+    clearMapHover();
     if (event.button === 2 && event.isPrimary) {
       event.preventDefault();
       if (pan || deploymentDrag) return;
@@ -3932,8 +4062,9 @@
       stopPan(event);
     });
   }
+  window.addEventListener("blur", clearMapHover);
   canvas.addEventListener("pointerleave", event => {
-    hoverPoint = null;
+    clearMapHover();
     if (!dragged) stopPan(event);
     if (searchMode()) searchAim = null;
   });

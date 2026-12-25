@@ -15,6 +15,7 @@ const squads = {
   us: ["yorktown-sbd-1", "yorktown-sbd-2", "yorktown-wildcat-1"]
 };
 const center = { x: 137.5, y: 100 };
+const offsets = [0, 6, -11];
 
 function observeMap(source) {
   return source.replace("function drawMarkers(furniture, placed, ordered, guides, visible, coordinates) {", `$&
@@ -52,7 +53,7 @@ test("Air counts follow the chart scale while wave badges and individual selecti
       for (const [index, id] of ids.entries()) {
         const flight = saved.state.flights[id];
         assert.ok(flight, id);
-        const pos = { x: center.x + [0, 6, -9][index], y: center.y };
+        const pos = { x: center.x + offsets[index], y: center.y };
         Object.assign(flight, {
           state: "air", package: 3, spent: false, order: { kind: "attack", target: "midway" },
           elements: [{ id: id + "-1", group: id, status: "air", ...chartFlightFields(saved, flight), pos,
@@ -112,9 +113,9 @@ test("Air counts follow the chart scale while wave badges and individual selecti
             assert.ok(own, JSON.stringify(aircraft));
             const ship = probe.markers.findIndex(m => m.family === "naval");
             assert.ok(ship >= 0 && ship < probe.markers.indexOf(own));
-            const expected = ids.filter((id, i) => [0, 6, 9][i] <= probe.radius).sort();
+            const expected = ids.filter((id, i) => Math.abs(offsets[i]) <= probe.radius).sort();
             assert.deepEqual(own.members ?? [own.id], expected);
-            const offset = expected.reduce((sum, id) => sum + [0, 6, -9][ids.indexOf(id)], 0) / expected.length;
+            const offset = expected.reduce((sum, id) => sum + offsets[ids.indexOf(id)], 0) / expected.length;
             assert.ok(Math.hypot(own.p.x - probe.center.x - offset * probe.scale, own.p.y - probe.center.y) < 1e-6);
             const circle = own.badges.find(b => b.circular);
             assert.equal(circle?.text, expected.length > 1 ? String(expected.length) : undefined);
@@ -125,12 +126,24 @@ test("Air counts follow the chart scale while wave badges and individual selecti
               .map(([key, value]) => [key, Math.round(value * 100) / 100])) };
           }
           const levels = [];
+          const preview = page.locator("#map-preview");
           for (let level = 1; level <= 9; level++) {
             levels.push(await sample(level));
+            if (!mobile && !replay && levels.at(-1).members?.length === 2 &&
+                levels.at(-2)?.members?.length === 3) {
+              const { badges } = (await read()).markers.find(m => m.id === ids[0]);
+              for (const badge of badges) {
+                await page.locator("#map").hover({ position: { x: badge.x + badge.width / 2, y: badge.y + badge.height / 2 } });
+                await page.waitForFunction(count => document.querySelectorAll("#map-preview .preview-row").length === count,
+                  badge.circular ? 2 : 3, { timeout: 3000 });
+              }
+              await page.mouse.move(0, 0);
+            }
             if (level === 1 || level === 9) await screenshot("zoom-" + level);
             if (level < 9) await page.locator("#zoom-in").press("Enter");
           }
           assert.equal(levels[0].members.length, 3);
+          if (!mobile && !replay) assert.ok(levels.some(level => level.members?.length === 2));
           assert.ok((levels[8].members?.length ?? 1) < levels[0].members.length);
           for (let level = 8; level >= 1; level--) {
             await page.locator("#zoom-out").press("Enter");
@@ -141,10 +154,22 @@ test("Air counts follow the chart scale while wave badges and individual selecti
           if (mobile) {
             await page.locator("#map").tap({ position: { x: b.x + b.width / 2, y: b.y + b.height / 2 } });
           } else {
+            await page.locator("#map").hover({ position: { x: b.x + b.width / 2, y: b.y + b.height / 2 } });
+            await preview.waitFor({ timeout: 3000 });
+            assert.equal(await preview.locator(".preview-row svg.air").count(), 3);
+            assert.equal(new Set(await preview.locator(".preview-row span").allTextContents()).size, 3);
+            assert.equal(await preview.evaluate(el => el.style.getPropertyValue("--ink")), side === "jp" ? "#872e21" : "#123353");
+            if (!replay) assert.match(await preview.innerText(), /Strike wave 3/);
+            if (output) await page.locator(".map-viewport").screenshot({
+              path: path.join(output, [replay ? "replay" : "live", side, "air-preview.png"].join("-"))
+            });
+            await page.mouse.move(0, 0);
+            await preview.waitFor({ state: "hidden", timeout: 1000 });
             await page.locator("#map-stacks button")
               .and(page.getByRole("button", { name: /3 units/i })).press("Enter");
           }
           await page.locator("#stack-picker[open]").waitFor();
+          assert.ok(await preview.isHidden());
           assert.deepEqual(await page.locator("#stack-members button").evaluateAll(buttons =>
             buttons.map(button => button.dataset.key).sort()), [...ids].sort());
           await page.locator('#stack-members button[data-key="' + ids[1] + '"]').click();

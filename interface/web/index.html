@@ -183,6 +183,19 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 .note-editor button{font-size:.75rem;padding:.3rem .45rem}
 canvas.placing-note{cursor:crosshair}
 .map-viewport canvas{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto}
+#map-preview{position:absolute;z-index:1;pointer-events:none;user-select:none;max-width:calc(100% - 8px);width:max-content;min-width:min(178px,100% - 8px);padding:8px 10px 7px;border-radius:5px;font:13px/18px Arial,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);background:linear-gradient(135deg,#ffffff4d,transparent 58%,#ab772513),var(--face);box-shadow:inset 1px 1px 2px #ffffffda,inset -1px -2px 3px #8e785b58,0 1px 0 #65615b99,0 3px 4px #2036422b}
+#map-preview:not(.contrast)::before{content:"";position:absolute;inset:0;border-radius:inherit;opacity:.12;mix-blend-mode:multiply;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='grain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.7' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23grain)'/%3E%3C/svg%3E")}
+#map-preview.contrast{background:var(--face);box-shadow:inset 0 0 0 1px currentColor}
+#map-preview.preview-contacts{min-width:min(208px,100% - 8px)}
+#map-preview>div{display:grid;align-items:center;gap:8px;grid-template-columns:30px minmax(0,1fr) auto}
+#map-preview .preview-heading{grid-template-columns:minmax(0,1fr) auto;border-bottom:1px solid color-mix(in srgb,currentColor 27%,transparent);padding-bottom:4px;margin-bottom:5px}
+#map-preview .preview-heading span{font-size:11px}
+#map-preview .preview-row+.preview-row{margin-top:3px}
+#map-preview .preview-row span,#map-preview b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#map-preview .unit-icon{width:29px;height:16px;justify-self:center;color:inherit;opacity:var(--strength,1)}
+#map-preview .unit-icon.air{width:18px;height:18px;transform:rotate(-90deg)}
+#map-preview .unit-icon.unknown{width:18px;height:18px}
+#map-preview small{font-size:12px}
 /* The canvas handles pan, measurement and taps. Mirror each painted stack in the tab order. */
 #map-stacks button{position:absolute;pointer-events:none;background:transparent;border:none;padding:0;border-radius:8px}
 #map-stacks button:focus-visible{outline:2px solid #10191e;outline-offset:1px;box-shadow:0 0 0 2px #fff}
@@ -597,6 +610,7 @@ canvas.placing-note{cursor:crosshair}
     <div class="chart-body">
       <div class="map-viewport"><canvas id="map" width="900" height="497" role="img" tabindex="0" aria-describedby="map-view map-keys" aria-label="Operations map. Select units in the Units panel. Sightings appear in the Contacts panel." data-i18n-label="mapAria"></canvas>
         <div id="map-stacks"></div>
+        <div id="map-preview" hidden inert aria-hidden="true"></div>
         <dialog id="stack-picker" class="reference-dialog" aria-labelledby="stack-title" aria-describedby="stack-hint">
           <div class="reference-header">
             <h2 id="stack-title"></h2>

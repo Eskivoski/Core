@@ -156,12 +156,59 @@ const EskivoskiInterface = (() => {
     };
   }
 
+  const defaultRadiusPercent = 45;
+
+  // Each position may belong to one neighborhood only. The caller supplies
+  // one visible side and family, in either world or screen coordinates.
+  function visualNeighborhoods(units, radius) {
+    const groups = [];
+    const ids = [...units.keys()].sort();
+    const neighbors = new Map(ids.map(id => [id, new Set()]));
+    for (const [i, id] of ids.entries()) {
+      for (const other of ids.slice(i + 1)) {
+        if (distance(units.get(id), units.get(other)) <= radius) {
+          neighbors.get(id).add(other);
+          neighbors.get(other).add(id);
+        }
+      }
+    }
+
+    while (neighbors.size) {
+      let centerId, nearest;
+      // The map is in instance ID order, so equal counts keep the first ID.
+      for (const [id, nearby] of neighbors) {
+        if (!nearest || nearby.size > nearest.size) {
+          centerId = id;
+          nearest = nearby;
+        }
+      }
+      const memberIds = [centerId, ...nearest].sort();
+      groups.push({ centerId, memberIds });
+      for (const id of memberIds) {
+        for (const other of neighbors.get(id)) neighbors.get(other).delete(id);
+        neighbors.delete(id);
+      }
+    }
+    return groups;
+  }
+
+  function hoverContacts(markers, target, scaleBar, radiusPercent = defaultRadiusPercent) {
+    // Work exclusively from painted sightings, never from the opposing roster.
+    const contacts = new Map(markers.filter(m => m.symbol && m.bounds && m.enemy === target.enemy &&
+      m.contactKind === target.contactKind).map(m => [m.id, m]));
+    const positions = new Map([...contacts].map(([id, m]) => [id, m.p]));
+    const groups = visualNeighborhoods(positions, scaleBar.width * radiusPercent / 100);
+    const group = groups.find(g => g.memberIds.includes(target.id));
+    return (group?.memberIds ?? []).map(id => contacts.get(id).symbol)
+      .sort((a, b) => b.percent - a.percent);
+  }
+
   // Partition the active Midway view in world coordinates before map layout.
   // Sightings may describe an estimate or a formation. Their markers stay
   // separate from identified units and never contribute to a unit count.
   function midwayVisualGroups(state, {
     projection, width, height, perspective = state.human,
-    scaleBar = mapScaleBar(projection), radiusPercent = 45, representedIds = new Set(), navalOnly = false, airMarkers
+    scaleBar = mapScaleBar(projection), radiusPercent = defaultRadiusPercent, representedIds = new Set(), navalOnly = false, airMarkers
   }) {
     const replay = Array.isArray(state.ships);
     if ((perspective !== "us" && perspective !== "jp" && !(replay && perspective === "all")) ||
@@ -201,33 +248,7 @@ const EskivoskiInterface = (() => {
     const groups = [];
     for (const key of [...partitions.keys()].sort()) {
       const { side, family, units } = partitions.get(key);
-      const ids = [...units.keys()].sort();
-      const neighbors = new Map(ids.map(id => [id, new Set()]));
-      for (const [i, id] of ids.entries()) {
-        for (const other of ids.slice(i + 1)) {
-          if (distance(units.get(id), units.get(other)) <= radius) {
-            neighbors.get(id).add(other);
-            neighbors.get(other).add(id);
-          }
-        }
-      }
-
-      while (neighbors.size) {
-        let centerId, nearest;
-        // The map is in instance ID order, so equal counts keep the first ID.
-        for (const [id, nearby] of neighbors) {
-          if (!nearest || nearby.size > nearest.size) {
-            centerId = id;
-            nearest = nearby;
-          }
-        }
-        const memberIds = [centerId, ...nearest].sort();
-        groups.push({ side, family, centerId, memberIds });
-        for (const id of memberIds) {
-          for (const other of neighbors.get(id)) neighbors.get(other).delete(id);
-          neighbors.delete(id);
-        }
-      }
+      for (const group of visualNeighborhoods(units, radius)) groups.push({ side, family, ...group });
     }
     return groups;
   }
@@ -242,7 +263,7 @@ const EskivoskiInterface = (() => {
     caption(label(amount), { x: mid.x + 6, y: mid.y - 8 }, "#704725", 13);
   }
 
-  return { createMapViewport, mapScaleBar, mapSymbolMetrics, midwayVisualGroups, paintMeasure };
+  return { createMapViewport, mapScaleBar, mapSymbolMetrics, midwayVisualGroups, hoverContacts, paintMeasure };
 })();
 
 // Optional, validated presentation layers from the room's map. The common
