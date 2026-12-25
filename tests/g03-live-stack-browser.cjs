@@ -156,6 +156,7 @@ async function inspectStack({ page, mobile }, ui, name, input) {
   await picker.waitFor();
   assert.deepEqual(await members.evaluateAll(buttons => buttons.map(button => button.dataset.key)), pair);
   assert.deepEqual(await members.locator(".unit-counter b").allTextContents(), [designation, designation]);
+  assert.deepEqual(await members.locator(".unit-counter").evaluateAll(nodes => nodes.map(n => n.offsetWidth)), [46, 46]);
   assert.deepEqual(await members.evaluateAll(buttons => buttons.filter(b => b.ariaPressed === "true")
     .map(button => button.dataset.key)), await selected());
   assert.ok(await picker.evaluate(dialog => {

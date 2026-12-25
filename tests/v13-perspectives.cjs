@@ -44,10 +44,12 @@ async function inspect({ room, frames, indices }) {
           await track.fill(String(index));
           assert.equal(await track.inputValue(), String(index));
           assert.equal(await page.locator('#fleet [data-faction]:not([data-faction="' + side + '"])').count(), 0);
-          const displayed = await page.locator("#fleet .flight-button").evaluateAll(rows => rows.map(row => [
-            row.dataset.key, row.querySelector(".state").textContent.split(" ")[0],
-            row.querySelector(".counter-part")?.textContent ?? "", row.querySelector(".counter-assignment").textContent
-          ]));
+          const displayed = await page.locator("#fleet .flight-button").evaluateAll(rows => rows.map(row => {
+            const assignment = row.querySelector(".counter-assignment");
+            // Wave 11 printed the full base name directly on the face.
+            return [row.dataset.key, row.querySelector(".state").textContent.split(" ")[0],
+              row.querySelector(".counter-part")?.textContent ?? "", assignment.title || assignment.textContent];
+          }));
           const expected = frames[index].flights.filter(f => f.side === side && bases.includes(f.home)).map(f => {
             const { part, assignmentId } = f.counter;
             const base = assignmentId[0].toUpperCase() + assignmentId.slice(1);

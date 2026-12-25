@@ -141,6 +141,11 @@ test("P03 lobby, deployment, roster and general help in five languages", { timeo
           }
           await activate(page, el(flight), touch);
           assert.equal(await el(flight).getAttribute("aria-pressed"), "true");
+          for (const selector of ["#fleet .base-button", flight, "#selection-title"]) {
+            const face = el(selector).first().locator(".unit-counter");
+            const { width, height } = await face.boundingBox();
+            assert.deepEqual([width, height], [46, 42], selector);
+          }
           assert.match(await el(flight).ariaSnapshot(), /VF-3.*13\/13.*\[pressed\]/);
           assert.equal(await page.getByRole("button", { name: back, exact: true }).count(), 0);
           if (!touch) {
@@ -155,6 +160,7 @@ test("P03 lobby, deployment, roster and general help in five languages", { timeo
             await activate(page, other, touch);
             const cards = el("#selected-aircraft .printed-counter");
             assert.equal(await cards.count(), 2);
+            assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(n => n.offsetWidth)), [46, 46]);
             assert.match(await cards.first().ariaSnapshot(), /img "VF-3 · .*Yorktown/);
             assert.equal(await cards.first().evaluate(card => getComputedStyle(card).boxShadow), "none");
             await activate(page, disclosure, touch);

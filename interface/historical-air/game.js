@@ -35,9 +35,7 @@ function aircraft(unit, element, assignment) {
   const image = element("img");
   image.alt = "";
   image.src = unit.silhouette;
-  if (assignment) {
-    face.append(element("span", unit.designation, "designation"), image, element("span", assignment, "base"));
-  } else face.append(image, element("span", unit.label));
+  face.append(element("span", unit.designation, "designation"), image, element("span", assignment, "base"));
   return face;
 }
 
@@ -120,8 +118,8 @@ export function render(root, { game, seat }, tools) {
     const name = [unit.designation, unit.label, base.label].join(" · ");
     const row = control("unit", unit.id, false, name);
     const detail = element("span");
-    detail.append(element("strong", unit.designation), element("span", base.label));
-    row.append(aircraft(unit, element), detail);
+    detail.append(element("strong", unit.designation), element("span", unit.label + " · " + base.label));
+    row.append(aircraft(unit, element, base.label), detail);
     groupList.append(row);
     const marker = control("unit", unit.id, true, name);
     marker.append(aircraft(unit, element, base.label));

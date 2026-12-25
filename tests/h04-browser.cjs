@@ -90,10 +90,13 @@ async function checkCounter(page, zoom, designation, label, base) {
   assert.equal(await marker.getAttribute("aria-label"), [designation, label, base].join(" · "));
   assert.equal(await page.getAttribute(".surface", "data-zoom"), String(zoom));
   assert.equal(await page.locator(unit + '[aria-pressed="true"] strong').innerText(), designation);
-  assert.equal(await page.locator(unit + '[aria-pressed="true"] .counter span').innerText(), label);
+  const choice = page.locator(unit + '[aria-pressed="true"]');
+  assert.deepEqual(await choice.locator(".counter span").allTextContents(), [designation, base]);
+  assert.ok((await choice.innerText()).includes(label));
   const actual = await marker.evaluate(pin => {
     const face = pin.querySelector(".counter");
     const reference = document.querySelector('.choices [aria-pressed="true"] .counter');
+    const panel = reference.getBoundingClientRect();
     const style = getComputedStyle(face);
     const rect = face.getBoundingClientRect();
     const viewport = document.querySelector(".viewport").getBoundingClientRect();
@@ -102,6 +105,7 @@ async function checkCounter(page, zoom, designation, label, base) {
     const image = face.querySelector("img").getBoundingClientRect();
     return {
       parts: parts.map(child => child.tagName === "IMG" ? "image" : child.textContent),
+      panelSize: [panel.width, panel.height],
       profile: style.backgroundColor === getComputedStyle(reference).backgroundColor &&
         style.color === getComputedStyle(reference).color &&
         parts.every(child => getComputedStyle(child).color === style.color),
@@ -116,7 +120,7 @@ async function checkCounter(page, zoom, designation, label, base) {
     };
   });
   assert.deepEqual(actual, { parts: zoom === 1 ? ["image"] : [designation, "image", base],
-    profile: true, intact: true, centered: true }, designation + " at " + zoom + "x");
+    panelSize: [46, 42], profile: true, intact: true, centered: true }, designation + " at " + zoom + "x");
 }
 
 async function checkLog(page) {

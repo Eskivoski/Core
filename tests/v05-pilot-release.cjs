@@ -166,12 +166,14 @@ test("only reviewed Git blobs enter the export, even with local changes and a re
     "commit-tree", git(repo, "write-tree"), "-m", "Master screenshots");
   const docs = path.join(parent, "docs-export");
   build(docs, { ...seven, Core: snapshot() }, null, repo);
+  assert.deepEqual(fs.readdirSync(path.join(docs, "Core", shots, "contacts")).sort(),
+    ["jp-390.png", "us-390.png"]);
   assert.deepEqual(fs.readdirSync(path.join(docs, "Core", shots, "controls")).sort(),
     ["desktop-measured.png", "desktop-overview.png", "mobile-overview.png", "mobile-unit.png"]);
   assert.deepEqual(fs.readdirSync(path.join(docs, "Core", shots, "deployment")).sort(),
     ["desktop-drag.png", "desktop-members.png", "mobile-setup.png", "mobile-stack.png"]);
   const reviewed = git(repo, "write-tree");
-  for (const dir of ["controls", "deployment"]) {
+  for (const dir of ["contacts", "controls", "deployment"]) {
     const extra = shots + "/" + dir + "/extra.png";
     fs.writeFileSync(path.join(repo, extra), "unreviewed");
     git(repo, "add", "-f", extra);

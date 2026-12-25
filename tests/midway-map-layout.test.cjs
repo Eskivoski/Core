@@ -344,7 +344,8 @@ test("dense Midway map stays legible and selectable in play and replay", { skip:
           await fleetButton(page, childId).press("Enter");
           const title = page.locator("#selection-title");
           assert.equal(await title.locator(".counter-part").count(), 0);
-          assert.equal(await title.locator(".counter-assignment").textContent(), "Hornet");
+          assert.equal(await title.locator(".counter-assignment").textContent(), "CV-8");
+          assert.equal(await title.locator(".counter-assignment").getAttribute("title"), "Hornet");
           const [child] = (await read(page)).sprites.filter(s => s.id === childId);
           assert(Math.abs(child.world.x - 170) < 1e-8);
           await clickSprite(page, parentId, touch);

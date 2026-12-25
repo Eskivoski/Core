@@ -6,7 +6,7 @@ For demo and full AI games, first follow [solo acceptance](MODES.md) as each sid
 
 **Open.** Use two people, two accounts and distinct networks. Reserve more than two hours. An earlier decisive finish should be documented. Keep the revision fixed throughout the run. Use the actual lab at [Eskivoski Games](https://eskivoski.infotec.cc/). Do not publish account names, addresses, tokens, invitation links or private logs.
 
-**After #153 is deployed.** Verify plus on the left, pan across a group, and check centering. Compare radar, bow, class and name against each side’s reports. Lose contact, check freshness and confirm expiry in the list and on the map. Rewind to confirm the report survives.
+**In the #153 lab build.** Verify plus on the left, pan across a group, and check centering. Compare radar, bow, class and name against each side’s reports. Lose contact, check freshness and confirm expiry in the list and on the map. Rewind to confirm the report survives.
 
 ## Checklist
 
@@ -47,4 +47,4 @@ For each incident record alias, wall-clock time with zone, game minute, action, 
 
 The central reviewer checks both accounts' observations and the tested revision. Classify blocking failures, nonblocking defects and design questions separately. Escalate a loss of control, wrong seat, broken recovery, private-data leak or inconsistent result before feature work. A technical rehearsal alone cannot close human acceptance.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.3 · 24 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.4 (working copy) · 25 December 2026
