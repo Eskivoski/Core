@@ -40,8 +40,12 @@ function loadArtwork(types, read) {
 
 function validateDefinition({ manifest, map, objectives }) {
   const { ruleset, rulesVersion, modes } = manifest;
-  assert.ok(ruleset === "aeronaval.midway" && [1, 2, 3].includes(rulesVersion),
+  assert.ok(ruleset === "aeronaval.midway" && [1, 2, 3, 4].includes(rulesVersion),
     "Unsupported ruleset or version: " + ruleset + " v" + rulesVersion);
+  if (rulesVersion === 4) {
+    assert.ok(manifest.id === "midway-1942" && manifest.version === 5,
+      "Midway rules 4 require the Edition 2 scenario");
+  }
   assert.ok(Array.isArray(modes) && modes.includes("demo") && new Set(modes).size === modes.length &&
     modes.every(mode => ["demo", "ai", "pvp"].includes(mode)), "Invalid scenario modes");
   assert.ok([objectives.fullMinutes, objectives.demoMinutes].every(n => Number.isInteger(n) && n > 0) &&

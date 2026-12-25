@@ -97,7 +97,7 @@ function createSimulation(scenario) {
   assert.ok(Number.isFinite(patrol.elapsed) && patrol.elapsed >= 0, "Invalid opening patrol time");
   const { rulesVersion } = scenario.manifest;
   const { airCombat } = balance;
-  if (rulesVersion === 3) {
+  if (rulesVersion === 3 || rulesVersion === 4) {
     assert.ok(Number.isInteger(airCombat?.fighterAmmoMinutes) && airCombat.fighterAmmoMinutes > 0,
       "Midway mission rules require positive fighter ammunition");
     const factor = airCombat.scoutMatchups?.zero?.pby;
