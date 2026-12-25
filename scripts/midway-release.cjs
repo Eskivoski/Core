@@ -93,7 +93,7 @@ function selectComponent(name, list) {
 
 // The reader indexes unit types by ID. Check references against the pinned
 // file map before letting it resolve any artwork or scenario data on disk.
-function selectLibrary(root, files, expected) {
+function selectLibrary(root, files, expected, lab = false) {
   const base = "Library/scenarios/midway-1942/";
   const scenario = base + "scenario.json";
   const manifest = json(root, files, scenario);
@@ -142,7 +142,9 @@ function selectLibrary(root, files, expected) {
 
   // Use only the operator's trusted Core, even when checking a complete V05.
   const { metadata } = createCatalog({ library: path.join(root, "Library") }).main.current.format;
-  const release = releases.get(metadata.scenario.version);
+  const release = lab && metadata.scenario.version === 5
+    ? { rulesVersion: 4, sha256: "05b47d1c5059c42a3fa93cc8c4bf6150ed12390839a848dab39a89937f9d6dbd" }
+    : releases.get(metadata.scenario.version);
   if (!release || metadata.scenario.rulesVersion !== release.rulesVersion ||
       metadata.definition.sha256 !== release.sha256 || !same(metadata, expected)) {
     fail("Unexpected Midway definition or format");
@@ -217,11 +219,16 @@ function build(source, sourceManifestSha256, out) {
   if (!relative || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep))) {
     fail("Output overlaps the source");
   }
+  const { input, scenario, plan } = sourcePlan(source, sourceManifestSha256);
+  return writeRuntime(source, sourceManifestSha256, out, input, scenario, plan);
+}
+
+function sourcePlan(source, sourceManifestSha256, lab = false) {
   const input = verifySource(source, sourceManifestSha256);
   const scenario = input.scenarios["midway-1942"];
   const origins = Object.keys(allowed).flatMap(name =>
     selectComponent(name, json(source, input.files, name + "/" + inventory)));
-  origins.push(...selectLibrary(source, input.files, scenario));
+  origins.push(...selectLibrary(source, input.files, scenario, lab));
   const plan = new Map();
   for (const key of origins) {
     const target = destination(key);
@@ -230,6 +237,10 @@ function build(source, sourceManifestSha256, out) {
     plan.set(target, key);
   }
   checkComponents(source, input.files, plan);
+  return { input, scenario, plan };
+}
+
+function writeRuntime(source, sourceManifestSha256, out, input, scenario, plan) {
   const files = Object.fromEntries([...plan.keys()].sort().map(key => [key, input.files[plan.get(key)]]));
   const bytes = encode({ format, sourceManifestSha256, repositories: repositories(input.repositories), scenario, files });
   const root = newDestination(out);
@@ -262,7 +273,9 @@ function main([command, ...args]) {
     verify(directory(values.dir), values.sha256);
 }
 
-try {
+module.exports = { directory, sourcePlan, read };
+
+if (require.main === module) try {
   console.log(JSON.stringify(main(process.argv.slice(2))));
 } catch (error) {
   console.error(error.message);

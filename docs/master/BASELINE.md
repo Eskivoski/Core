@@ -1,5 +1,7 @@
 # Release matrix and verification
 
+The [M42-E02 phase 9 laboratory package](../m42-e02/LAB.md) is a separate candidate. Its dual catalog and generated test rooms do not change this installation record.
+
 M42-E01 · Master 5.6.4 (working copy) · 25 December 2026
 
 **Laboratory last verified on 25 December 2026 at 11:02 UTC.** [Core #156](https://github.com/Eskivoski/Core/pull/156) and [Core #158](https://github.com/Eskivoski/Core/pull/158) shipped together in `M42-E01-a24709122-e1cbfe687.zip`. [Deployment evidence](#last-deployed-checks)

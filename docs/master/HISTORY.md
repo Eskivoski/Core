@@ -1,5 +1,7 @@
 # Version history and review cycle
 
+M42-E02 phase 9 introduced a [reproducible laboratory package](../m42-e02/LAB.md) and tested catalog rollback for standard and organized rooms. The installed Master version remains recorded separately.
+
 | Document | Scope | How to use it |
 | --- | --- | --- |
 | 5.1 | Earlier 67-card plan, design sketches and task dependencies | Historical reference |

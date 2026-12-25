@@ -1,6 +1,6 @@
 # Midway 1942 · Edition 2 preparation
 
-Phase 1 preserves the Edition 1 reference before changing the simulation. The development branches still run Edition 1 rules. No deployment or data migration is part of this change.
+Phase 1 preserved the Edition 1 reference. The development candidate now contains Edition 2 rules. Use the [phase 9 package and rollback record](LAB.md) for a reproducible dual-edition rehearsal. The earlier single-checkout instructions below describe the initial pilot. No production deployment or data migration has taken place.
 
 ## Source recovery
 
