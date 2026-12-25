@@ -93,17 +93,26 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 .flight-button .group-name .wave-label{display:block;font-size:.69rem}
 .flight-button .flight-name{min-width:0;overflow-wrap:anywhere}
 .flight-button .state{overflow-wrap:anywhere}
+/* Off-map faces use the same footprint in lists, selections and dialogs. */
 .unit-counter{
-  display:inline-grid;flex:none;width:4.15rem;min-height:3.85rem;box-sizing:border-box;
-  grid-template-rows:auto 1fr auto;justify-items:center;align-items:center;
-  padding:.18rem .22rem .2rem;margin-bottom:3px;background:var(--counter-face);color:var(--counter-ink);
-  border:1px solid #ffffff38;border-radius:.45rem;box-shadow:0 2px #3b3d3f,0 3px 2px #101416a8;
-  font:700 .8rem/1.05 Arial,Helvetica,sans-serif;text-align:center;
+  display:inline-grid;flex:none;width:var(--panel-counter-width,46px);height:42px;box-sizing:border-box;
+  grid-template:10px 18px 10px / minmax(0,1fr);align-items:center;justify-items:start;
+  padding:3px 3px 1px;background:var(--counter-face);color:var(--counter-ink);
+  border-radius:4px;box-shadow:inset 0 0 3px #89653296,inset 0 1px 1px #fff,0 2px #746653,0 3px 3px #18242e46;
+  font:700 11px/10px Arial,Helvetica,sans-serif;text-align:left;letter-spacing:normal;text-transform:none;
 }
-.counter-heading{display:flex;align-items:baseline;justify-content:center;gap:.18rem;width:100%;overflow-wrap:anywhere}
-.counter-part{flex:none;margin-left:auto;font-size:.67rem;font-variant-numeric:tabular-nums}
-.counter-assignment{max-width:100%;font-size:.72rem;font-weight:600;overflow-wrap:anywhere}
-.unit-counter .unit-icon{width:2.8rem;height:1.75rem;color:inherit}
+.counter-heading{display:flex;align-items:baseline;gap:2px;width:100%}
+.counter-heading b,.counter-assignment{max-width:100%;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.counter-heading:has(.counter-part),.counter-heading.long-label{font-size:9px}
+.counter-heading.long-label,.counter-assignment.long-label{letter-spacing:-.35px}
+.counter-heading.long-label:has(.counter-part) b{font-size:8px;letter-spacing:-.5px}
+.counter-part{flex:none;margin-left:auto;font-size:9px;font-variant-numeric:tabular-nums}
+.counter-assignment{font-size:10px}
+.counter-assignment.long-label{font-size:9px}
+.unit-counter:not(.printed-counter) .counter-assignment:not(:empty){
+  background:var(--counter-ink);color:var(--counter-face);padding-inline:2px;border-radius:1px;box-sizing:border-box
+}
+.unit-counter .unit-icon{width:100%;height:18px;color:inherit}
 .fleet button:has(.unit-counter){
   display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1fr 1fr;gap:.1rem .5rem;
 }
@@ -118,20 +127,17 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 #unit-actions:has(#selection-body[hidden]) .selection-title-counter{display:none}
 #selection-body{display:grid;gap:.32rem}
 .selection-title-counter{grid-column:1/-1;display:grid;justify-items:start;gap:.2rem}
-#selected-aircraft{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr));gap:.35rem;list-style:none;margin:0;padding:0}
+#selected-aircraft{display:flex;flex-wrap:wrap;gap:.45rem;list-style:none;margin:0;padding:0}
 #selected-aircraft li{display:grid;align-content:start;gap:.2rem;min-width:0}
-#unit-actions .printed-counter{
-  width:min(100%,clamp(7rem,60cqi,10rem));height:auto;min-width:0;margin:0;
-  padding:.38rem .45rem;border:0;border-radius:2px;box-shadow:none;
+.printed-counter{
+  border-radius:2px;box-shadow:none;
   background-color:var(--counter-face);
   background-image:linear-gradient(140deg,#fff3,transparent 58%,#0001),
-    radial-gradient(ellipse at 30% 25%,#fff3 0 .35px,transparent .65px),
-    radial-gradient(ellipse at 70% 65%,#0002 0 .35px,transparent .7px);
+    radial-gradient(ellipse at 30% 25%,#ffffff15 0 .35px,transparent .65px),
+    radial-gradient(ellipse at 70% 65%,#0001 0 .35px,transparent .7px);
   background-size:auto,3px 5px,7px 4px;
-  font-size:clamp(.8rem,5cqi,1rem);
 }
-.printed-counter .counter-heading b{min-width:0}
-.printed-counter .unit-icon{width:clamp(2.8rem,34cqi,4.25rem);max-width:100%;height:auto;aspect-ratio:8/5}
+.printed-counter .unit-icon{transform:rotate(-90deg);width:18px;justify-self:center}
 .counter-status-time{color:var(--muted);font-size:.74rem;font-variant-numeric:tabular-nums}
 .map-head .small{flex:none}
 .chart-body{display:grid;grid-template-columns:minmax(0,1fr) min(44%,clamp(10rem,15vw,13rem));grid-template-rows:minmax(0,1fr);aspect-ratio:1.36;min-height:0}

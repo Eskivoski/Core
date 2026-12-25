@@ -440,6 +440,7 @@ test("The Library modes scale and layer selectable symbols in play and replay",
 
           const screenshots = process.env.MAP_SCREENSHOTS;
           const panel = page.locator("#selection-title .unit-counter");
+          assert.equal(await panel.evaluate(card => card.offsetWidth), 46);
           const panelBefore = await panel.evaluate(card => card.outerHTML);
           await page.evaluate(() => window.setAirMode("counter"));
           const alternate = await read();
@@ -468,6 +469,7 @@ test("The Library modes scale and layer selectable symbols in play and replay",
           await clickMarker(alternate, { ...airCard, width: airCard.width * .4 });
           assert.deepEqual((await read()).selected, [flightId]);
           assert.equal(await panel.evaluate(card => card.outerHTML), panelBefore);
+          assert.equal(await panel.evaluate(card => card.offsetWidth), 46);
           if (level === 6) {
             const shot = mode => screenshots && map.screenshot({
               path: path.join(screenshots, [replay ? "replay" : "play", side, width, mode].join("-") + ".png")

@@ -226,16 +226,19 @@
     if (!counter) return iconMarkup(type);
     const text = counterText(counter);
     const { name, assignment, part } = text;
-    const printed = inSelection && !unit.kind;
+    const printed = !unit.kind;
+    const baseCode = unitName(displayedBase(counter.assignmentId)?.counter?.designation);
+    const footer = baseCode && baseCode.length <= assignment.length ? baseCode : assignment;
     const label = counterLabel(unit, text);
     const { face, ink } = counter.profile;
-    const countdown = printed && counterCountdown(unit);
+    const countdown = inSelection && printed && counterCountdown(unit);
     return '<span class="unit-counter' + (printed ? ' printed-counter' : '') + '" role="img" aria-label="' + esc(label) +
-      '" style="--counter-face:' + esc(face) + ';--counter-ink:' + esc(ink) + '">' +
-      '<span class="counter-heading"><b>' + esc(name) + '</b>' +
+      '" title="' + esc(label) + '" style="--counter-face:' + esc(face) + ';--counter-ink:' + esc(ink) + '">' +
+      '<span class="counter-heading' + (name.length > (part ? 4 : 5) ? ' long-label' : '') + '"><b>' + esc(name) + '</b>' +
       (part ? '<span class="counter-part">' + esc(part) + '</span>' : "") + '</span>' +
       iconMarkup(unit.island ? "island" : counter.silhouetteKey, "", true) +
-      '<span class="counter-assignment">' + esc(assignment) + '</span></span>' +
+      '<span class="counter-assignment' + (footer.length > 6 ? ' long-label' : '') +
+      '" title="' + esc(assignment) + '">' + esc(footer) + '</span></span>' +
       (countdown ? '<span class="counter-status-time" aria-hidden="true">' + esc(countdown) + '</span>' : "");
   }
 

@@ -86,11 +86,13 @@ test("B08 and R01 review and send all four orders from the shipping UI to the T0
     const attempts = sent.length;
     await select(from);
     await open.press("Enter");
+    assert.equal((await el("organization-source").locator(".unit-counter").boundingBox()).width, 46);
     await el("organization-action").selectOption(action);
     if (fields.count) await el("organization-count").fill(String(fields.count));
     if (fields.to || fields.assignmentId) await el("organization-target").selectOption(fields.to || fields.assignmentId);
     await submit.press("Enter");
     await review.waitFor();
+    for (const face of await result.locator(".unit-counter").all()) assert.equal((await face.boundingBox()).width, 46);
     assert.ok(await review.evaluate(n => n === document.activeElement));
     const cells = result.locator(action === "reassign" ? "dt,dd" : "td");
     assert.deepEqual(await cells.allTextContents(), expected);
@@ -220,14 +222,15 @@ test("B08 and R01 review and send all four orders from the shipping UI to the T0
   const pending = await order(child, "reassign", { assignmentId: "midway" }, transferReview);
   assert.equal(pending[child].counter.assignmentId, "yorktown");
   assert.equal(pending[child].transferDestination, "midway");
-  assert.equal(await row(child).locator(".counter-assignment").innerText(), "Yorktown");
+  assert.equal(await row(child).locator(".counter-assignment").innerText(), "CV-5");
+  assert.equal(await row(child).locator(".counter-assignment").getAttribute("title"), "Yorktown");
   assert.equal(await open.count(), 0);
   await capture("pending");
   const arrived = key => s => s.flights[key].home === "midway" && s.flights[key].state === "ready";
   await advance(arrived(child));
   await select(child);
   assert.equal(await row(child).locator(".counter-assignment").innerText(), "Midway");
-  assert.equal(await row(first).locator(".counter-assignment").innerText(), "Yorktown");
+  assert.equal(await row(first).locator(".counter-assignment").innerText(), "CV-5");
   assert.match(await el("selection-detail").innerText(), /Origin: Yorktown/);
   await inspect(child, "reassign", { assignmentId: "hornet" },
     ["Historical origin", "Yorktown", "Effective base", "Midway", "Requested destination", "Hornet"]);
@@ -252,7 +255,7 @@ test("B08 and R01 review and send all four orders from the shipping UI to the T0
   await el("replay-position").press("ArrowRight");
   await select(child);
   assert.equal(await row(child).locator(".counter-part").innerText(), "2/2");
-  assert.equal(await row(child).locator(".counter-assignment").innerText(), "Yorktown");
+  assert.equal(await row(child).locator(".counter-assignment").innerText(), "CV-5");
   assert.equal(await open.count(), 0);
   await center();
   await capture("replay");

@@ -96,7 +96,8 @@ function checkView(view, step, session, side) {
     const base = counter.assignmentId === "midway" ? "Midway" : "Yorktown";
     const label = ["VF-3", part && "Part " + counter.part.index + " of 2", "Assignment: " + base].filter(Boolean).join(" · ");
     const row = view.rows.find(r => r.id === id);
-    assert.deepEqual([row.title, row.part, row.base, row.count, row.aria], ["VF-3", part, base, String(count), label]);
+    const code = base === "Yorktown" ? "CV-5" : base;
+    assert.deepEqual([row.title, row.part, row.base, row.count, row.aria], ["VF-3", part, code, String(count), label]);
     assert.ok(row.shape && row.stacked && row.ink === css(session.profile.ink) && row.face === css(session.profile.face));
     if (part) assert.ok(row.right >= 3 && row.top >= 3 && row.gap >= 2 && Math.abs(row.offset) <= 2);
     if (view.selected.includes(id)) {

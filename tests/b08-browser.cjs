@@ -96,7 +96,8 @@ async function exercise(browser, session, width, height, observations) {
 
   async function chart(label, id, part, assignment, frame = null) {
     await selected(id);
-    await row(id).locator(".counter-assignment").filter({ hasText: assignment }).waitFor();
+    const code = assignment === "Yorktown" ? "CV-5" : assignment;
+    await row(id).locator(".counter-assignment").filter({ hasText: code }).waitFor();
     const view = await paintedView(id, frame);
     assert.equal(view.version, snapshot.version);
     assert.equal(view.frame, frame);
@@ -112,7 +113,7 @@ async function exercise(browser, session, width, height, observations) {
     assert.match(view.detail, /Origin: Yorktown/);
     assert.equal(view.rows.find(r => r.id === second).part, "");
     assert.equal(view.rows.find(r => r.id === id).part, part);
-    assert.equal(view.rows.find(r => r.id === id).base, assignment);
+    assert.equal(view.rows.find(r => r.id === id).base, code);
     assert.deepEqual(view.selected, [id]);
     observations.push({ width, label, zoom: view.zoom, card, detail: view.detail });
     if (output) await page.locator(".map-shell").screenshot({ scale: "css",
@@ -136,7 +137,7 @@ async function exercise(browser, session, width, height, observations) {
     if (delayed) {
       await page.getByText("Awaiting confirmation…").waitFor();
       assert.equal(await el("actions").evaluate(n => n.inert), true);
-      assert.equal(await el("selection-title").locator(".counter-assignment").innerText(), "Yorktown");
+      assert.equal(await el("selection-title").locator(".counter-assignment").innerText(), "CV-5");
       await capture("waiting");
       resume();
     }
