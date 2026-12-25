@@ -364,8 +364,9 @@ canvas.placing-note{cursor:crosshair}
 :is(#lobby-heading,#game-heading,#result-heading,.new-game-link):focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .instructions h3{margin-top:.95rem;color:var(--text);font-size:1rem}
 #replay-toggle[aria-disabled=true]{opacity:.65;cursor:wait}
-#home-link,.new-game-link{color:var(--teal)}
-.new-game-link{display:inline-flex;align-items:center;min-width:24px;min-height:24px}
+#home-link{color:var(--teal)}
+.new-game-link{display:inline-grid;place-items:center;flex:none;width:44px;height:44px;border:1px solid var(--border);border-radius:5px;background:#203238}
+.new-game-link:hover{border-color:var(--teal)}
 #toggle-report-filters,#close-selection,#toggle-selection,#chat-toggle{min-width:24px;min-height:24px}
 #multi{width:24px;height:24px}
 .multi-label{display:flex;align-items:center;gap:.4rem}
@@ -373,13 +374,12 @@ canvas.placing-note{cursor:crosshair}
 #invite-url{width:min(14rem,60vw);min-width:0;background:var(--panel);color:var(--text);border:1px solid var(--border);padding:.3rem}
 #room-status{max-width:16rem}
 @media (max-width:600px), (pointer:coarse){
-  .toolbar :is(button,select), .new-game-link, #start, #toggle-report-filters,
+  .toolbar :is(button,select), #start, #toggle-report-filters,
   #close-selection, #toggle-selection, #chat-toggle, .side-tabs button,
   .lobby-heading select, #account-login :is(input,button), #new-room :is(button,select), #pane-help .reference-header button,
   #replay-toggle, #replay-controls :is(button,select), .fleet .base-toggle {
     min-width:44px;min-height:44px
   }
-  .new-game-link{display:inline-flex;align-items:center}
   .multi-label{display:flex;align-items:center;gap:.4rem;min-height:44px}
   #multi{width:24px;height:24px}
 }
@@ -399,7 +399,10 @@ canvas.placing-note{cursor:crosshair}
     </select>
     <button id="open-controls" type="button" aria-haspopup="dialog" data-text="controls">Controls</button>
     <button id="open-help" type="button" aria-haspopup="dialog" data-text="help">Help</button>
-    <a class="new-game-link" href="{{MIDWAY_BASE_PATH}}/" data-text="backToLobby">Back to lobby</a>
+    <a class="new-game-link" href="{{MIDWAY_BASE_PATH}}/" aria-label="Back to lobby" title="Back to lobby"
+      data-i18n-label="backToLobby" data-i18n-title="backToLobby">
+      <img src="{{MIDWAY_BASE_PATH}}/favicon.ico" width="30" height="30" alt="">
+    </a>
     <!-- legacy invitation -->
     <button id="copy-invite" type="button" data-text="onlineCopy" hidden>Copy invitation</button>
     <input id="invite-url" type="url" readonly data-i18n-label="onlineInvite" hidden aria-label="Invitation link">
