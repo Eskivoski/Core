@@ -83,6 +83,12 @@ function createSimulation(scenario) {
   // Phase 2 rooms used rules 4 before the flight table was added. Keep their
   // resolved definition and minute-based fuel intact when reopening them.
   const distanceFuel = scenario.manifest.rulesVersion === 4 && Object.hasOwn(balance, "flightProfiles");
+  const { coordinatedStrike } = balance;
+  if (coordinatedStrike !== undefined) {
+    assert.ok(distanceFuel && capacityUnit === "aircraft" && coordinatedStrike?.waitMinutes === 5 &&
+      Number.isFinite(balance.surface.landBase.runwayLaunchInterval) && balance.surface.landBase.runwayLaunchInterval > 0,
+      "Invalid coordinated strike configuration");
+  }
   const serverTypes = {};
   const clientTypes = {};
   for (const [id, unit] of Object.entries(units)) {
@@ -129,6 +135,7 @@ function createSimulation(scenario) {
       "Midway mission rules require a valid Zero versus Catalina factor and cap");
   }
   const clientConfig = {
+    ...(coordinatedStrike && { coordinatedStrike }),
     ...(distanceFuel && { distanceFuel, airCombat: { fighterAmmoMinutes: airCombat.fighterAmmoMinutes } }),
     ...(balance.contactMemoryMinutes && { contactMemoryMinutes: balance.contactMemoryMinutes }),
     ...(rulesVersion > 1 ? { rulesVersion } : {}),
@@ -145,7 +152,8 @@ function createSimulation(scenario) {
     },
     patrol,
     types: clientTypes,
-    surface: { carrierCapacity, ...(capacityUnit && { carrierCapacityUnit: capacityUnit }), shipVisualRange, cruiserVisualRange, landBase: { initialInstallations, runwayThreshold } }
+    surface: { carrierCapacity, ...(capacityUnit && { carrierCapacityUnit: capacityUnit }), shipVisualRange, cruiserVisualRange, landBase: { initialInstallations, runwayThreshold,
+      ...(coordinatedStrike && { runwayLaunchInterval: landBase.runwayLaunchInterval }) } }
   };
   const navalReturnPoints = map.navalReturnPoints ?? {};
   assert.equal(Object.getPrototypeOf(navalReturnPoints), Object.prototype, "Invalid naval return points");
@@ -157,7 +165,7 @@ function createSimulation(scenario) {
   const engine = createMidwayEngine({ units, deployment, computerFactory, flightOperations, formationRoute,
     createTaskForces: options => createTaskForces({ ...options,
       navalPriority: id => scenario.navalVisuals?.get(id)?.priority }),
-    configuration: { distanceFuel, rulesVersion: scenario.manifest.rulesVersion, map: clientConfig.map, navalReturnPoints, objectives, types: serverTypes,
+    configuration: { coordinatedStrike, distanceFuel, rulesVersion: scenario.manifest.rulesVersion, map: clientConfig.map, navalReturnPoints, objectives, types: serverTypes,
       contactMemoryMinutes: balance.contactMemoryMinutes, surface: balance.surface, airCombat: balance.airCombat, patrol } });
   // Only the client gets the validated presentation layers. Keep the engine
   // map and the original definition (including an absent chart) intact.

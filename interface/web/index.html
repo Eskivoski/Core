@@ -407,6 +407,17 @@ canvas.placing-note{cursor:crosshair}
   .multi-label{display:flex;align-items:center;gap:.4rem;min-height:44px}
   #multi{width:24px;height:24px}
 }
+#coord-dialog{width:min(42rem,94vw);max-height:88dvh;overflow:auto}
+#coord-dialog input,#coord-dialog select{font:inherit;color:inherit;background:var(--panel);border:1px solid currentColor;border-radius:.35rem;padding:.38rem;max-width:100%}
+#coord-dialog label{display:grid;gap:.2rem;min-width:0}
+#coord-times,.coord-entry{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.65rem 0}
+.coord-entry{border-top:1px solid #718487;padding-top:.45rem}
+.coord-entry strong{flex:1 1 11rem}
+.coord-entry small{flex-basis:100%}
+#coord-status{margin:.4rem auto;padding:.5rem;max-height:28vh;overflow:auto}
+#coord-status article{display:flex;gap:.35rem;align-items:center;flex-wrap:wrap}
+#coord-status article+article{margin-top:.5rem}
+#coord-status strong{flex:1 1 16rem}
 </style>
 </head>
 <body>
@@ -503,6 +514,23 @@ canvas.placing-note{cursor:crosshair}
   </section>
   <a id="home-link" href="{{MIDWAY_BASE_PATH}}/" data-text="onlineHome" hidden>Back to home</a>
 </section>
+<section class="box" id="coord-status" hidden></section>
+<dialog id="coord-dialog" class="reference-dialog" aria-labelledby="coord-title">
+  <h2 id="coord-title" data-text="coordAttack">Coordinated strike</h2>
+  <p id="coord-summary"></p>
+  <div id="coord-times">
+    <label><span data-text="coordMeeting">Meeting</span><input id="coord-meet" type="time" step="15"></label>
+    <label><span data-text="coordDeadline">Deadline</span><input id="coord-end" type="time" step="15"></label>
+  </div>
+  <label id="coord-policy"><span data-text="coordFallback">At the deadline</span>
+    <select id="coord-default"><option value="proceed" data-text="coordProceed">Proceed</option><option value="cancel" data-text="coordCancel">Cancel</option></select>
+  </label>
+  <div id="coord-rows"></div>
+  <p id="coord-check" role="status"></p>
+  <div class="controls"><button id="coord-send" type="button" class="primary" data-text="coordConfirm">Confirm strike</button>
+    <button id="coord-reset" type="button" data-text="coordRecalculate">Recalculate</button>
+    <button id="coord-close" type="button" data-text="back">Close</button></div>
+</dialog>
 <main id="game-area" hidden>
 <aside class="orders-pane" aria-label="Selected unit and orders" data-i18n-label="ordersPane">
   <div id="setup" class="box setup">
@@ -841,6 +869,7 @@ canvas.placing-note{cursor:crosshair}
     <p data-text="helpScoutRing">The dashed circle shows the selected scout’s naval detection range. When scout pairs spread out, the circle is approximate and the side lines mark the search limits. The map and contact list highlight contacts that at least one pair can track.</p>
     <h3 data-text="helpForcesTitle">Forces</h3>
     <p data-text="helpForces"></p>
+    <div id="coord-help" hidden><h3 data-text="coordAttack"></h3><p data-text="coordHelp"></p></div>
     <h3 data-text="helpCapacityTitle">Carrier capacity</h3>
     <p data-text="helpCapacity"></p>
     <h3 data-text="helpOpsTitle">Operations</h3>

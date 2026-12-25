@@ -458,7 +458,7 @@ function visibleState(room, side) {
       ...(M.draftMissions ? fields(g, ["payload", "serviceAmmo", "serviceRemaining", "launchPriority"]) : {}),
       counter: counters.get(g.id),
       classification: classifications.get(g.id),
-      order: g.order && { ...fields(g.order, ["kind", "route", "pos", "escortPackage", "payload", "requiresStrike"]),
+      order: g.order && { ...fields(g.order, ["kind", "route", "pos", "escortPackage", "payload", "requiresStrike", "coordination", "launchAt"]),
         target: target(g.order.target) },
       elements: g.elements.map(e => ({
         ...fields(e, ["id", "group", "status", "pos", "heading", "count", "fuel", "kind", "route", "returning",
@@ -481,6 +481,8 @@ function visibleState(room, side) {
   });
   return {
     time: s.time, phase: s.phase, human: side, bases, flights,
+    ...(M.coordination && { demo: s.demo, coordinated: (s.coordinated ?? [])
+      .filter(plan => plan.side === side).map(plan => ({ ...plan, target: target(plan.target) })) }),
     airWaveRoutes: M.airWaveRoutes(s, side),
     ...(room.organization ? { organization: { units: organization.available(contextOf(room), room, side) } } : {}),
     ...(room.organization && groupingEnabled ? { operationalGroups: grouping.live(M, friendlyFlights) } : {}),
@@ -608,6 +610,7 @@ function action(room, side, cmd) {
     return true;
   }
   if (cmd.kind === "pause" && s.phase === "play") {
+    if (s.coordinated?.some(plan => plan.awaiting)) return false;
     if (cmd.paused !== room.paused || !isPresent(room, M.other(side))) return false;
     if (room.mode !== "pvp") {
       room.paused = !room.paused;
@@ -639,6 +642,36 @@ function action(room, side, cmd) {
   const prior = s.human;
   s.human = side;
   try {
+    if (cmd.kind === "coordinate") {
+      const selected = ids(cmd.ids);
+      const objective = cmd.target === "midway" ? "midway" : contact(cmd.target);
+      const limit = s.demo ? M.DEMO_LIMIT : M.LIMIT;
+      const minute = t => Number.isInteger(t * 4) && Number.isFinite(t) && t >= s.time && t < limit;
+      if (!M.coordination || !objective || !selected.length || selected.length !== cmd.ids.length ||
+          !selected.every(flight) || !mapPoint(cmd.point) || !route(cmd.route) || cmd.route.length > 31 ||
+          !minute(cmd.meetAt) || !minute(cmd.deadline) || !Array.isArray(cmd.launches) ||
+          cmd.launches.length !== selected.length || !cmd.launches.every(minute)) return false;
+      const clean = ({ x, y }) => ({ x, y });
+      return M.scheduleCoordinated(s, side, { ids: selected, target: objective, point: clean(cmd.point),
+        route: cmd.route.map(clean), meetAt: cmd.meetAt, deadline: cmd.deadline, fallback: cmd.fallback,
+        launches: Object.fromEntries(selected.map((id, i) => [id, cmd.launches[i]])) });
+    }
+    if (cmd.kind === "coordDecision") {
+      const plan = s.coordinated?.find(p => p.side === side && p.id === cmd.plan);
+      if (!plan || plan.deadline !== cmd.deadline) return false;
+      const awaiting = plan.awaiting;
+      if (!M.resolveCoordination(s, plan, cmd.decision)) return false;
+      if (awaiting && room.mode !== "pvp" && !s.coordinated.some(p => p.awaiting)) {
+        room.paused = false;
+        room.pauseReason = null;
+        room.clock = 0;
+      }
+      return true;
+    }
+    // A scheduled flight belongs to its plan until release or cancellation.
+    const reserved = id => flight(id) && s.flights[id].order?.coordination;
+    if (reserved(cmd.id) || ids(cmd.ids).some(reserved) || reserved(cmd.order?.target) ||
+        (cmd.kind === "returnWave" && s.coordinated?.some(p => p.side === side && p.wave === cmd.wave))) return false;
     if (cmd.kind === "restoreDeployment") return M.restoreDeployment(s);
     if (cmd.kind === "deploy") return ship(cmd.id) && mapPoint(cmd.pos) && M.deploy(s, s.bases[cmd.id], cmd.pos);
     if (cmd.kind === "patrolSetup") return flight(cmd.id) && mapPoint(cmd.pos) &&
@@ -1428,10 +1461,19 @@ setInterval(() => {
     room.clock += elapsed * M.SCALE / 60 * room.speed;
     while (room.clock >= .25 && room.state.phase === "play") {
       room.clock -= .25;
+      const pendingPlans = room.state.coordinated?.length;
       M.tick(room.state);
       room.version++;
       const ended = room.state.phase === "end";
       if (ended || room.state.time % 1 === 0 || (room.organization && organization.changedHome(room))) recordFrame(room);
+      if (!ended && room.mode !== "pvp" && room.state.coordinated?.some(p => p.awaiting)) {
+        room.paused = true;
+        room.pauseReason = "manual";
+        room.clock = 0;
+        persist(room);
+        break;
+      }
+      if (!ended && pendingPlans && pendingPlans !== room.state.coordinated.length) persist(room);
       if (ended) {
         room.activeAt = Date.now();
         persist(room);
