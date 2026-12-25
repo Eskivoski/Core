@@ -115,22 +115,29 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     contacts.filter(c => c.sunk || c.eliminated || currentContact(c, time));
   const NAVAL_IDENTIFICATION = 2;
   const RESERVE = 5;
+  const aircraftCapacity = editionTwo && surface.carrierCapacityUnit === "aircraft";
   const carrierCapacity = b => CARRIER_CAPACITY[b?.id] ?? Infinity;
 
   function aboard(s, b) {
     let count = 0;
     for (const g of Object.values(s.flights)) {
       if (g.state === "air") {
-        if (g.elements.some(e => e.status === "landed" && e.landing === b.id)) count++;
+        // A group can still be flying while some of its elements are on deck.
+        for (const e of g.elements) {
+          if (e.status !== "landed" || e.landing !== b.id) continue;
+          count += aircraftCapacity ? e.count : 1;
+          if (!aircraftCapacity) break;
+        }
       } else if (g.state !== "lost" && g.count > 0 && g.base === b.id) {
-        count++;
+        count += aircraftCapacity ? g.count : 1;
       }
     }
     return count;
   }
 
-  function hasLandingSpace(s, b, e) {
+  function hasLandingSpace(s, b, e, departing = 0) {
     if (b.kind !== "carrier") return true;
+    if (aircraftCapacity) return aboard(s, b) - departing + e.count <= carrierCapacity(b);
     const group = s.flights[e.group];
     return group.elements.some(part => part.status === "landed" && part.landing === b.id) ||
       aboard(s, b) < carrierCapacity(b);
@@ -878,6 +885,23 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       flightPerformance(g, trip.level, false, true).rate;
   }
 
+  function forecastRecovery(s, g, e, home, pos, eta, arrivalState) {
+    const arrival = { time: s.time + eta };
+    const plan = b => landingPlan(arrival, projectFlightBase(b, eta), pos, TYPES[g.type].speed, g, arrivalState);
+    if (!aircraftCapacity) return plan(home);
+    // Forecast against the current inventory, freeing only this flight's own
+    // seats. No forecast reserves space. land() repeats the check at touchdown.
+    const element = g.state === "air" ? e : g;
+    const available = b => compatibleLandingBase(s, g, b) &&
+      hasLandingSpace(s, b, element, g.state !== "air" && g.base === b.id ? g.count : 0);
+    const origin = available(home) && plan(home);
+    const remaining = e.fuel - arrivalState.outboundFuel;
+    if (origin && withReserve(origin) <= remaining) return origin;
+    const alternatives = Object.values(s.bases).filter(b => b !== home && available(b))
+      .map(plan).filter(Boolean).sort((a, b) => a.eta - b.eta);
+    return alternatives.find(leg => withReserve(leg) <= remaining) || origin || alternatives[0];
+  }
+
   function flightEstimate(s, g, order) {
     if (!draftFlight || !g?.count || !order || ["return", "transfer", "follow"].includes(order.kind)) return null;
     const target = order.target === "midway" ? s.bases.midway.pos : contactFor(s, g.side, order.target)?.pos;
@@ -950,9 +974,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       const eta = delay + outbound.eta;
       if (waveTiming?.destination) pos = waveTiming.destination;
       const arrival = s.time + eta;
-      const projected = projectFlightBase(home, eta);
-      const recovery = landingPlan({ time: arrival }, projected, pos, TYPES[g.type].speed, g, {
-        pos, level: outbound.level, levelTarget: track?.live ? 0 : level,
+      const recovery = forecastRecovery(s, g, e, home, pos, eta, {
+        pos, outboundFuel: outbound.fuelCost, level: outbound.level, levelTarget: track?.live ? 0 : level,
         levelChangeAt: Number.isFinite(outbound.stageRemaining) ? arrival + outbound.stageRemaining : null
       });
       return { eta, rendezvousEta: waveTiming?.rendezvousEta, fuelCost: outbound.fuelCost,
@@ -1396,7 +1419,9 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
 
   function waveCarrier(s, flights, speed) {
     const assigned = new Set(flights.map(g => s.bases[assignedHome(g, g.elements[0])]));
+    const returning = aircraftCapacity ? flights.reduce((sum, g) => sum + g.elements[0].count, 0) : 0;
     return [...assigned].find(b => b?.kind === "carrier" && facility(s, b) &&
+      (!aircraftCapacity || aboard(s, b) + returning <= carrierCapacity(b)) &&
       flights.every(g => {
         const [e] = g.elements;
         return compatibleLandingBase(s, g, b) && hasLandingSpace(s, b, e) &&
@@ -1572,6 +1597,12 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
 
       const speed = Math.min(...active.map(speedOf));
       const carrier = waveCarrier(s, active, speed);
+      if (aircraftCapacity && !carrier) {
+        // No common deck fits the wave. Let each element divert or hold this tick.
+        for (const g of active) releaseAirWave(g);
+        s.airWaves.delete(key);
+        continue;
+      }
       const target = carrier?.pos ?? wave.meeting ?? origin;
       const amount = speed * STEP / 60;
       const arrived = active.every(g => distance(g.elements[0].pos, target) <= amount);
@@ -2508,7 +2539,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     const home = s.bases[assignedHome(g, e)];
     if (e.returning) return returnLeg(s, g, e);
     const spec = TYPES[g.type];
-    let origin = !g.transferDestination && compatibleLandingBase(s, g, home) && facility(s, home)
+    let origin = !g.transferDestination && compatibleLandingBase(s, g, home) && facility(s, home) &&
+      (!aircraftCapacity || hasLandingSpace(s, home, e))
       ? flightRendezvous(s, g, e, home) : reachable(s, g, e);
     // A strike can continue if a nearer compatible recovery field still provides a reserve.
     if (onStrike(e) && (!origin || e.fuel <= withReserve(origin))) {
@@ -2868,7 +2900,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   });
   // END SERVER SIMULATION
 
-  const api = { aboard, carrierCapacity, inZone, inMap, distance, other, TYPES, RADAR, MEMORY, LIMIT, DEMO_LIMIT, SCALE,
+  const api = { aboard, carrierCapacity, aircraftCapacity, inZone, inMap, distance, other, TYPES, RADAR, MEMORY, LIMIT, DEMO_LIMIT, SCALE,
     contactMinutes, contactFor, visibleContacts,
     MAP, ZONES, PATROL_RADIUS, runwayCount, visualScouts, installationsPercent, shipVisualRange, canShadow,
     waveReturnGroups, patrolStart, setOpeningPatrol, facility, reachable, rendezvous, getPosition, coursePlan,

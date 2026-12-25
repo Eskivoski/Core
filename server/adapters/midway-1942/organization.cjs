@@ -48,8 +48,9 @@ function available(context, room, side) {
       .map(other => other.id);
     const targets = { merge: peers, reorganize: g.count > 1 ? peers : [] };
     const assignments = s.phase === "play" ? bases.filter(b => space.has(b.id) &&
+      (!engine.aircraftCapacity || engine.aboard(s, b) + g.count <= engine.carrierCapacity(b)) &&
       engine.validOrder(s, g, { kind: "transfer", target: b.id })).map(b => b.id) : [];
-    if (g.count > 1 && space.has(g.base)) actions.push("split");
+    if (g.count > 1 && (engine.aircraftCapacity || space.has(g.base))) actions.push("split");
     if (targets.reorganize.length) actions.push("reorganize");
     if (assignments.length) actions.push("reassign");
     if (peers.length) actions.push("merge");
