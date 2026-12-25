@@ -4,7 +4,14 @@
   const M = Midway;
   const { tr, groupName, contactName, unitName, setLanguage, getLanguage } = MidwayText;
   const $ = id => document.getElementById(id);
-  const extendedMapControls = false;
+  function midwayEdition(scenario) {
+    if (scenario?.id !== "midway-1942") return "";
+    if (scenario.version === 5 && scenario.rulesVersion === 4) return "editionTwo";
+    if (scenario.version === 4 && scenario.rulesVersion === 3) return "editionOne";
+    return "";
+  }
+  const editionTwo = midwayEdition(MidwayIdentity.scenario) === "editionTwo";
+  const extendedMapControls = editionTwo;
   const canvas = $("map");
   const ctx = canvas.getContext("2d");
   const baseOf = side => side === "us" ? "yorktown" : "akagi";
@@ -393,7 +400,10 @@
   function sightingContents(c, now, status) {
     const active = !c.fixed && !c.sunk && !c.eliminated;
     const symbol = active ? contactSymbol(c, now) : { name: contactName(c), icon: shipIcon(c.unitType, c.id) };
-    return '<span class="unit-label">' + iconMarkup(symbol.icon) + esc(symbol.name) +
+    const card = editionTwo && active
+      ? '<span class="track-card" aria-hidden="true">' + iconMarkup(symbol.icon) +
+        '<small>' + esc(time(c.seen)) + '</small></span>' : iconMarkup(symbol.icon);
+    return '<span class="unit-label">' + card + esc(symbol.name) +
       '</span><span class="state">' + esc(status) + (active ? ' · ' + symbol.percent + '%' : '') + '</span>';
   }
 
@@ -414,6 +424,55 @@
   }
 
   const message = (key, ...args) => () => tr(key, ...args);
+
+  // Compare only successive private snapshots, never full replay tracks.
+  const alarmButton = $("detection-alarm");
+  let alarmAudio, alarmSide;
+  const echoes = new Set();
+  function showAlarm() {
+    alarmButton.hidden = !editionTwo || !game || game.phase !== "play" || Boolean(replayFrame());
+    alarmButton.disabled = typeof AudioContext !== "function";
+    alarmButton.setAttribute("aria-pressed", String(Boolean(alarmSide && alarmSide === game?.human)));
+    if (game) alarmButton.title = tr("detectionAlarm") + " · " + tr(game.human);
+  }
+  function disableAlarm() {
+    for (const tone of echoes) tone.stop();
+    echoes.clear();
+    alarmSide = null;
+    showAlarm();
+  }
+  alarmButton.addEventListener("click", async () => {
+    if (alarmSide) return disableAlarm();
+    try {
+      alarmAudio ??= new AudioContext();
+      alarmSide = game.human;
+      showAlarm();
+      await alarmAudio.resume();
+    } catch { disableAlarm(); }
+  });
+  window.addEventListener("pagehide", disableAlarm);
+  function checkDetection(previous) {
+    if (!alarmSide || game.human !== alarmSide || previous.human !== alarmSide ||
+        previous.phase !== "play" || game.phase !== "play" || replayFrame() ||
+        game.time < previous.time || alarmAudio.state !== "running" || echoes.size) return;
+    const key = c => c.airGroup ?? c.id;
+    const known = new Set(M.visibleContacts(Object.values(previous.intel[alarmSide]), previous.time)
+      .filter(c => !c.sunk && !c.eliminated).map(key));
+    if (!liveSightings().some(c => c.live && !c.sunk && !c.eliminated && !known.has(key(c)))) return;
+    for (const delay of [0, .28]) {
+      const start = alarmAudio.currentTime + delay;
+      const tone = alarmAudio.createOscillator(), gain = alarmAudio.createGain();
+      tone.frequency.value = 880;
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(.09, start + .012);
+      gain.gain.exponentialRampToValueAtTime(.0001, start + .23);
+      tone.connect(gain).connect(alarmAudio.destination);
+      echoes.add(tone);
+      tone.onended = () => { echoes.delete(tone); tone.disconnect(); gain.disconnect(); };
+      tone.start(start);
+      tone.stop(start + .24);
+    }
+  }
 
   function init(view) {
     chart = MidwayChart.create(room.scenario?.id, MidwayUnitConfiguration.map);
@@ -556,6 +615,7 @@
     if ((navalFormationMode() || mode === "navalDissolve") && !currentNavalDraft()) {
       mode = null; draft = []; navalDraft = null; notice = message("onlineStateChanged");
     }
+    showAlarm();
     showStrikes();
     rememberSelection();
     const organizing = organizationDialog.open || document.activeElement?.dataset.key === "organization";
@@ -626,10 +686,12 @@
       const desc = b.hp <= 0 ? tr(b.island ? "baseDestroyed" : "sunk") :
         unavailable ? tr("disabled") + " · " + timer(b.disabledUntil - stateTime) :
           b.island ? tr("openRunways", M.runwayCount(b)) + (b.installations <= 0 ? " · " + tr("serviceBlocked") : "") : tr(b.kind);
+      const occupancy = !replay && M.aircraftCapacity && b.kind === "carrier" && b.hp > 0
+        ? " · " + tr("carrierOccupancy", M.aboard(game, b), M.carrierCapacity(b)) : "";
       const show = expanded.has(b.id);
       fleetMarkup += '<div class="base-row"' + (replay ? "" : ' draggable="true" data-base="' + esc(b.id) + '"') + '><button type="button" class="base-button' + (b.island ? " land-marker" : "") + '" data-faction="' + b.side + '" data-key="' + esc(b.id) + '" aria-pressed="' + selection.has(b.id) +
         '"><span class="unit-label">' + counterMarkup(b, shipIcon(b.kind, b.id)) + '<span class="base-name">' +
-        esc(unitName(b.name)) + '</span></span><span class="state' + (b.hp <= 0 ? ' danger' : '') + '">' + desc + '</span></button>';
+        esc(unitName(b.name)) + '</span></span><span class="state' + (b.hp <= 0 ? ' danger' : '') + '">' + desc + esc(occupancy) + '</span></button>';
       fleetMarkup += mapReturn(b.id);
       const rosterLabel = list.length + (show ? " −" : " +");
       fleetMarkup += '<button type="button" data-key="expand-' + esc(b.id) + '" class="base-toggle" aria-expanded="' + show +
@@ -1152,19 +1214,23 @@
     const send = $("coord-send");
     send.disabled = true;
     if (!strikeDraft || (!reset && !$("coord-rows").children.length)) return;
+    $("coord-margin").textContent = "";
     const plan = { ...strikeDraft };
     if (!reset) {
       plan.meetAt = coordClock("coord-meet");
       plan.deadline = coordClock("coord-end");
       plan.launches = Object.fromEntries(plan.ids.map((id, i) => [id, coordClock("coord-launch-" + i)]));
       if (![plan.meetAt, plan.deadline, ...Object.values(plan.launches)].every(Number.isFinite)) {
+        for (const note of $("coord-rows").querySelectorAll("small")) note.textContent = "";
         $("coord-check").textContent = tr("coordDeadlineInvalid");
         return;
       }
     }
     const result = M.coordinatedForecast(game, game.human, plan);
     if (!Number.isFinite(result?.first)) {
+      $("coord-summary").textContent = "";
       $("coord-check").textContent = tr(result ? "coordPreparation" : "coordInvalid");
+      for (const note of $("coord-rows").querySelectorAll("small")) note.textContent = "";
       return;
     }
     if (reset) {
@@ -1175,19 +1241,26 @@
         const name = unitName(game.bases[g.base].name) + " · " + groupName(g.name);
         return '<div class="coord-entry"><strong>' + esc(name) + '</strong><label>' + esc(tr("coordTakeoff")) +
           '<input type="time" step="15" id="coord-launch-' + i + '" value="' + meetingTime(row.launchAt) +
-          '" aria-label="' + esc(name + " · " + tr("coordTakeoff")) + '"></label><small id="coord-row-' + i + '"></small></div>';
+          '" aria-describedby="coord-row-' + i + '" aria-label="' + esc(name + " · " + tr("coordTakeoff")) + '"></label><small id="coord-row-' + i + '"></small></div>';
       }).join("");
     }
     const objective = plan.target === "midway" ? unitName(game.bases.midway.name) : contactName(game.intel[game.human][plan.target]);
     $("coord-summary").textContent = objective + " · " + tr("coordFirst", meetingTime(result.first));
     result.rows.forEach((row, i) => {
+      $("coord-launch-" + i).setAttribute("aria-invalid", String(Boolean(row.reason)));
       $("coord-row-" + i).textContent = row.reason ? tr(row.reason) :
         tr("coordArrivalFuel", meetingTime(row.arrival), Math.floor(row.margin));
     });
-    $("coord-check").textContent = result.valid ? tr("coordSchedule") :
+    const feedback = result.valid ? tr("coordSchedule") :
       tr(result.rows.find(row => row.reason)?.reason ?? "coordDeadlineInvalid");
-    send.disabled = !result.valid || busy;
-    return result.valid ? result : null;
+    if ($("coord-check").textContent !== feedback) $("coord-check").textContent = feedback;
+    if (result.valid) {
+      const count = result.rows.reduce((sum, row) => sum + game.flights[row.id].count, 0);
+      const margin = Math.min(...result.rows.map(row => row.margin));
+      $("coord-margin").textContent = tr("coordReadySummary", result.rows.length, count, fuelAmount(margin));
+    }
+    send.disabled = !result.valid || busy || !connected || room.waitingForResume;
+    return send.disabled ? null : result;
   }
 
   function openStrike() {
@@ -1212,6 +1285,7 @@
     const reply = await remote({ kind: "coordinate", ...strikeDraft, meetAt: plan.meetAt,
       deadline: plan.deadline, launches: plan.rows.map(row => row.launchAt), fallback: $("coord-default").value });
     if (!reply?.accepted?.length) {
+      if (coordDialog.open) reviewStrike();
       $("coord-check").textContent = tr("onlineStateChanged");
       return;
     }
@@ -1225,7 +1299,7 @@
     const list = $("coord-status");
     const plans = game.phase === "play" ? game.coordinated ?? [] : [];
     list.hidden = !plans.length;
-    if (coordDialog.open && (game.phase !== "play" || plans.some(p => p.awaiting))) coordDialog.close();
+    if (coordDialog.open && (game.phase !== "play" || room.waitingForResume || plans.some(p => p.awaiting))) coordDialog.close();
     updateHTML(list, plans.map(plan => {
       const n = M.coordinatedMembers(game, plan).present.length;
       const button = (decision, label) => '<button type="button" data-plan="' + esc(plan.id) +
@@ -1820,7 +1894,7 @@
     const radius = Math.max(13, 18 * scale + (M.TYPES[g.type].scout ? 4 : 0), (engaged ? 19 : selected ? 16 : 0) * marker + 2);
     sprites.push({ p, radius: Math.ceil(radius), iconScale: scale, kind: "own", id: g.id, type: g.type, color, selected, engaged,
       unit: g, family: "air", position: pos, heading, wave,
-      label: label ? unitName(M.TYPES[g.type].label) : "", fontSize: 12,
+      label: label ? unitName(M.TYPES[g.type].label) + (editionTwo && wave ? " · " + wave.label : "") : "", fontSize: 12,
       paint: (at, extent, markerState) => {
         if (markerState?.selected ?? selected) ring(at, screen, 16 * marker, selectionColor);
         if (markerState?.engaged ?? engaged) ring(at, screen, 19 * marker, highContrast ? "#a52828" : "#ff716d", [2, 3]);
@@ -2830,7 +2904,8 @@
       const radius = Math.ceil(Math.max(13, trackRadius + (selected ? 6 : 2), follow ? followRadius + 2 : 0,
         (c.kind === "naval" ? 20 : 19) * marker + 2));
       sprites.push({ p, radius, kind: "enemy", id: c.id, type: c.unitType, contactKind: c.kind, color, symbol, enemy, follow,
-        selected, label: c.kind === "naval" || selected ? symbol.name : "", fontSize: 12,
+        selected, label: c.kind === "naval" || selected
+          ? symbol.name + (editionTwo && !c.live ? " · " + time(c.seen) : "") : "", fontSize: 12,
         paint: (at, extent) => {
           if (selected) ring(at, screen, trackRadius + 4, selectionColor);
           if (follow) ring(at, screen, followRadius, followColor, [3, 3]);
@@ -5113,7 +5188,11 @@
     const phase = game.phase === "setup" ? "deployment" : game.phase === "end" ? "accountGameFinished" : "resumeGame";
     const date = new Date(game.updatedAt).toLocaleString(document.documentElement.lang);
     const title = game.scenario.id === scenarioId ? tr("headingTitle") : game.scenario.id;
-    return [title, tr(mode), tr(game.side), tr(phase), date].join(" · ");
+    const edition = midwayEdition(game.scenario);
+    const revision = edition ? tr(edition) : game.scenario.id === "midway-1942" &&
+      Number.isInteger(game.scenario.version) && Number.isInteger(game.scenario.rulesVersion)
+      ? "v" + game.scenario.version + "/" + game.scenario.rulesVersion : "";
+    return [title, revision, tr(mode), tr(game.side), tr(phase), date].filter(Boolean).join(" · ");
   }
 
   function switchDescription(game) {
@@ -5236,13 +5315,14 @@
     $("chat-form").querySelector("button[type=submit]").disabled = solo || !connected || !room.joined;
   }
 
-  function receive(snapshot) {
+  function receive(snapshot, reconnecting = false) {
     if (!snapshot?.game || (room && snapshot.epoch === room.epoch && snapshot.version < room.version)) return;
     const firstView = !game;
     const phaseChanged = game && game.phase !== snapshot.game.phase;
     const enteredWait = snapshot.waitingForResume && !room?.waitingForResume;
     const changed = !room || snapshot.epoch !== room.epoch || snapshot.version !== room.version;
     if (phaseChanged || (room && snapshot.epoch !== room.epoch)) clearMapStatus();
+    const continuous = !reconnecting && connected && room && snapshot.epoch === room.epoch && !room.waitingForResume && !snapshot.waitingForResume;
     room = snapshot;
     showPlayWarning(room.playSession);
     paused = room.paused;
@@ -5258,6 +5338,11 @@
     } else if (changed) {
       const previous = game;
       game = room.game;
+      if (coordDialog.open && !busy) reviewStrike();
+      if (alarmSide && (alarmSide !== game.human || game.phase !== "play")) disableAlarm();
+      else if (continuous && alarmSide) {
+        try { checkDetection(previous); } catch { disableAlarm(); }
+      }
       if (!replayFrame() && marked && marked !== "midway" && !liveSightings().some(c => c.id === marked)) {
         marked = null;
       }
@@ -5310,6 +5395,7 @@
     // Drop the old perspective, chat and invitation before rechecking access.
     if (leaving) return;
     leaving = true;
+    disableAlarm();
     syncStackControls([]);
     if (organizationDialog.open) organizationDialog.close();
     closeChartPoint(false);
@@ -5343,8 +5429,10 @@
   async function poll() {
     try {
       const response = await request(api + "/estado");
+      const reconnecting = !connected;
       connected = response.ok;
-      if (connected) receive(response.data);
+      if (connected) receive(response.data, reconnecting);
+      if (reconnecting && connected && coordDialog.open && !busy) reviewStrike();
     } catch { connected = false; }
     if (!leaving && !controlDialog.open) setTimeout(poll, connected ? 500 : 1600);
   }
@@ -5574,6 +5662,8 @@
     for (const node of document.querySelectorAll("[data-text]")) node.textContent = tr(node.dataset.text);
     $("help-ops").textContent = tr("helpOps", M.contactMinutes("air"), M.contactMinutes("naval"));
     $("help-approach").hidden = !M.draftMissions;
+    $("new-edition").hidden = !midwayEdition(MidwayIdentity.scenario);
+    $("alarm-help").hidden = !editionTwo;
     $("coord-help").hidden = !M.coordination;
     for (const node of document.querySelectorAll("[data-i18n-label]")) node.setAttribute("aria-label", tr(node.dataset.i18nLabel));
     for (const node of document.querySelectorAll("[data-i18n-title]")) node.title = tr(node.dataset.i18nTitle);
