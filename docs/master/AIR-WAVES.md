@@ -1,20 +1,20 @@
-# Creating an air wave
+# Attack Group
 
 [Master 5.6.6 (working copy)](README.md) · Design review · 25 December 2026
 
 **Approved direction.** The player assigns functions to participating air groups. Core distributes available escorts automatically when interceptions occur. The player does not have to pair fighters with individual bombers.
 
-**For review.** The button, layout, validation messages, unified route and allocation policy below are proposals. None of the following screens are in the [installed release](BASELINE.md). They use scenario roster counts, illustrative times and a schematic chart. The target report is fictional. Its percentage shows freshness.
+**Label confirmed.** Use **Attack Group** for both the entry button and the planning panel. The layout, validation messages, unified route and allocation policy remain proposals. None of the following screens are in the [installed release](BASELINE.md). They use scenario roster counts, illustrative times and a schematic chart. The target report is fictional. Its percentage shows freshness.
 
 ## What the player would do
 
 ### 1. Select the groups
 
-Use the existing multi-select control in play. With two or more eligible friendly groups, offer **Create wave** in the same command area as **Create TF** for ships. Open a private draft. Keep previous orders in force until confirmation. A single air group keeps its normal commands. A mixed ship and air selection must never silently discard units.
+Use the existing multi-select control in play. With two or more eligible friendly groups, offer **Attack Group** in the same command area as **Create TF** for ships. Open a private draft. Keep previous orders in force until confirmation. A single air group keeps its normal commands. A mixed ship and air selection must never silently discard units.
 
-![Desktop selection of two Zero groups, a Val group and a Kate group with Create wave in the command area.](images/waves/selection.png)
+![Desktop selection of two Zero groups, a Val group and a Kate group with Attack Group in the command area.](images/waves/selection.png)
 
-**Name.** The [Yorktown action report](https://www.history.navy.mil/research/archives/digital-exhibits-highlights/action-reports/wwii-battle-of-midway/uss-yorktown-action-report.html) uses *attack group* for aircraft launched on a strike. Use **Create wave** across missions and **Attack group** as an optional description of a strike. Retain the existing O·1 badge. It identifies an order, independently of the circular proximity count. The TF analogy concerns the interaction, not the historical designation or lifetime.
+**Name.** The [Yorktown action report](https://www.history.navy.mil/research/archives/digital-exhibits-highlights/action-reports/wwii-battle-of-midway/uss-yorktown-action-report.html) uses *attack group* for aircraft launched on a strike. Keep the existing O·1 badge and internal wave identifiers. The badge identifies an order independently of the circular proximity count. Keep navigation-only commands available.
 
 ### 2. Choose the target and review each role
 
@@ -68,6 +68,22 @@ Back and cancel must leave existing orders and numbering untouched. On confirmat
 | Both escorts are out of range, out of ammunition or at the wrong altitude | No intervention. Being in the same wave gives no automatic protection. |
 
 The coverage and tie rules still need design approval. The approved decision concerns automatic distribution. Reuse an escort only once it becomes eligible again. Keep information for both seats and the replay subject to the existing visibility rules.
+
+## Multiple attacks and defensive penetration
+
+**Audit of the deployed rules.** A group can face several interceptions against different flight elements. Each individual element can participate in only one active engagement at a time. A later engagement remains possible if the units are eligible. The [simulation loop](https://github.com/Eskivoski/Core/blob/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c/engine/modules/aeronaval/midway-engine.js#L2680-L2697) advances flights sequentially.
+
+| Stage | What the engine currently does |
+| --- | --- |
+| Reach the target | [Intercept geometry](https://github.com/Eskivoski/Core/blob/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c/engine/modules/aeronaval/midway-engine.js#L2057-L2091) uses position, target motion and interceptor speed. A group can pass before the patrol closes. Fuel, altitude and ammunition constrain participation. |
+| Resolve the interception | [Air combat](https://github.com/Eskivoski/Core/blob/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c/engine/modules/aeronaval/midway-engine.js#L1628-L1698) uses numbers, combat ratings, defense, available cover, elapsed combat time and a random roll. The 82% cap limits the reduction in expected defender losses. It is not a breakthrough probability. Relative speed does not directly multiply this loss roll. |
+| Pass anti-aircraft fire | [Cruiser fire](https://github.com/Eskivoski/Core/blob/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c/engine/modules/aeronaval/midway-engine.js#L2534-L2551) can reduce approaching US strike strength. [Terminal fire and hits](https://github.com/Eskivoski/Core/blob/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c/engine/modules/aeronaval/midway-engine.js#L1820-L1848) resolve per element, with separate target and nearby cruiser terms. Survivors then roll for hits. There is no shared saturation budget for simultaneous attacks and no direct speed term in those rolls. |
+
+**Reproduced ordering issue.** In an isolated full-roster test, put the Val and Kate elements 8 nautical miles apart at the same level. Place Akagi's Zero escort between them and Kaga's 4 miles beyond the Val, away from the Kate. Assign one Wildcat group to each attacker. With Akagi first in the flight collection, only the Val received cover. Reversing the two escort entries with identical starting positions and orders covered both. Sending both Wildcat groups against the same element started one engagement. Repeat with mirrored sides before accepting a fix. Preserve this case as a regression test when implementing escort allocation.
+
+**Analysis before tuning.** Compare simultaneous and staggered arrivals, one or several bearings, altitude, speed and closing angle, equal and unequal fighter strength, fuel, ammunition and escorts in or out of position. Hold aircraft counts and loadouts constant. Repeat across fixed seeds, reorder the inputs and compare both sides. Test the island and ship targets separately. Check that splitting an identical force does not create an unintended advantage from per-element rolls.
+
+**Proposed measure for review.** For each attack pass, count committed strike aircraft once at the start of the approach. Divide those that release weapons by that count. Exclude escorts and count aborted or diverted attackers separately in the breakdown. For a combined result, sum aircraft counts across passes before dividing. Show no rate when the denominator is zero. Keep hit rate and return rate separate. First measure the effect already produced by interception geometry. Do not assign another speed bonus or a fixed probability without evidence. Neither the metric nor a new combat rule has been approved.
 
 ## Audit and implementation boundaries
 

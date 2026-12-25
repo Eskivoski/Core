@@ -14,7 +14,7 @@
 | 5.6.3 | [Core #152](https://github.com/Eskivoski/Core/pull/152) fixes symbol sizes. [Core #153](https://github.com/Eskivoski/Core/pull/153) and [Library #36](https://github.com/Eskivoski/Library/pull/36) update contacts and navigation. | The snapshot predates the #153 deployment. |
 | 5.6.4 | [#155 panel counters](GAME.md#off-map-counters), [#156 compact headers](GAME.md#compact-headers) and [#158 smooth aircraft finish](https://github.com/Eskivoski/Core/pull/158). | #156 and #158 shipped together on 25 December 2026 as `a24709122`. |
 | 5.6.5 | [Core #163](https://github.com/Eskivoski/Core/pull/163) centers visual stacks and drawn route origins and adds [mouse previews](GAME.md#group-centers-and-mouse-previews). | [Verified deployment](BASELINE.md#last-deployed-checks) on 25 December 2026 at 12:48 UTC. Human acceptance remains open. |
-| 5.6.6 working copy | [Create wave](AIR-WAVES.md) records the approved direction for automatic escort distribution and proposed screens for review. | Documentation only. The lab remains on Core `8ae41e0b4`. |
+| 5.6.6 working copy | [Attack Group](AIR-WAVES.md) records the chosen button label, the approved direction for automatic escort distribution, a reproducible interception ordering issue and proposed screens for review. | Documentation only. The lab remains on Core `8ae41e0b4`. |
 
 The portable edition consolidates the operative decisions and priorities. The original Spanish working records, historical sketches and raw test logs remain outside the public repositories. This is a curated working edition, not a verbatim translation of the historical annexes. The new documentation does not change the simulation, rules, saved games or lab.
 
