@@ -5032,8 +5032,10 @@
     const ready = setup && room.ready[side];
     $("player-side").textContent = tr(side);
     $("room-edition").textContent = tr("edition") + " · " + tr(room.mode === "demo" ? "modeDemo" : solo ? "modeAi" : "modePvp");
+    const speed = speedMultiplier(room.speed);
     $("room-speed").hidden = solo;
-    $("room-speed").textContent = room.speed + "×";
+    $("room-speed").textContent = tr("speed") + " " + speed;
+    $("live-speed-value").textContent = speed;
     $("live-speed").hidden = !solo;
     labelSpeeds($("live-speed"), room.mode);
     $("live-speed").value = String(room.speed);
@@ -5043,9 +5045,14 @@
     $("start").disabled = busy || !connected;
     $("start").textContent = tr(solo ? "start" : ready ? "onlineUnready" : "onlineReady");
     $("actions").inert = busy || !connected || ready;
-    $("pause").disabled = game.phase !== "play" || busy || !connected || !room.rivalConnected;
-    $("pause").textContent = tr(solo ? (paused ? "resume" : "pause") : room.pauseVote === side ? "onlineWithdraw" : room.pauseVote
+    const pauseButton = $("pause");
+    const withdrawing = !solo && room.pauseVote === side;
+    pauseButton.disabled = game.phase !== "play" || busy || !connected || !room.rivalConnected;
+    pauseButton.dataset.action = withdrawing ? "withdraw" : paused ? "resume" : "pause";
+    const pauseLabel = tr(solo ? (paused ? "resume" : "pause") : withdrawing ? "onlineWithdraw" : room.pauseVote
       ? (paused ? "onlineAcceptResume" : "onlineAcceptPause") : (paused ? "onlineRequestResume" : "onlineRequestPause"));
+    pauseButton.title = pauseLabel;
+    $("pause-label").textContent = pauseLabel;
     if (shareGames) shareGames.hidden = solo || !setup || room.joined;
     else {
       $("invite-url").hidden = $("copy-invite").hidden = !room.invite;
@@ -5087,7 +5094,7 @@
       const language = $("language");
       $("online-lobby").hidden = true;
       $("game-header").hidden = $("game-area").hidden = false;
-      document.querySelector(".new-game-link").before(language);
+      document.querySelector(".new-game-link").before(language.parentElement);
       init(room.game);
       if (active === language) language.focus();
       else if (document.hasFocus()) $("game-heading").focus();
@@ -5385,13 +5392,16 @@
     } catch { /* The selected link can be copied manually. */ }
   });
 
+  function speedMultiplier(speed) {
+    return (Number(speed) === .5 ? "½" : speed) + "×";
+  }
+
   function labelSpeeds(select, mode) {
     const limit = mode === "demo" ? M.DEMO_LIMIT : M.LIMIT;
     for (const option of select.options) {
       const minutes = Math.round(limit / (M.SCALE * Number(option.value)));
-      const speed = Number(option.value) === .5 ? "½" : option.value;
       const duration = minutes % 60 ? tr("minutes", minutes) : tr("hours", minutes / 60);
-      const label = speed + "× · " + duration;
+      const label = speedMultiplier(option.value) + " · " + duration;
       if (option.textContent !== label) option.textContent = label;
     }
   }
@@ -5400,6 +5410,7 @@
     const language = getLanguage();
     document.documentElement.lang = language;
     $("language").value = language;
+    $("language-code").textContent = language.split("-")[0].toUpperCase();
     labelSpeeds($("speed"), $("game-mode").value);
     labelSpeeds($("live-speed"), room?.mode);
     for (const option of $("replay-speed").options) option.textContent = tr("minutes", option.value);
