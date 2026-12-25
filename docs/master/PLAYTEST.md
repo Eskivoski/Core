@@ -59,4 +59,4 @@ For each incident record alias, wall-clock time with zone, game minute, action, 
 
 The central reviewer checks both accounts' observations and the tested revision. Classify blocking failures, nonblocking defects and design questions separately. Escalate a loss of control, wrong seat, broken recovery, private-data leak or inconsistent result before feature work. A technical rehearsal alone cannot close human acceptance.
 
-[Return to the master](README.md) · M42-E01 · Master 5.6.5 (working copy) · 25 December 2026
+[Return to the master](README.md) · M42-E01 · Master 5.6.6 (working copy) · 25 December 2026
