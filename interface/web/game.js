@@ -3616,7 +3616,10 @@
   const measurementBar = measureButton.parentElement;
   const distanceUnits = document.querySelector('[data-text="distanceUnits"]');
   // Reuse the units label area so measuring does not resize the desktop chart.
-  if (!extendedMapControls) distanceUnits.after(measurementBar);
+  if (!extendedMapControls) {
+    distanceUnits.after(measurementBar);
+    measurementBar.addEventListener("keydown", navigateMap);
+  }
   measureButton.hidden = !extendedMapControls;
   measureButton.disabled = historicalInsetButton.disabled = !extendedMapControls;
   historicalInsetButton.addEventListener("click", () => {

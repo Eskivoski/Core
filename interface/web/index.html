@@ -70,16 +70,22 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 /* Match the zoom row's original line box on desktop. Extend the touch
    targets into the header padding without taking space from the chart. */
 .map-head{gap:.35rem}
-.map-navigation button{min-width:44px;min-height:44px;padding:calc(.48rem + 5px) .45rem}
+.map-head button{min-width:44px;min-height:44px;padding:calc(.48rem + 5px) .45rem}
 .map-shell:has(#map.zoomed) #zoom-out{color:#fff;background:#294956;border-color:#a4b9b9}
 .map-navigation button[aria-disabled=true]{color:var(--muted);background:var(--panel);cursor:default}
-.map-navigation button:focus-visible,.fleet .map-return:focus-visible{outline-offset:-3px}
+.map-head button:focus-visible,.fleet .map-return:focus-visible{outline-offset:-3px}
 .map-directions,.map-zoom{display:flex;gap:3px}
 .map-directions button{display:grid;place-items:center;min-height:44px;padding:0;font:1.35rem Arial}
-.map-navigation svg{display:block;width:18px;height:18px;margin:auto;fill:none;stroke:currentColor;stroke-width:2}
+#map-center svg{display:block;width:18px;height:18px;margin:auto;fill:none;stroke:currentColor;stroke-width:2}
+.map-info,.map-navigation,.map-view-controls{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;min-width:0}
+.map-info{overflow-wrap:anywhere}
+.map-info .small{max-width:100%}
+.map-tool-buttons{display:flex;flex-wrap:wrap;gap:.3rem}
+.map-tool-buttons button{display:inline-flex;align-items:center;justify-content:center;padding:.35rem .5rem}
+.map-tool-buttons button[aria-expanded=true]{color:var(--teal);border-color:var(--teal)}
 @media(min-width:1250px){
-  .map-navigation button{margin-block:-5px}
-  .map-navigation{row-gap:12px}
+  .map-head button{margin-block:-5px}
+  .map-head,.map-navigation{row-gap:12px}
 }
 #map:focus-visible{outline:3px solid var(--map-ink);outline-offset:-3px}
 .fleet .map-return{min-height:44px;justify-content:center;color:var(--teal);grid-column:1/-1}
@@ -143,8 +149,6 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 .chart-body{display:grid;grid-template-columns:minmax(0,1fr) min(44%,clamp(10rem,15vw,13rem));grid-template-rows:minmax(0,1fr);aspect-ratio:1.36;min-height:0}
 .map-viewport,.aircraft-guide-slot{position:relative;min-width:0;min-height:0}
 .aircraft-guide{position:absolute;inset-block:0;inset-inline-end:0;z-index:1;display:flex;flex-direction:column;gap:.3rem;min-width:min(100%,calc(26px + 1.04rem));max-width:100%;padding:.3rem;background:var(--panel);border-left:1px solid var(--border)}
-.map-tool-buttons{display:grid;gap:.3rem;justify-items:end}
-.map-tool-buttons > button{display:grid;place-items:center;align-self:center;padding:.22rem;min-width:28px}
 .aircraft-guide button[aria-expanded=true]{color:var(--teal);border-color:var(--teal)}
 .aircraft-guide{inset-inline:0;overflow:auto;scrollbar-color:#527279 #162329}
 .aircraft-guide #unit-actions{order:0;flex:none;min-width:0;padding:.4rem;overflow-wrap:anywhere}
@@ -152,13 +156,10 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem;grid-template-
 .flight-controls{flex:0 0 100%}
 .aircraft-guide #unit-actions .controls button{padding:.25rem .35rem;font-size:.78rem}
 .aircraft-guide .aircraft-guide-list{flex:0 0 auto;overflow:visible}
-.aircraft-guide .map-tool-buttons{display:flex;justify-content:flex-end;flex:none;container-type:inline-size}
-#map-contrast{display:flex;align-items:center;justify-content:center;gap:.35rem;min-width:44px;min-height:44px;margin-right:auto;padding:.35rem .5rem;font:600 .8rem Arial}
+#map-contrast{gap:.35rem;font:600 .8rem Arial}
 #map-contrast svg{width:18px;height:18px;fill:currentColor}
 #map-contrast[aria-pressed=true]{background:var(--teal);color:var(--bg);box-shadow:inset 0 0 0 2px var(--bg)}
 #map-contrast[aria-pressed=true] svg{transform:rotate(180deg)}
-#map-contrast:focus-visible{outline-offset:1px}
-@container (max-width:11.5rem){#map-contrast span{display:none}}
 .aircraft-guide-list{width:100%;min-height:0;margin:0;padding:.12rem;overflow-y:auto;overflow-x:hidden;list-style:none}
 .aircraft-guide-list .guide-faction{margin:.35rem 0 .15rem;padding:.2rem .25rem;border-bottom:1px solid var(--border);color:var(--unit-color);font-size:.76rem;font-weight:700}
 .aircraft-guide-list .guide-entry{display:flex;align-items:center;gap:.3rem;width:100%;padding:.22rem .1rem;border:1px solid transparent;background:transparent;text-align:start;font-size:.74rem;line-height:1.2;overflow-wrap:anywhere}
@@ -268,6 +269,7 @@ canvas.placing-note{cursor:crosshair}
 }
 @media(max-width:849px){
   .map-head{padding-inline:.25rem;gap:.15rem}
+  .map-navigation,.map-view-controls{flex:1 1 auto}
   /* Let the perspective wrap inside the control row without shifting the map. */
   .map-shell:has(#replay-controls:not([hidden])) #map-mode{flex:1 0 9rem}
   .map-zoom{flex:auto;flex-wrap:wrap}
@@ -366,7 +368,7 @@ canvas.placing-note{cursor:crosshair}
 #room-status{max-width:16rem}
 @media (max-width:600px), (pointer:coarse){
   .toolbar :is(button,select), .new-game-link, #start, #toggle-report-filters,
-  .map-tool-buttons button, #close-selection, #toggle-selection, #chat-toggle, .side-tabs button,
+  #close-selection, #toggle-selection, #chat-toggle, .side-tabs button,
   .lobby-heading select, #account-login :is(input,button), #new-room :is(button,select), #pane-help .reference-header button,
   #replay-toggle, #replay-controls :is(button,select), .fleet .base-toggle {
     min-width:44px;min-height:44px
@@ -485,23 +487,40 @@ canvas.placing-note{cursor:crosshair}
 </aside>
 <section class="map-area" aria-label="Operations map" data-i18n-label="operationsMap">
   <div class="map-shell">
-    <div class="map-head map-navigation" role="group" aria-label="Map navigation" data-i18n-label="mapNavigation">
-      <span id="map-mode" data-text="mapInitial">Choose your starting position</span>
-      <span class="small" data-text="distanceUnits">Distances in nautical miles</span>
-      <button id="map-center" type="button" aria-label="Center selected unit" data-i18n-label="centerUnit" data-i18n-title="centerUnit">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg>
-      </button>
-      <span class="small" id="map-zoom-level">Zoom 1/9</span>
-      <div class="map-zoom">
-        <button id="zoom-in" type="button" aria-label="Zoom in" data-i18n-label="zoomIn" data-i18n-title="zoomIn">+</button>
-        <button id="zoom-out" type="button" aria-label="Zoom out" data-i18n-label="zoomOut" data-i18n-title="zoomOut">−</button>
-        <button id="zoom-reset" type="button" data-text="resetZoom" data-i18n-title="resetZoom">Reset zoom</button>
+    <div class="map-head">
+      <div class="map-info">
+        <span id="map-mode" data-text="mapInitial">Choose your starting position</span>
+        <span class="small" data-text="distanceUnits">Distances in nautical miles</span>
       </div>
-      <div class="map-directions" hidden>
-        <button type="button" data-pan="ArrowLeft" aria-label="Pan left" data-i18n-label="panLeft" data-i18n-title="panLeft">←</button>
-        <button type="button" data-pan="ArrowUp" aria-label="Pan up" data-i18n-label="panUp" data-i18n-title="panUp">↑</button>
-        <button type="button" data-pan="ArrowDown" aria-label="Pan down" data-i18n-label="panDown" data-i18n-title="panDown">↓</button>
-        <button type="button" data-pan="ArrowRight" aria-label="Pan right" data-i18n-label="panRight" data-i18n-title="panRight">→</button>
+      <div class="map-tool-buttons" role="group" aria-label="Map tools" data-i18n-label="mapTools">
+        <button id="map-contrast" type="button" aria-controls="map" aria-pressed="false"
+          aria-label="High chart contrast" data-i18n-label="highChartContrast" data-i18n-title="highChartContrast">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 2a8 8 0 0 0 0 16Z"/></svg>
+          <span data-text="contrast">Contrast</span>
+        </button>
+        <button id="toggle-map-notes" type="button" aria-controls="map-notes" aria-expanded="false"
+          aria-label="Notes" data-i18n-label="mapNotes" data-i18n-title="mapNotes" title="Notes"><span aria-hidden="true">▤</span></button>
+        <button id="toggle-aircraft-guide" type="button" aria-controls="aircraft-guide-list" aria-expanded="false"
+          aria-label="Aircraft silhouettes" data-i18n-label="aircraftGuide" data-i18n-title="aircraftGuide" title="Aircraft silhouettes"></button>
+      </div>
+      <div class="map-navigation" role="group" aria-label="Map navigation" data-i18n-label="mapNavigation">
+        <div class="map-view-controls">
+          <button id="map-center" type="button" aria-label="Center selected unit" data-i18n-label="centerUnit" data-i18n-title="centerUnit">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg>
+          </button>
+          <span class="small" id="map-zoom-level">Zoom 1/9</span>
+          <div class="map-zoom">
+            <button id="zoom-in" type="button" aria-label="Zoom in" data-i18n-label="zoomIn" data-i18n-title="zoomIn">+</button>
+            <button id="zoom-out" type="button" aria-label="Zoom out" data-i18n-label="zoomOut" data-i18n-title="zoomOut">−</button>
+            <button id="zoom-reset" type="button" data-text="resetZoom" data-i18n-title="resetZoom">Reset zoom</button>
+          </div>
+        </div>
+        <div class="map-directions" hidden>
+          <button type="button" data-pan="ArrowLeft" aria-label="Pan left" data-i18n-label="panLeft" data-i18n-title="panLeft">←</button>
+          <button type="button" data-pan="ArrowUp" aria-label="Pan up" data-i18n-label="panUp" data-i18n-title="panUp">↑</button>
+          <button type="button" data-pan="ArrowDown" aria-label="Pan down" data-i18n-label="panDown" data-i18n-title="panDown">↓</button>
+          <button type="button" data-pan="ArrowRight" aria-label="Pan right" data-i18n-label="panRight" data-i18n-title="panRight">→</button>
+        </div>
       </div>
     </div>
     <div class="controls chart-measure" hidden>
@@ -541,17 +560,6 @@ canvas.placing-note{cursor:crosshair}
       </div>
       <div class="aircraft-guide-slot">
         <aside class="aircraft-guide" aria-label="Map tools" data-i18n-label="mapTools">
-          <div class="map-tool-buttons">
-          <button id="map-contrast" type="button" aria-controls="map" aria-pressed="false"
-            aria-label="High chart contrast" data-i18n-label="highChartContrast" data-i18n-title="highChartContrast">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 2a8 8 0 0 0 0 16Z"/></svg>
-            <span data-text="contrast">Contrast</span>
-          </button>
-          <button id="toggle-aircraft-guide" type="button" aria-controls="aircraft-guide-list" aria-expanded="false"
-            aria-label="Aircraft silhouettes" data-i18n-label="aircraftGuide" data-i18n-title="aircraftGuide" title="Aircraft silhouettes"></button>
-          <button id="toggle-map-notes" type="button" aria-controls="map-notes" aria-expanded="false"
-            aria-label="Notes" data-i18n-label="mapNotes" data-i18n-title="mapNotes" title="Notes"><span aria-hidden="true">▤</span></button>
-          </div>
           <section id="unit-actions" class="box actions" aria-label="Orders" data-i18n-label="orders">
             <div class="selection-heading">
               <h2 id="selection-title" data-text="ordersPane">Selected unit and orders</h2>
@@ -752,8 +760,8 @@ canvas.placing-note{cursor:crosshair}
     <h3 data-text="mapNavigation">Map navigation</h3>
     <p data-text="helpNavigation">Select a counter in Units to inspect it. Use Tab and Enter or tap the buttons. Drag the zoomed map or focus it and use the keyboard arrow keys to pan.</p>
     <div id="unit-legend" class="legend aircraft-reference" role="group" aria-label="Aircraft silhouettes" data-i18n-label="aircraftGuide"></div>
-    <p><strong data-text="aircraftGuide">Aircraft silhouettes</strong>. <span data-text="helpAircraftPopup">Click the aircraft silhouette to the right of the map. Pick a model to see its speed and endurance. Click the model row to return to the list, or click the silhouette button again to close.</span></p>
-    <p><strong data-text="mapNotes">Notes</strong>. <span data-text="helpNotesPopup">Click Notes to the right of the map to open or close the panel. Open a note from the list or its numbered marker. Press Esc or click an empty spot on the map to close the note card.</span></p>
+    <p><strong data-text="aircraftGuide">Aircraft silhouettes</strong>. <span data-text="helpAircraftPopup">Click the aircraft silhouette above the map. Pick a model to see its speed and endurance. Click the model row to return to the list, or click the silhouette button again to close.</span></p>
+    <p><strong data-text="mapNotes">Notes</strong>. <span data-text="helpNotesPopup">Click Notes above the map to open or close the panel. Open a note from the list or its numbered marker. Press Esc or click an empty spot on the map to close the note card.</span></p>
     <h3 data-text="deployment">Deployment</h3>
     <p data-text="helpDeploy"></p>
     <h3 data-text="helpReconTitle">Opening reconnaissance</h3>
