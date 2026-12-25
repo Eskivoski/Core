@@ -38,9 +38,21 @@ The wheel and buttons use nine zoom levels. [Presentation data](https://github.c
 
 Once play starts, [map grouping](https://github.com/Eskivoski/Core/blob/54f277301af37e04f11b0ecc07d39d587365e8d6/interface/web/interface.js) uses 45% of the scale-bar distance as its radius. The densest visible group is resolved first. Assigned members cannot be counted twice. Eligible ships and visible aircraft group separately. A circular count reflects proximity. A live wave can display a separate badge such as O·3. A complete historical group and a player TF use a square count at the lower right. A TF keeps its number and the representative ship chosen by Library priority. Zoom leaves orders, formation membership and aircraft numbers alone.
 
+## Compact headers
+
+**[Core #156](https://github.com/Eskivoski/Core/pull/156) · merged, awaiting deployment.** The [lab build](BASELINE.md) still uses the previous headers. The older screenshots below illustrate other features.
+
+| Area | How to use it |
+| --- | --- |
+| Game header | Select the Eskivoski emblem to return to the lobby. On mobile it sits beside the title. The second row keeps the clock visible alongside pause or resume, speed, controls, help and language. |
+| Speed and language | The compact labels show the multiplier and language code. Open either selector for the full choices. In two-player games speed is fixed and the pause button requests, accepts or withdraws a vote. |
+| Map header | Read the game status above the chart. From left to right the three tool icons toggle high contrast, notes and aircraft silhouettes. The scale and right-drag measurement still show nautical miles. |
+| Zoom | Use **+**, the current level (e.g. **1/9**), **−** and the reset icon. The nine levels, wheel behavior and unit sizes are unchanged. |
+| Two-player setup | While the opposing seat is open, the host can use **Invite from My Games** in the deployment panel. Copy the invitation in My Games. Returning players open their saved entry. |
+
 ## Off-map counters
 
-**Approved for all scenarios. Local implementation awaiting review.** Each unit counter outside the map uses a 46 CSS pixel wide, 42 pixel high face. The same size applies to the roster, selected units, multiple selection, stack picker, organization dialogs and historical air group choices. Keep the whole row selectable. Selection, contrast, zoom and replay must preserve the face size. Browser zoom still scales the interface for accessibility.
+**[Core #155](https://github.com/Eskivoski/Core/pull/155) · shared rule, deployed for Midway.** Each unit counter outside the map uses a 46 CSS pixel wide, 42 pixel high face. The same size applies to the roster, selected units, multiple selection, stack picker, organization dialogs and historical air group choices. Keep the whole row selectable. Selection, contrast, zoom and replay must preserve the face size. Browser zoom still scales the interface for accessibility.
 
 In Midway, aircraft use printed stock with soft light and ships retain burnished edges. The designation sits above the silhouette. A split number stays at the upper right. Use the current base's short designation when available, for example CV-5 for Yorktown. Keep the full assignment accessible and the unit details and any preparation timer outside the face. The chart keeps its existing scenario and zoom settings, including 20 px aircraft icons and 46 px naval counters in Midway.
 
