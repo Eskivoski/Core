@@ -30,7 +30,7 @@ function observeMap(source) {
       };
     }
     window.airMapProbe = { markers, draft, center: projection().to({ x: 137.5, y: 100 }),
-      radius: EskivoskiInterface.mapScaleBar(projection()).miles * .45, level: viewport.zoomLevel() };
+      scale: projection().scale, radius: EskivoskiInterface.mapScaleBar(projection()).miles * .45, level: viewport.zoomLevel() };
   `);
 }
 
@@ -110,11 +110,12 @@ test("Air counts follow the chart scale while wave badges and individual selecti
             assert.ok(!probe.markers.some(m => enemy.includes(m.id)));
             const own = aircraft.find(m => m.id === ids[0]);
             assert.ok(own, JSON.stringify(aircraft));
-            assert.deepEqual(own.p, probe.center);
             const ship = probe.markers.findIndex(m => m.family === "naval");
             assert.ok(ship >= 0 && ship < probe.markers.indexOf(own));
             const expected = ids.filter((id, i) => [0, 6, 9][i] <= probe.radius).sort();
             assert.deepEqual(own.members ?? [own.id], expected);
+            const offset = expected.reduce((sum, id) => sum + [0, 6, -9][ids.indexOf(id)], 0) / expected.length;
+            assert.ok(Math.hypot(own.p.x - probe.center.x - offset * probe.scale, own.p.y - probe.center.y) < 1e-6);
             const circle = own.badges.find(b => b.circular);
             assert.equal(circle?.text, expected.length > 1 ? String(expected.length) : undefined);
             const wave = own.badges.find(b => !b.circular);

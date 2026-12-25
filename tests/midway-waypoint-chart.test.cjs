@@ -12,12 +12,16 @@ const point = (x, y) => ({ x, y });
 
 function observeChart() {
   const canvas = CanvasRenderingContext2D.prototype;
-  for (const method of ["fillRect", "beginPath", "moveTo", "lineTo", "stroke", "fillText"]) {
+  for (const method of ["fillRect", "beginPath", "moveTo", "lineTo", "stroke", "fillText", "drawImage"]) {
     const original = canvas[method];
     canvas[method] = function (...args) {
       if (this.canvas.id === "map") {
         if (method === "fillRect" && args[2] === this.canvas.width && args[3] === this.canvas.height) {
-          window.traces = { paths: [], numbers: [] };
+          window.traces = { paths: [], numbers: [], counters: [] };
+        }
+        if (method === "drawImage" && args[0].width === 68 && args[0].height === 65) {
+          const { a, e, f } = this.getTransform();
+          window.traces.counters.push([e + 34 * a, f + 31 * a]);
         }
         if (method === "beginPath") this.trace = [];
         if (method === "moveTo" || method === "lineTo") this.trace?.push(args);
@@ -69,11 +73,12 @@ async function confirm(page, kind) {
   return { request: response.request().postDataJSON().cmd, reply: await response.json() };
 }
 
-async function expectTrack(page, route, dashed, count = route.length) {
-  await page.waitForFunction(({ route, dashed, count }) => {
+async function expectTrack(page, route, dashed, count = route.length, fromCounterAtLevel) {
+  await page.waitForFunction(({ route, dashed, count, fromCounterAtLevel }) => {
     const canvas = document.getElementById("map");
     const { width, height } = Midway.MAP;
-    const scale = Math.min((canvas.width - 24) / (width + 16), (canvas.height - 16) / (height + 14));
+    const zoom = 8.58 ** (((fromCounterAtLevel ?? 1) - 1) / 8);
+    const scale = zoom * Math.min((canvas.width - 24) / (width + 16), (canvas.height - 16) / (height + 14));
     const projected = route.map(({ x, y }) => [
       canvas.width / 2 + (x - width / 2) * scale, canvas.height / 2 + (y - height / 2) * scale
     ]);
@@ -83,10 +88,12 @@ async function expectTrack(page, route, dashed, count = route.length) {
         return actual && Math.hypot(x - actual[0], y - actual[1]) < .01;
       }));
     }
+    if (fromCounterAtLevel && !window.traces.counters.some(([x, y]) =>
+      Math.hypot(x - projected[0][0], y - projected[0][1]) < .01)) return false;
     const numbers = [...new Set(window.traces.numbers)].sort((a, b) => a - b);
     return window.traces.paths.filter(path => path.dashed === dashed && matches(path.points)).length === 1 &&
       numbers.length === count && numbers.every((number, index) => number === index + 1);
-  }, { route, dashed, count }).catch(async error => {
+  }, { route, dashed, count, fromCounterAtLevel }).catch(async error => {
     const chart = await page.evaluate(() => ({
       size: [document.getElementById("map").width, document.getElementById("map").height],
       map: Midway.MAP, traces: window.traces
@@ -94,6 +101,51 @@ async function expectTrack(page, route, dashed, count = route.length) {
     throw new Error(error.message + "\n" + JSON.stringify({ route, dashed, count, chart }));
   });
 }
+
+test("A visual stack and its ship and deck flight routes share a centroid until zoom separates them", {
+  skip: !process.env.CHROME_BIN || !engine.draftMissions, timeout: 60000
+}, async t => {
+  const browser = await require("playwright").chromium.launch({ executablePath: process.env.CHROME_BIN });
+  t.after(() => browser.close());
+  const room = await openRoom(t);
+  await room.server.stop();
+  const saved = room.read();
+  // Neither the density seed nor the representative is at the average position.
+  const center = point(137.5, 100);
+  const positions = { akagi: point(123.5, 98), hiryu: point(134.5, 101), kaga: point(154.5, 101) };
+  for (const [id, pos] of Object.entries(positions)) saved.state.bases[id].pos = pos;
+  // Enable individual flight orders for the carrier's aircraft.
+  saved.state.intel.jp.yorktown = { id: "yorktown", kind: "naval", live: false, number: 1,
+    pos: point(188, 80), seen: saved.state.time, source: "visual", unitType: "carrier", velocity: point(0, 0) };
+  fs.writeFileSync(room.file, v8.serialize(saved));
+  await room.restart();
+  await room.resume();
+  const page = await openChart(t, browser, room);
+  await page.locator(row("kaga")).click();
+  await page.locator(control("route")).click();
+  const waypoints = [point(137, 85), point(126, 84)];
+  for (const wp of waypoints) await addWaypoint(page, wp);
+  await expectTrack(page, [center, ...waypoints], true, 2, 1);
+  const { request, reply } = await confirm(page, "course");
+  assert.deepEqual(request.route, waypoints);
+  assert.deepEqual(reply.game.bases.kaga.route, waypoints);
+  for (const [id, pos] of Object.entries(positions)) assert.deepEqual(reply.game.bases[id].pos, pos);
+  await expectTrack(page, [center, ...waypoints], false, 2, 1);
+  for (let i = 0; i < 8; i++) await page.locator("#zoom-in").press("Enter");
+  await expectTrack(page, [positions.kaga, ...waypoints], false, 2, 9);
+  for (let i = 0; i < 8; i++) await page.locator("#zoom-out").press("Enter");
+  await expectTrack(page, [center, ...waypoints], false, 2, 1);
+  const flight = row("kaga-kate-1");
+  if (!await page.locator(flight).isVisible()) await page.locator(row("expand-kaga")).click();
+  await page.locator(flight).click();
+  await page.locator(control("route")).click();
+  const destination = point(170, 140);
+  await addWaypoint(page, destination);
+  await expectTrack(page, [center, destination], false, 1, 1);
+  await page.locator(control("bombs")).press("Enter");
+  await page.locator(control("bombs")).waitFor({ state: "hidden" });
+  await expectTrack(page, [center, destination], false, 1, 1);
+});
 
 test("The chart draws accepted wave routes and M42-E01 attack withdrawals from the owning seat", {
   skip: !process.env.CHROME_BIN || !engine.draftMissions, timeout: 90000
@@ -127,7 +179,9 @@ test("The chart draws accepted wave routes and M42-E01 attack withdrawals from t
   assert.deepEqual((await room.view()).game.airWaveRoutes[0].route, outward);
   await page.locator(row(ids[1])).click();
   await expectTrack(page, outward, false);
-  await expectTrack(page, [plotted.reply.game.bases.kaga.pos, outward[0]], false, outward.length);
+  const stack = ["akagi", "kaga", "soryu", "hiryu", "tone"].map(id => plotted.reply.game.bases[id].pos);
+  const mean = axis => stack.reduce((sum, p) => sum + p[axis], 0) / stack.length;
+  await expectTrack(page, [point(mean("x"), mean("y")), outward[0]], false, outward.length, 1);
   await page.locator("#zoom-in").click();
   await page.waitForFunction(() => window.traces.numbers.includes(3));
   await page.locator("#zoom-out").click();

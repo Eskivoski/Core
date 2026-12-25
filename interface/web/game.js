@@ -1852,7 +1852,7 @@
     ctx.restore();
   }
 
-  function groupMapMarkers(projection, scaleBar, { navalByScale, airByScale }) {
+  function groupMapMarkers(projection, scaleBar, { navalByScale, airByScale, visualCenters }) {
     const replay = replayFrame();
     if (!replay && game.phase === "setup") return;
     const state = replay || game;
@@ -1878,6 +1878,20 @@
       }
     }
 
+    // The density seed determines membership. Every visible member contributes
+    // equally to the screen position, independently of the chosen silhouette.
+    function visualCenter(members) {
+      const p = { x: 0, y: 0 };
+      for (const member of members) {
+        p.x += member.p.x;
+        p.y += member.p.y;
+      }
+      p.x /= members.length;
+      p.y /= members.length;
+      for (const member of members) visualCenters.set(member.id, p);
+      return p;
+    }
+
     function group(members, anchor, { side, number, flagshipId, representativeId }) {
       const best = Math.min(...members.map(sprite => sprite.unit.navalVisual.priority));
       const peers = members.filter(sprite => sprite.unit.navalVisual.priority === best);
@@ -1886,7 +1900,8 @@
         peers.reduce((a, b) => a.id < b.id ? a : b);
       const key = JSON.stringify([room.roomId, room.epoch, perspective, replayIndex, side,
         number === undefined ? members.map(sprite => sprite.id) : number]);
-      const { p, heading } = anchor;
+      const p = number === undefined ? visualCenter(members) : anchor.p;
+      const heading = anchor.heading;
       for (const member of members) {
         representedIds.add(member.id);
         member.covered = member !== representative;
@@ -1929,7 +1944,7 @@
       const key = JSON.stringify([room.roomId, room.epoch, perspective, replayIndex, "air", cluster.side, cluster.memberIds]);
       const wave = members.every(member => member.wave?.number === center.wave?.number) ? center.wave : null;
       for (const member of members) member.covered = member !== center;
-      Object.assign(center, { selected: members.some(member => member.selected),
+      Object.assign(center, { p: visualCenter(members), selected: members.some(member => member.selected),
         engaged: members.some(member => member.engaged), stack: { key, members, visualAir: true, wave } });
     }
   }
@@ -2754,19 +2769,22 @@
     const traces = [];
     const waypointLabels = [];
     const routePaths = new Set();
-    function route(points, color, dashed) {
+    function route(points, color, dashed, originId, unique = false) {
       if (points.length < 2) return;
       const path = points.map(t.to);
-      traces.push(box => path.some((p, i) => i && crosses(box, path[i - 1], p)));
-      overlays.push(() => line(points, t, color, dashed));
+      traces.push({ path, originId });
+      overlays.push(() => {
+        if (unique) {
+          const key = JSON.stringify([color, dashed, path]);
+          if (routePaths.has(key)) return;
+          routePaths.add(key);
+        }
+        line(path, screen, color, dashed);
+      });
     }
 
-    function activeRoute(points, color, dashed) {
-      if (points.length < 2) return;
-      const key = JSON.stringify([color, dashed, points.map(({ x, y }) => [x, y])]);
-      if (routePaths.has(key)) return;
-      routePaths.add(key);
-      route(points, color, dashed);
+    function activeRoute(points, color, dashed, originId) {
+      route(points, color, dashed, originId, true);
     }
 
     function numberWaypoints(points, color) {
@@ -2780,9 +2798,15 @@
       });
     }
 
+    function flightOrigin(g, allowBase = true) {
+      const pos = M.getPosition(g);
+      if (pos) return { id: g.id, pos };
+      return allowBase ? game.bases[g.base] : null;
+    }
+
     function waveRoute(origins, points, color, dashed) {
       if (!points.length) return;
-      for (const origin of origins) activeRoute([origin, points[0]], color, dashed);
+      for (const { id, pos } of origins) activeRoute([pos, points[0]], color, dashed, id);
       activeRoute(points, color, dashed);
       numberWaypoints(points, color);
     }
@@ -2808,10 +2832,18 @@
       const label = layer ? layer.nameBox : chart && paintChart(t);
       if (label) furniture.splice(1, 0, label);
       const representation = MidwayUnitConfiguration.mapRepresentation;
+      const visualCenters = new Map();
       groupMapMarkers(t, scaleBar, {
+        visualCenters,
         navalByScale: representation?.naval && symbolMetrics.modeFor("naval") === "counter",
         airByScale: representation?.air && symbolMetrics.modeFor("air") === "icon"
       });
+      // Resolve only the projected start once this frame's groups are known.
+      // Drawing and label avoidance share the path, leaving orders untouched.
+      for (const { path, originId } of traces) {
+        const center = visualCenters.get(originId);
+        if (center) path[0] = center;
+      }
       const markers = paintOperationalMarkers(furniture, symbolMetrics);
       updateMapNavigation();
       const hover = hoverLabel(markers.occupied);
@@ -2836,7 +2868,7 @@
         });
       }
       const coordinates = layer?.draw(box => markers.blocked(box) || labels.some(label => overlaps(box, label)) ||
-        traces.some(crossesLabel => crossesLabel(box)),
+        traces.some(({ path }) => path.some((p, i) => i && crosses(box, path[i - 1], p))),
         highContrast) ?? [];
       for (const draw of overlays) draw(coordinates);
       markers.draw(coordinates);
@@ -2885,7 +2917,7 @@
     if (replay) {
       for (const b of replay.ships) {
         if (replayView !== "all" && b.side !== replayView && !b.island) continue;
-        if (b.hp > 0 && b.route.length) route([b.pos, ...b.route], factionColor[b.side], !selection.has(b.id));
+        if (b.hp > 0 && b.route.length) route([b.pos, ...b.route], factionColor[b.side], !selection.has(b.id), b.id);
         if (b.hp > 0 || b.island) paintBase(b.island && replayView === "jp" ? { ...b, hp: replay.midwayIntel.destroyed ? 0 : 100 } : b,
           t, selection.has(b.id) || marked === b.id, marker);
         else if (selection.has(b.id)) paintLoss(t, b.pos, b.lostAt, unitName(b.name), true);
@@ -2936,7 +2968,7 @@
     for (const b of bases()) {
       if (b.island || b.hp <= 0) continue;
       if (!formationShips.has(b.id)) {
-        route([b.pos, ...b.route], factionColor[b.side], !selection.has(b.id));
+        route([b.pos, ...b.route], factionColor[b.side], !selection.has(b.id), b.id);
         if (selection.has(b.id)) numberWaypoints(b.route, factionColor[b.side]);
       }
       if (selection.has(b.id) && b.hp > 0 && b.kind === "cruiser" && b.side === "jp") {
@@ -2973,7 +3005,7 @@
         if (!wave.route.length || !wave.memberIds.some(id => selection.has(id))) continue;
         const members = wave.memberIds.map(id => game.flights[id]).filter(g => g?.side === game.human);
         members.forEach(g => chartedWaveMembers.add(g.id));
-        const origins = members.map(g => M.getPosition(g) ?? game.bases[g.base]?.pos).filter(Boolean);
+        const origins = members.map(g => flightOrigin(g)).filter(Boolean);
         waveRoute(origins, wave.route, factionColor[game.human], wave.withdrawing);
       }
     }
@@ -2989,7 +3021,7 @@
       if (selected && !searchMode() && g.state !== "air" && !chartedWaveMembers.has(g.id) &&
           (g.order?.kind === "route" || (g.order?.kind === "attack" && g.order.route))) {
         const base = game.bases[g.base];
-        activeRoute(base ? [base.pos, ...g.order.route] : g.order.route, factionColor[g.side], false);
+        activeRoute(base ? [base.pos, ...g.order.route] : g.order.route, factionColor[g.side], false, base?.id);
         numberWaypoints(g.order.route, factionColor[g.side]);
       }
       if (g.state !== "air" || !airborne.length) continue;
@@ -3009,7 +3041,7 @@
               if (c?.live && M.scoutSeesContact(g, e, c)) route([e.pos, c.pos], followColor);
               else if (e.last) route([e.pos, e.last], followColor, true);
             } else if (e.kind !== "search" && !searchMode() && e.route.length && !chartedWaveMembers.has(g.id)) {
-              activeRoute([e.pos, ...e.route], color, e.returning);
+              activeRoute([e.pos, ...e.route], color, e.returning, g.id);
               if (!e.returning && (e.kind === "route" || e.kind === "attack")) numberWaypoints(e.route, color);
             }
             paintFlight(g, e.pos, e.heading, t, pairScale, true, Boolean(e.engagement), airborne.length === 1);
@@ -3025,7 +3057,7 @@
           if (e.returning && e.landing) {
             route([e.pos, game.bases[e.landing].pos], "#496982", true);
           } else if (e.kind !== "search" && e.route.length) {
-            activeRoute([e.pos, ...e.route], color, e.returning);
+            activeRoute([e.pos, ...e.route], color, e.returning, g.id);
             if (!e.returning && (e.kind === "route" || e.kind === "attack")) numberWaypoints(e.route, color);
           } else if (e.kind !== "search" && e.last) {
             route([e.pos, e.last], "#765436", true);
@@ -3041,8 +3073,8 @@
     if (routeMode() && draft.length && !game.bases[first()]) {
       const groups = mode === "withdrawalRoute"
         ? M.waveReturnGroups(game, game.human, selectedReturnWave()) : selectedGroups();
-      const origins = groups.map(g => M.getPosition(g) ??
-        ((mode === "route" || mode === "approach") && g.count > 0 ? game.bases[g.base]?.pos : null)).filter(Boolean);
+      const origins = groups.map(g => flightOrigin(g,
+        (mode === "route" || mode === "approach") && g.count > 0)).filter(Boolean);
       waveRoute(origins, draft, selectionColor, mode === "withdrawalRoute");
       if (mode === "approach") {
         const target = approachTarget === "midway" ? game.bases.midway : M.contactFor(game, game.human, approachTarget);
@@ -3060,7 +3092,7 @@
               route([origin, ...draft], selectionColor, true);
             } else {
               for (const id of [...(force?.memberIds ?? []), ...selected.free]) {
-                route([game.bases[id].pos, draft[0]], selectionColor, false);
+                route([game.bases[id].pos, draft[0]], selectionColor, false, id);
               }
               route(draft, selectionColor, false);
             }
@@ -3068,7 +3100,7 @@
         } else {
           const plans = M.coursePlan(game, game.human, [...selection], draft);
           for (const plan of plans ?? []) {
-            route([plan.pos, ...plan.route], M.validCourses(plans) ? selectionColor : "#a13d2f", true);
+            route([plan.pos, ...plan.route], M.validCourses(plans) ? selectionColor : "#a13d2f", true, plan.id);
           }
         }
       }
