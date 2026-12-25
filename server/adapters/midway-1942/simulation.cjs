@@ -66,6 +66,9 @@ function createSimulation(scenario) {
   validateRoster(deployment, units, surface, false);
   validateRoster(deployment, units, surface, true);
 
+  // Phase 2 rooms used rules 4 before the flight table was added. Keep their
+  // resolved definition and minute-based fuel intact when reopening them.
+  const distanceFuel = scenario.manifest.rulesVersion === 4 && Object.hasOwn(balance, "flightProfiles");
   const serverTypes = {};
   const clientTypes = {};
   for (const [id, unit] of Object.entries(units)) {
@@ -75,6 +78,12 @@ function createSimulation(scenario) {
     assert.ok(Number.isFinite(defense) && defense >= 0 && defense <= 1, "Invalid defense for " + id);
     const { scout, recovery, carrierOperations, shoreCarrierTransfer } = capabilities;
     const publicType = { label, role, speed, sea, air, fuel, service, scout, recovery, carrierOperations, shoreCarrierTransfer };
+    if (distanceFuel) {
+      const { cruiseKnots, maxKnots, fuelNm } = balance.flightProfiles?.[id] ?? {};
+      assert.ok([cruiseKnots, maxKnots, fuelNm].every(n => Number.isFinite(n) && n > 0) &&
+        cruiseKnots <= maxKnots, "Invalid or missing flight profile for " + id);
+      Object.assign(publicType, { cruise: cruiseKnots, speed: maxKnots, fuel: fuelNm });
+    }
     const coefficients = { defense };
     for (const [field, value] of Object.entries({ fighter, strike, land })) {
       if (!capabilities[field] && value === undefined) continue;
@@ -106,6 +115,7 @@ function createSimulation(scenario) {
       "Midway mission rules require a valid Zero versus Catalina factor and cap");
   }
   const clientConfig = {
+    ...(distanceFuel && { distanceFuel, airCombat: { fighterAmmoMinutes: airCombat.fighterAmmoMinutes } }),
     ...(balance.contactMemoryMinutes && { contactMemoryMinutes: balance.contactMemoryMinutes }),
     ...(rulesVersion > 1 ? { rulesVersion } : {}),
     objectives: { fullMinutes: objectives.fullMinutes, demoMinutes: objectives.demoMinutes },
@@ -133,7 +143,7 @@ function createSimulation(scenario) {
   const engine = createMidwayEngine({ units, deployment, computerFactory, flightOperations, formationRoute,
     createTaskForces: options => createTaskForces({ ...options,
       navalPriority: id => scenario.navalVisuals?.get(id)?.priority }),
-    configuration: { rulesVersion: scenario.manifest.rulesVersion, map: clientConfig.map, navalReturnPoints, objectives, types: serverTypes,
+    configuration: { distanceFuel, rulesVersion: scenario.manifest.rulesVersion, map: clientConfig.map, navalReturnPoints, objectives, types: serverTypes,
       contactMemoryMinutes: balance.contactMemoryMinutes, surface: balance.surface, airCombat: balance.airCombat, patrol } });
   // Only the client gets the validated presentation layers. Keep the engine
   // map and the original definition (including an absent chart) intact.

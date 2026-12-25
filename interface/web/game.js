@@ -304,6 +304,8 @@
     return time(seconds / 60) + ":" + fmt(seconds % 60);
   };
   const timer = value => tr("minutes", Math.max(0, Math.ceil(value)));
+  const fuelAmount = value => M.distanceFuel
+    ? tr("equivalentMiles", Math.max(0, Math.floor(value * 10) / 10)) : timer(value);
   function rearmTimer(value) {
     if (value > 5) return timer(value);
     const seconds = Math.max(0, Math.ceil(value * 60 - 1e-6));
@@ -1142,7 +1144,7 @@
       const zone = M.ZONES[game.human];
       if (g?.opening) {
         title = groupName(g.name);
-        detail = tr("patrolDetail", g.count, compass(g.opening.heading), timer(M.patrolStart(g).fuel));
+        detail = tr("patrolDetail", g.count, compass(g.opening.heading), fuelAmount(M.patrolStart(g).fuel));
         commands.push(action("bearing"), action("heading"));
         if (mode === "bearing" || mode === "heading") commands.push(action("patrol-coordinates", "chartCoordinates"));
       } else if (g?.firstLaunchAt) {
@@ -1391,7 +1393,7 @@
       ...confirmed.map(at => tr("flightMeetingConfirmed", meetingTime(at))),
       meeting > 0 && tr("flightMeetingEta", timer(meeting)),
       Number.isFinite(eta) && tr("flightEta", timer(eta)),
-      margin < 0 ? tr("flightFuelWarning") : tr("returnMargin", timer(Math.floor(margin)))
+      margin < 0 ? tr("flightFuelWarning") : tr("returnMargin", fuelAmount(M.distanceFuel ? margin : Math.floor(margin)))
     ].filter(Boolean);
   }
 
@@ -1436,17 +1438,19 @@
       const detection = spec.scout ? tr(f.length > 1 ? "scoutRadiusApprox" : "scoutRadius",
         f.length ? M.navalDetectionRadius(g, f[0]) : spec.sea) : "";
       const estimates = [...transferMargins].map(([base, margin]) => margin < 0
-        ? tr("transferUnreachable", base.name) : tr("transferMargin", base.name, timer(margin)));
+        ? tr("transferUnreachable", base.name) : tr("transferMargin", base.name, fuelAmount(margin)));
       if (transfers.length && !transferMargins.size) estimates.push(tr("noRecoveryBase"));
       if (returningMargins.length && !forecast.length) {
         const margin = Math.min(...returningMargins);
         estimates.push(margin < 0 ? tr(f.length === 1 ? "noRecoveryBase" : "noBaseGroup")
-          : tr("returnMargin", timer(margin)));
+          : tr("returnMargin", fuelAmount(margin)));
       }
-      return [overview, ...flight, tr("minimumFuel", timer(fuel)), ...forecast, ...estimates,
+      return [overview, ...flight, tr("minimumFuel", fuelAmount(fuel)), ...forecast, ...estimates,
         activePairs, transfers.length ? "" : originLost, detection].filter(Boolean);
     }
-    return [overview, ...flight, ...forecast, tr("groupSpeed", M.flightPerformance(g).speed), tr("groupEndurance", spec.fuel),
+    const planned = M.flightPerformance(g, g.flightLevel ?? 0);
+    return [overview, ...flight, ...forecast, tr("groupSpeed", planned.speed),
+      M.distanceFuel ? tr("plannedRange", Math.floor(spec.fuel / planned.costPerMile)) : tr("groupEndurance", spec.fuel),
       tr("groupRearm", spec.service)];
   }
 
@@ -4216,13 +4220,14 @@
 
   function renderAircraftGuide() {
     if (guideAircraft) {
-      const { speed, fuel, service } = M.TYPES[guideAircraft];
+      const { speed, cruise, fuel, service } = M.TYPES[guideAircraft];
       guideList.innerHTML = '<li class="guide-detail"><button type="button" class="guide-entry" data-guide-back aria-label="' +
         esc(tr("guideBack")) + '">' + iconMarkup(guideAircraft, aircraftBySide.jp.includes(guideAircraft) ? "silhouette-jp" : "silhouette-us") + "<span>" +
         esc(aircraftReferenceLabel(guideAircraft)) + "</span></button><span>" +
-        esc(tr("guideSpeed", speed)) + "</span><span>" +
-        esc(tr("guideEndurance", tr("minutes", fuel))) + "</span><span>" +
-        esc(tr("guideService", tr("minutes", service))) + "</span></li>";
+        esc(M.distanceFuel ? tr("profileSpeeds", cruise, speed) : tr("guideSpeed", speed)) + "</span><span>" +
+        esc(tr("guideEndurance", fuelAmount(fuel))) + "</span><span>" +
+        esc(tr("guideService", tr("minutes", service))) + "</span>" +
+        (M.distanceFuel ? "<span>" + esc(tr("flightSpeedHelp")) + "</span>" : "") + "</li>";
       return;
     }
     guideList.innerHTML = Object.entries(aircraftBySide).map(([side, types]) =>

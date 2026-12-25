@@ -1,7 +1,7 @@
 "use strict";
 
 module.exports = ({
-  timeLimit, RESERVE, TYPES, INTERCEPT, LAUNCH, advanceBase, assignedHome, canFollow, clamp, compatibleLandingBase,
+  distanceFuel, interceptionFuel, timeLimit, RESERVE, TYPES, INTERCEPT, LAUNCH, advanceBase, assignedHome, canFollow, clamp, compatibleLandingBase,
   distance, facility, hasLandingSpace, holdingStrike, inCombat, known, landingPlan, launchCanReach, lead, log,
   navalReference, order, other, pendingStrike, reachable, retargetWave, returnWave, routeRisk, sectorPoint,
   setCourse, targetElement, validOrder, visualScouts, waveGroups, waveReturnGroups, draftFlight, flightEstimate,
@@ -145,6 +145,7 @@ module.exports = ({
                 !e.returning && e.kind === "intercept" && e.target === c.id))) return false;
           if (defending && (distance(c.pos, anchor) > 8 ||
               airborne.some(threat => !TYPES[threat.unitType]?.scout && distance(threat.pos, anchor) < 22))) return false;
+          if (distanceFuel) return unit.fuel > withReserve(reserve) + interceptionFuel(s, fighter, unit, c);
           if (draftFlight) {
             const plan = flightPlan(fighter, unit, s.time);
             const approach = lead(unit.pos, c, plan[0].speed);
@@ -216,9 +217,16 @@ module.exports = ({
       const wave = b.island ? viable.filter(g => (g.type === "fortress") === viable.some(unit => unit.type === "fortress")) : viable;
       const sent = order(s, side, wave.map(g => g.id), { kind: "attack", target });
       committed.set(target, (committed.get(target) || 0) + sent.length);
-      const escort = fighters.find(g => available(g) && (draftFlight
-        ? flightEstimate(s, g, { kind: "route", pos })?.returnMargin > 11
-        : miles * 120 / TYPES[g.type].speed + 16 < TYPES[g.type].fuel));
+      const escort = fighters.find(g => {
+        if (!available(g)) return false;
+        if (distanceFuel) {
+          // The forecast already includes the moving deck and five-minute reserve.
+          const trip = flightEstimate(s, g, { kind: "route", pos });
+          return trip?.returnMargin > INTERCEPT * flightPerformance(g, 0, false, true).rate;
+        }
+        return draftFlight ? flightEstimate(s, g, { kind: "route", pos })?.returnMargin > 11
+          : miles * 120 / TYPES[g.type].speed + 16 < TYPES[g.type].fuel;
+      });
       if (escort && sent.length) order(s, side, [escort.id], { kind: "escort", target: sent[0] });
     }
   }
