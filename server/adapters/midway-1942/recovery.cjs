@@ -51,6 +51,26 @@ function validState(state, mode, { deployment, units }, retired, engine) {
     Array.isArray(state.engagements) && Array.isArray(state.reports) && Array.isArray(state.audit);
 }
 
+// Recompute deck loads from the restored groups, including elements that
+// arrived before the rest of their flight. Never trust a saved occupancy total.
+function validDeckLoads(state, engine) {
+  for (const g of Object.values(state.flights)) {
+    if (!Number.isSafeInteger(g.count) || g.count < 0 || !Number.isSafeInteger(g.initial) ||
+        g.count > g.initial || (g.state === "lost" && g.count !== 0)) return false;
+    if (g.state !== "air") continue;
+    let survivors = 0;
+    for (const e of g.elements) {
+      if (!Number.isSafeInteger(e.count) || e.count < 0 || e.group !== g.id ||
+          !["air", "landed", "lost"].includes(e.status) || (e.status === "lost" && e.count)) return false;
+      if (e.status === "landed" && state.bases[e.landing]?.side !== g.side) return false;
+      survivors += e.count;
+    }
+    if (survivors !== g.count) return false;
+  }
+  return Object.values(state.bases).every(b => b.kind !== "carrier" ||
+    engine.aboard(state, b) <= engine.carrierCapacity(b));
+}
+
 function validFlightProfiles({ flights, time }) {
   const validLevel = level => Number.isInteger(level) && level >= 0 && level <= 2;
   return Object.values(flights).every(g =>
@@ -213,6 +233,7 @@ function createRecovery(scenario, engine, validateOrganization) {
         Object.hasOwn(room.state, "nextTaskForce"))) || !engine.taskForces.valid(room.state, sides)) {
       throw new Error("Invalid Midway task forces");
     }
+    if (engine.aircraftCapacity && !validDeckLoads(room.state, engine)) throw new Error("Invalid Midway aircraft inventory");
     if (engine.draftFlight && !validFlightProfiles(room.state)) throw new Error("Invalid Midway flight profiles");
     if (engine.draftMissions && !validMissionState(room.state, engine)) throw new Error("Invalid Midway mission state");
     if (!validAirWaves(room.state, engine, retired)) throw new Error("Invalid Midway air waves");

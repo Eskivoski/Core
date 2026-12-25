@@ -38,6 +38,9 @@ function createSimulation(scenario) {
   assert.equal(deployment.schemaVersion, 1, "Unsupported Midway deployment schema");
   assert.equal(balance.schemaVersion, 1, "Unsupported Midway balance schema");
 
+  const capacityUnit = balance.surface.carrierCapacityUnit;
+  assert.ok(capacityUnit === undefined || (capacityUnit === "aircraft" && scenario.manifest.rulesVersion === 4),
+    "Unsupported Midway carrier capacity unit");
   const surface = new Map(deployment.surface.map(entry => [entry.id, entry]));
   assert.equal(surface.size, deployment.surface.length, "Duplicate Midway surface instance ID");
   assert.equal(new Set(deployment.groups.map(entry => entry.id)).size, deployment.groups.length,
@@ -65,6 +68,17 @@ function createSimulation(scenario) {
     "Midway requires positive initial hull points");
   validateRoster(deployment, units, surface, false);
   validateRoster(deployment, units, surface, true);
+  if (capacityUnit === "aircraft") {
+    for (const ship of surface.values()) {
+      if (units[ship.typeId].kind !== "carrier") continue;
+      const limit = balance.surface.carrierCapacity[ship.id];
+      const groups = deployment.groups.filter(group => group.base === ship.id);
+      for (const key of ["count", "demoCount"]) {
+        const parked = groups.reduce((total, g) => total + (g[key] ?? 0), 0);
+        assert.ok(Number.isSafeInteger(limit) && limit >= parked, "Overloaded " + ship.id + " in " + key);
+      }
+    }
+  }
 
   // Phase 2 rooms used rules 4 before the flight table was added. Keep their
   // resolved definition and minute-based fuel intact when reopening them.
@@ -131,7 +145,7 @@ function createSimulation(scenario) {
     },
     patrol,
     types: clientTypes,
-    surface: { carrierCapacity, shipVisualRange, cruiserVisualRange, landBase: { initialInstallations, runwayThreshold } }
+    surface: { carrierCapacity, ...(capacityUnit && { carrierCapacityUnit: capacityUnit }), shipVisualRange, cruiserVisualRange, landBase: { initialInstallations, runwayThreshold } }
   };
   const navalReturnPoints = map.navalReturnPoints ?? {};
   assert.equal(Object.getPrototypeOf(navalReturnPoints), Object.prototype, "Invalid naval return points");

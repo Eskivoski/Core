@@ -451,7 +451,13 @@
 
   function transferStatus(g) {
     const base = game.bases[g.order.target];
-    return tr(base.island ? "transferTarget" : "transferCarrier", base.name);
+    const label = tr(base.island ? "transferTarget" : "transferCarrier", base.name);
+    if (!M.aircraftCapacity || base.kind !== "carrier") return label;
+    const inbound = g.state === "air" ? g.elements.filter(e =>
+      e.status === "air" && e.kind === "transfer" && !e.returning && e.target === base.id)
+      .reduce((sum, e) => sum + e.count, 0) : g.count;
+    return M.aboard(game, base) + inbound > M.carrierCapacity(base)
+      ? label + " · " + tr("deckSpaceWarning", base.name) : label;
   }
 
   function status(g) {
@@ -1155,6 +1161,9 @@
       } else {
         title = g ? groupName(g.name) : unitName(selected?.name) || tr("deployment");
         detail = tr(game.human === "us" ? "sectorEast" : "sectorWest", zone.inner, zone.outer);
+        if (M.aircraftCapacity && selected?.kind === "carrier" && selected.side === game.human) {
+          detail += " · " + tr("carrierOccupancy", M.aboard(game, selected), M.carrierCapacity(selected));
+        }
         if (extendedMapControls && canDeploy(selected)) commands.push(action("deploy-coordinates", "deployCoordinates"));
       }
       addSearchControls();
