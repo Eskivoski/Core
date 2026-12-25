@@ -1,5 +1,13 @@
 # Play modes and acceptance matrix
 
+For the [Edition 2 laboratory candidate](../m42-e02/LAB.md), use this additional acceptance matrix. All human checks remain open.
+
+| Mode | Automated evidence | Human checks outstanding |
+| --- | --- | --- |
+| Demo | Both computer sides, passive opponents | Play both sides to completion and review the replay |
+| Full game vs AI | Both computer sides, E01 room restoration under E02, new E01 room after rollback | Verify coordination, reserve behavior, fighter split and recovery on both sides |
+| Two players | Private orders, two HTTP seats, E02 room recovery under E01 and mutual resume in both formats | Two networks, physical phone and computer, swap host and side, verify chat, renewal and final results |
+
 All modes use the [compact headers](GAME.md#compact-headers), [smooth aircraft panel counters](GAME.md#off-map-counters) and [contact display](GAME.md#enemy-contacts). Use a new game to check organization. Older standard saves retain their original format.
 
 The same Edition 1 package supports three modes. **A feature that ships for two humans is not automatically enabled against the computer.** Use this matrix to interpret GAME and INVENTORY. Run every shared-feature check for both sides in all applicable modes.

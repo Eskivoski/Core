@@ -1,5 +1,7 @@
 # Next work and short briefs
 
+Track [Edition 2 release gates](../m42-e02/LAB.md) separately. Keep the Edition 1 acceptance record intact. The local rollback rehearsal cannot substitute for human play, an operational backup or production service compatibility.
+
 **Human acceptance is open.** Use the [installed revision](BASELINE.md) for all five runs. Keep it fixed while two people are playing. Record blockers before adding features.
 
 ## Next human checks
