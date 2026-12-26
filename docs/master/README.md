@@ -6,7 +6,11 @@
 
 **Now live.** [Core #163](https://github.com/Eskivoski/Core/pull/163) centers visual stacks and their route lines. [Hover over a group](GAME.md#group-centers-and-mouse-previews) to see its members. An enemy preview shows only current sightings available to your side. Click and touch controls are unchanged.
 
+**[Read the open decisions](DECISIONS.md).** Start with AG.3. Review eight questions on orders, six on combat and a separate list of other pending items. Each question includes alternatives, a recommendation and an example. The proposals do not change the lab.
+
 **Design review.** [AG](AIR-WAVES.md) reuses multi-select and opens one planning panel. [COMBAT](COMBAT.md) covers automatic escort distribution, interception and defensive penetration. The deployed game still uses its existing orders and combat rules.
+
+**Approved design.** [AG lifetime](AIR-WAVES.md#formation-lifetime) is scenario-configurable. Midway defaults to one mission through joint withdrawal. [AG.2](RULES.md#formation-names-and-numbers) sets historical names by scenario and side for every family, including naval task forces. Numbers are never reused in the same game, side and formation type. The [future task sequence](NEXT.md#ag-and-combat) remains under review.
 
 **Next step.** Complete four human solo games across demo and AI and one two-player game on separate networks. Keep the results separate from the automated checks.
 
@@ -24,7 +28,7 @@
 
 ## Start a remote session
 
-Open `BASELINE.md` before comparing code. For a new assistant, paste the paragraph below. If repository access is unavailable, attach the working Markdown files. The previous release is a historical reference. Share this index, its eleven modules and the images folder for the full working copy. The linked 5.6.3 PDF predates these proposals. No private directory, chat history or operator account is required to read it.
+For design review, start with [DECISIONS.md](DECISIONS.md). Open `BASELINE.md` before comparing code. For a new assistant, paste the paragraph below. If repository access is unavailable, attach the working Markdown files. The previous release is a historical reference. Share this index, its twelve modules and the images folder for the full working copy. The linked 5.6.3 PDF predates these proposals. No private directory, chat history or operator account is required to read it.
 
 > Work on Eskivoski Games, Midway 1942 Edition 1. Reply in my language. Use English for repository changes. Read the working master in docs/master on the supplied branch or https://github.com/Eskivoski/Core/tree/main/docs/master and its BASELINE.md and MODES.md first. Tell me the document version, deployed revision, merged changes awaiting deployment and the next open acceptance step for each mode. Compare the relevant source and tests at the pinned commits with current main and open PRs before suggesting work. Read only the module for my task. Separate shipped behavior, design decisions and evidence still needed. If a link is inaccessible, ask for the portable master. Do not invent status or make changes until I assign a task.
 
