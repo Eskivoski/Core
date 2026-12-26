@@ -2,6 +2,8 @@
 
 [Master 5.6.7 · working copy](README.md) · M42-E01 · Review before implementation
 
+**[Review with a partner](DISCUSSION.md).** Use the prompts, play situations and response table to compare independent proposals.
+
 Start with **AG.3**. The eight AG questions concern the player's orders. The six COMBAT questions concern the resolver and evidence. These are decision references, separate from the [AG1–AG4 development briefs](NEXT.md#ag-and-combat). All fourteen are **open**. Recommendations are proposals. Approval of a rule does not schedule implementation.
 
 ## Already settled

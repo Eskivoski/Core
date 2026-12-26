@@ -2,7 +2,7 @@
 
 [Master 5.6.7 (working copy)](https://github.com/Eskivoski/Core/tree/main/docs/master) · [Previous snapshot 5.6.3](https://github.com/Eskivoski/Core/tree/master-v5.6.3/docs/master) · [Playtest](https://github.com/Eskivoski/Core/blob/main/docs/master/PLAYTEST.md)
 
-**[Review the open design decisions](docs/master/DECISIONS.md)** · Start with AG.3. The register separates approved rules from proposals for Attack Groups and combat.
+**[Start the Midway design discussion](docs/master/DISCUSSION.md)** · Copy the review prompt, compare both responses and check the [open decisions](docs/master/DECISIONS.md).
 
 The shared game engine and common in-game interface live together in this repository as two modules.
 
