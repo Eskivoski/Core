@@ -6,6 +6,8 @@
 
 **Decision.** Automatic distribution is approved. The pairing algorithm, saturation rules, speed effects and any player-facing percentage still need review. The [lab](BASELINE.md) retains its existing resolver. This document changes no combat behavior.
 
+**[Open COMBAT decisions](DECISIONS.md#interception-and-defensive-penetration).** Review the six choices and examples separately from the AG panel.
+
 ## Automatic escort allocation
 
 **Current behavior.** A fighter intercepts a specific flight element. The [combat resolver](https://github.com/Eskivoski/Core/blob/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c/engine/modules/aeronaval/midway-engine.js#L1745-L1787) takes the first eligible escort it finds. It checks assignment, availability, ammunition, altitude and a distance of at most 8 nautical miles from the target in this build. An engaged or returning escort is unavailable. The defender, escort and interceptor can all take losses. A map stack contributes no combat strength.

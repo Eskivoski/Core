@@ -2,6 +2,14 @@
 
 This digest preserves the decision numbers. It describes intended behavior. To determine what shipped, check [the game guide](GAME.md), [coverage register](INVENTORY.md) and source. Later specific decisions take precedence over earlier general options. Rule 7.16 supersedes the Midway start-mode choice in 7.1. Rule 7.52 was not approved. The lab applies rule 1 to navigation waves, 4.3.2 to eligible reunions at base and 7.16 to historical starts. Airborne redistribution remains outside the installed scope.
 
+## Formation names and numbers
+
+**AG.2 · Approved design for all families, including naval task forces.** Library holds reusable military terms by nation, period, family and formation type. A scenario selects or overrides those terms for each side. Core applies the same formation rules regardless of the visible name. The interface translates commands and explanations into the player's language while retaining the historical name and documented short form. Use a localized generic name when historical evidence is missing. Identify any invented short form as a game convention.
+
+**Numbering.** Each game has an independent sequence per side and formation type. Start at 1 and assign the next number only when creation succeeds. Reserve historical designations supplied by the scenario to avoid collisions. Drafts, rejected orders, visual stacks and changes of language consume no numbers. Dissolution, losses and mergers never free a number or renumber surviving groups. Apply rule 4.6.3 to determine which identity survives a merger. Preserve the sequence and identities across saves, reconnections and replay.
+
+**Example.** A side creates three attack groups and dissolves the second. Its next attack group receives 4. The other side and both naval sequences are unaffected. A designation is independent of the internal ID. Show enemy designations only to the extent supported by intelligence.
+
 ## Meetings, command and reorganization
 
 - **1. Air rendezvous.** Confirm the meeting time at the first waypoint. A later delay, including a change of weapons, cannot silently retime other flights. Under radio silence, act on the known plan. Depart on time if those present can perform the mission. Otherwise wait within fuel limits or abort. Escorts alone cannot substitute for bombers.
@@ -46,6 +54,9 @@ This digest preserves the decision numbers. It describes intended behavior. To d
 
 ## Collective missions and recovery
 
+See the [open decisions](DECISIONS.md) for proposed applications of these rules. Only confirmed decisions belong in this digest.
+
+- **[AG lifetime](AIR-WAVES.md#formation-lifetime) · Approved.** The scenario defines the allowed modes and default. Midway defaults to temporary AGs that dissolve at the final withdrawal waypoint or, without one, at the original rendezvous. A standing AG can retain its identity across missions where the scenario permits it.
 - **7.37 to 7.39.** Assign individual functions in a collective mission. Enable simultaneous, independent, staggered or conditional coordination by scenario. Midway favors simultaneous action. Required, optional, alternative and minimum-strength functions are deferred.
 - **Escort allocation under 7.37.** In [AG](AIR-WAVES.md), the player assigns functions in one draft opened from multi-select. COMBAT will distribute eligible escorts automatically across interceptions. See [the design review](COMBAT.md#automatic-escort-allocation) for the proposed tie rules and the current first-eligible behavior.
 - **7.40 to 7.42.** Allow concentrated, distributed, category-based, manual and autonomous targeting. Midway defaults to category. Support contact, side, category and individual identification thresholds. Require enemy identification and the ordered class when applicable. Use an ordered fallback list, initially restricted to the original category.

@@ -24,7 +24,44 @@ Use the current map, roster or stack picker and multi-select control. Desktop pl
 
 Zoom and proximity never create an AG. Keep existing stack clicks, member selection and mouse previews intact.
 
-**Name.** The [Yorktown action report](https://www.history.navy.mil/research/archives/digital-exhibits-highlights/action-reports/wwii-battle-of-midway/uss-yorktown-action-report.html) uses *attack group* for aircraft launched on a strike. Keep the existing O·1 badge and internal wave identifiers. The badge identifies an order independently of the circular proximity count. Keep navigation-only commands available.
+**Name.** The [Yorktown action report](https://www.history.navy.mil/research/archives/digital-exhibits-highlights/action-reports/wwii-battle-of-midway/uss-yorktown-action-report.html) uses *attack group* for aircraft launched on a strike. The existing mockups retain the O·1 wave badge. Keep internal wave identifiers and navigation-only commands intact. A formation label and a circular proximity count convey different information.
+
+**[Open AG decisions](DECISIONS.md#orders-and-membership).** Review AG.3–AG.10 before treating the examples below as settled rules.
+
+## Formation lifetime
+
+**Approved design · Option C.** Each scenario specifies whether it allows temporary AGs (A), standing AGs (B) or both. It sets a default from the allowed modes. Offer the player a choice only when both are available. Midway defaults to **A, temporary**. This decision does not enable standing AGs in Midway.
+
+**Temporary AG.** The group exists for one mission, from confirmation through joint withdrawal. It dissolves automatically at the final withdrawal waypoint or, if none was plotted, at the original rendezvous. Survivors recover independently. Keep the history for reports and replay.
+
+**Standing AG.** Where enabled, the formation retains its identity after recovery and can receive another mission. Membership changes, replacements and loadouts between sorties remain outside the first Midway release.
+
+**Proposed interactions for the Midway default.** The examples below use a temporary AG.
+
+| Player action or event | Proposed result |
+| --- | --- |
+| Select several groups or click a stack | Change selection only. A quick attack or a shared navigation order retains its existing behavior, including any internal wave reference. Neither creates a player-declared AG. |
+| Choose **Attack Group** | Open the private plan with the selection already filled in. Require at least two eligible groups at confirmation and at least one group able to attack the chosen target. Two groups from the same base qualify. Escorts are optional. |
+| Cancel, lose a member or lose the target report before confirmation | Cancel restores selection. A failed submission preserves the draft and explains the conflict. In either case keep every previous order, assignment and number. |
+| Confirm a valid plan | Allocate one stable AG identity for that side. Replace the included orders together. Membership starts now. Aircraft still occupy their actual positions until they meet. An aircraft may serve only one active AG at a time. |
+| Receive a separate order in flight | Preview the detachment. On confirmation, release only the affected member and recalculate speed. A temporary absence at the meeting preserves the AG. Rule 7.14 dissolves a player formation with only one permanent survivor. [AG.9](DECISIONS.md#orders-and-membership) asks which individual order survives. |
+| Add another group or combine formations | Preview the revised mission. Apply [rules 4.6.1–4.6.3](RULES.md#meetings-command-and-reorganization) for joining and identity. A new meeting replaces the old one only when the player confirms a revised meeting plan. |
+| Recall the AG or finish the strike | Keep the group together during withdrawal. Release members at the last withdrawal point, or at the original meeting if none was plotted. Each then recovers independently. Retire the AG when all members have left or been lost. Keep the record for replay. |
+
+## AG.2 · Names and numbering
+
+**Approved.** Apply the [common rule for all families](RULES.md#formation-names-and-numbers). AG is the planning shorthand in this document. The scenario supplies each side's designation. Localize the action, for example *Grupo de ataque* in Spanish. Use the side's short form and stable number in the square badge. Keep the circular stack count separate. A legacy wave number alone cannot prove the player created an AG.
+
+| Midway side | Historical wording | Illustrative game badge |
+| --- | --- | --- |
+| United States | [Attack Group](https://www.history.navy.mil/research/archives/digital-exhibits-highlights/action-reports/wwii-battle-of-midway/uss-yorktown-action-report.html) | AG 1 |
+| Japan | [攻撃隊 (Kōgekitai)](https://www.jacar.go.jp/exhibition/modernjapan/p15.html) | KT 1 |
+
+These sources support the wording. AG and KT are illustrative game abbreviations pending historical verification. Changing the interface language preserves the side's designation and number.
+
+**Yorktown example.** Select Wildcats, Dauntlesses and Devastators. A quick strike can already attach the fighters as escorts. Choosing **Attack Group** instead lets the player review those functions, set meeting M, turn P, a reported carrier and withdrawal R. Confirm once. A late Devastator group cannot move M's appointment. The Dauntlesses can continue with the Wildcats. The returning groups separate at R. Without R they separate at M. This case also works with a single carrier in the US demo.
+
+**First release boundary.** Use the existing [air orders](AIR-OPERATIONS.md#which-waypoint-does-what) and the [approved rules](RULES.md#collective-missions-and-recovery). A fixed meeting time does not guarantee simultaneous weapon release. Keep precise strike synchronization, persistent formations across sorties and new combat probabilities outside the proposed first release. Do not copy the prototype's forced pause or two-base minimum.
 
 ## One planning panel
 
@@ -48,7 +85,7 @@ Zoom and proximity never create an AG. Keep existing stack clicks, member select
 
 **Withdrawal.** Without a withdrawal point, return together to the meeting, then separate for recovery at each base. With an explicit route, separate at the final withdrawal point. [See the same desktop draft with point R](images/waves/route.png). Preserve the different meaning of the first turn in older plotted strikes.
 
-**Cancel or confirm.** Cancel returns to the original selection and leaves orders and numbering untouched. On confirmation, validate the entire draft again on the server. If a member becomes unavailable or the report expires, keep the draft and identify what changed. Never submit a smaller wave without consent. Allocate the side's wave number once on acceptance. Opening the panel cannot pause a two-player game.
+**Cancel or confirm.** Cancel returns to the original selection and leaves orders and numbering untouched. On confirmation, validate the entire draft again on the server. If a member becomes unavailable or the report expires, keep the draft and identify what changed. Never submit a smaller wave without consent. Allocate the next number for that side and formation type only on successful creation. Opening the panel cannot pause a two-player game.
 
 ## Exceptions the player needs to see
 
