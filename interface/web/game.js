@@ -1,12 +1,55 @@
 "use strict";
 
+// Pure adapter for the replacement board. Session controls, invitations, retry
+// IDs and the authorized all-side replay belong to the enclosing room shell.
+function projectMidwayBoard(snapshot) {
+  const { board, game, roomId, scenario, definition, saveVersion, historyVersion,
+    epoch, version, revision, mode, speed, paused, pauseReason, pauseVote, waitingForResume,
+    ready, joined, rivalConnected, rivalLeft } = snapshot;
+  const { human: side, phase, time, bases, flights, airWaveRoutes, organization,
+    operationalGroups, taskForces, midwayIntel, results } = game;
+  const { map, zone, scale, limitMinutes, speeds, visibleContacts, capabilities } = board;
+  const contacts = visibleContacts.map(id => game.intel[side][id]);
+  return structuredClone({
+    roomId, scenario, definition, saveVersion, historyVersion, epoch, version, revision,
+    side, mode, phase, ready, joined, rivalConnected, rivalLeft, waitingForResume,
+    clock: { time, limitMinutes, scale, speed, speeds, paused, pauseReason, pauseVote },
+    map, zone, capabilities, bases, flights, airWaveRoutes, organization, operationalGroups,
+    taskForces, contacts, midwayIntel, events: game.events[side], results,
+    chat: snapshot.chat.map(({ seq, side, at, text }) => ({ seq, side, at, text }))
+  });
+}
+
+// Do not forward service actions, local controls or future planner intents
+// through /orden. The room still checks phase, ownership and all arguments.
+function supportsMidwayCommand({ capabilities, speeds }, cmd) {
+  switch (cmd?.kind) {
+    case "ready": case "pause": case "deploy": case "restoreDeployment": case "patrolSetup":
+    case "course": case "shadow": case "cancel": case "returnWave": return true;
+    case "organization": return capabilities.organization;
+    case "taskForce": return capabilities.taskForce;
+    case "flightProfile": return capabilities.flightProfile;
+    case "launchPriority": return capabilities.missions;
+    case "speed": return speeds.includes(cmd.speed);
+    case "order": {
+      const { kind, payload, requiresStrike, route } = cmd.order ?? {};
+      if (!capabilities.missions && (payload !== undefined || requiresStrike !== undefined ||
+          (kind === "attack" && route !== undefined))) return false;
+      return ["route", "search", "patrol", "intercept", "follow", "escort", "attack",
+        "retarget", "transfer", "return"].includes(kind);
+    }
+    default: return false;
+  }
+}
+
 // The room client owns ordering and retries. The mounted board only sees
 // accepted snapshots, newly delivered messages and operation status.
-const createMidwayRoomTransport = ({ basePath, roomId, boundRoomId, identity, controlView, installed }, view) => {
+const createMidwayRoomTransport = ({ basePath, roomId, boundRoomId, identity, controlView, installed, preview }, view) => {
   const api = basePath + "/api/partida/" + roomId;
   const scenarioId = identity.scenario.id;
   const query = "?scenarioId=" + encodeURIComponent(scenarioId);
   const renewalKey = "midway-play-renewal:" + roomId;
+  const retiredEpochs = new Set();
   let room, viewTag = null, lastChatSeq = 0;
   let connected = false, blocked = false, leaving = false;
   let busy = false, chatBusy = false, changingPlaySession = false;
@@ -60,6 +103,9 @@ const createMidwayRoomTransport = ({ basePath, roomId, boundRoomId, identity, co
     if (roomRequest && (payload.game || payload.frames)) {
       if (payload.roomId !== roomId || payload.scenario?.id !== scenarioId ||
           (boundRoomId && (boundRoomId !== roomId ||
+            payload.scenario.version !== identity.scenario.version ||
+            payload.scenario.ruleset !== identity.scenario.ruleset ||
+            payload.scenario.rulesVersion !== identity.scenario.rulesVersion ||
             payload.definition?.sha256 !== identity.definition.sha256 ||
             payload.saveVersion !== identity.saveVersion || payload.historyVersion !== identity.historyVersion))) {
         if (room) leavePrivateView();
@@ -75,17 +121,22 @@ const createMidwayRoomTransport = ({ basePath, roomId, boundRoomId, identity, co
   }
 
   function receive(snapshot) {
-    if (!snapshot?.game || (room && snapshot.epoch === room.epoch && snapshot.version < room.version)) return;
+    if (!snapshot?.game || retiredEpochs.has(snapshot.epoch) ||
+        (room && snapshot.epoch === room.epoch && snapshot.version < room.version)) return;
     const previous = room;
     room = snapshot;
     const newEpoch = Boolean(previous && room.epoch !== previous.epoch);
-    view.snapshot(room, {
+    // A poll and a POST can straddle renewal or restart and finish out of order.
+    if (newEpoch) retiredEpochs.add(previous.epoch);
+    const change = {
       firstView: !previous,
       changed: !previous || newEpoch || room.version !== previous.version,
       newEpoch,
       phaseChanged: Boolean(previous && previous.game.phase !== room.game.phase),
       enteredWait: Boolean(room.waitingForResume && !previous?.waitingForResume)
-    });
+    };
+    view.snapshot(room, change);
+    view.boardSnapshot?.(projectMidwayBoard(room), change);
     for (const entry of room.chat ?? []) {
       if (entry.seq <= lastChatSeq) continue;
       view.chatMessage(entry);
@@ -94,24 +145,35 @@ const createMidwayRoomTransport = ({ basePath, roomId, boundRoomId, identity, co
     if (!previous) view.chatReady();
   }
 
-  async function remote(cmd) {
-    if (busy || !connected || !room || room.playSession?.status === "warning" || (room.waitingForResume && cmd.kind !== "pause")) return null;
+  async function postCommand(cmd) {
+    if (busy || !connected || !room || blocked || leaving || room.playSession?.status === "warning" ||
+        (room.waitingForResume && cmd.kind !== "pause")) return { status: "blocked" };
+    const id = crypto.randomUUID();
     busy = true;
     view.commandStarted();
     let error = null;
     try {
       const result = await retryPost(api + "/orden", {
-        cmd, epoch: room.epoch, revision: room.revision, id: crypto.randomUUID()
+        cmd, epoch: room.epoch, revision: room.revision, id
       });
+      if (retiredEpochs.has(result.data.epoch)) {
+        error = "conflict";
+        return { id, status: error };
+      }
       receive(result.data);
-      if (result.ok) return result.data;
+      if (result.ok) return { id, status: "accepted", data: result.data };
       if (result.status === 409) error = "conflict";
+      return { id, status: error ?? "rejected" };
     } catch { error = "retry"; }
     finally {
       busy = false;
       view.commandFinished(error);
     }
-    return null;
+    return { id, status: "unknown" };
+  }
+
+  async function remote(cmd) {
+    return (await postCommand(cmd)).data ?? null;
   }
 
   async function sendChat(message) {
@@ -217,6 +279,20 @@ const createMidwayRoomTransport = ({ basePath, roomId, boundRoomId, identity, co
   }
 
   return {
+    // Only this port and boardSnapshot cross into the new presentation.
+    board: {
+      async command({ epoch, revision }, cmd) {
+        if (!room?.board || epoch !== room.epoch || revision !== room.revision) return { status: "conflict" };
+        if (!supportsMidwayCommand(room.board, cmd)) return { status: "unavailable" };
+        const { id, status, data } = await postCommand(structuredClone(cmd));
+        return { id, status, accepted: data?.accepted?.slice() };
+      },
+      preview(draft) {
+        if (!room || leaving || blocked || !preview) return null;
+        return structuredClone(preview(room.game, draft));
+      },
+      sendChat
+    },
     api, request, remote, enterBoard, sendChat, loadReplay, renewPlaySession, exitPlaySession, leavePrivateView,
     get connected() { return connected; },
     get busy() { return busy; },

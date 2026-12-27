@@ -427,6 +427,23 @@ function deckOccupancy(M, s, b) {
   return Number.isFinite(capacity) ? { capacity, aboard: M.aboard(s, b) } : {};
 }
 
+// Describe the loaded room, independently of the current creation catalog.
+// These hints never grant authority to submit a command.
+function boardOptions(room, M, game) {
+  return {
+    map: M.MAP, zone: M.ZONES[game.human],
+    limitMinutes: room.mode === "demo" ? M.DEMO_LIMIT : M.LIMIT, scale: M.SCALE,
+    speeds: room.mode === "pvp" ? [] : speeds,
+    visibleContacts: M.visibleContacts(Object.values(game.intel[game.human]), game.time).map(c => c.id),
+    capabilities: {
+      flightProfile: M.draftFlight, missions: M.draftMissions,
+      organization: Boolean(room.organization),
+      taskForce: Boolean(room.organization && groupingEnabled),
+      coordination: false
+    }
+  };
+}
+
 function visibleState(room, side) {
   const { engine: M, scenario } = contextOf(room);
   const s = room.state;
@@ -440,7 +457,10 @@ function visibleState(room, side) {
   const counters = projectCounters(scenario, friendlyBases, friendlyFlights, partNumbers);
   const classifications = projectClassifications(scenario, friendlyBases, friendlyFlights);
   const bases = Object.fromEntries(friendlyBases.map(b =>
-    [b.id, { ...b, ...deckOccupancy(M, s, b), followTarget: target(b.followTarget),
+    [b.id, { ...fields(b, ["id", "name", "side", "pos", "kind", "island", "speed", "heading", "route",
+      "routeTimes", "routeSpeed", "hp", "deck", "disabledUntil", "closedTime", "lostAt", "installations",
+      "runways", "runwayRepairAt", "launchBatchSize", "nextLaunchBatch", "priorityDepartureAt"]),
+      ...deckOccupancy(M, s, b), followTarget: target(b.followTarget),
       counter: counters.get(b.id), classification: classifications.get(b.id), navalVisual: scenario.navalVisuals?.get(b.id) }]));
   if (side === "jp") {
     const b = s.bases.midway;
@@ -486,7 +506,7 @@ function visibleState(room, side) {
     ...(room.organization && groupingEnabled ? { operationalGroups: grouping.live(M, friendlyFlights) } : {}),
     ...(room.organization && groupingEnabled && s.taskForces ? { taskForces: M.taskForces.view(s, side) } : {}),
     intel: { [side]: Object.fromEntries(contacts) }, midwayIntel: side === "jp" ? s.midwayIntel : null,
-    events: { [side]: s.events[side] },
+    events: { [side]: s.events[side].map(event => fields(event, ["time", "key", "args", "unit", "element", "position"])) },
     results: s.phase === "end" ? s.results : null,
     replayLosses: s.phase === "end" ? s.replayLosses : []
   };
@@ -574,10 +594,12 @@ function snapshot(room, side) {
   const starts = hostAccount ? payments.invitationStart(hostAccount, invitations.createdAt(hostAccount)) : null;
   const now = Date.now();
   const entry = playSessions.get(room)[side];
+  const game = visibleState(room, side);
   return {
     playSession: { status: playSessionStatus(entry, now), expiresAt: entry.expiresAt,
       closesAt: entry.closesAt, now },
-    game: visibleState(room, side), mode: room.mode, ...roomMetadata(room),
+    game, mode: room.mode, ...roomMetadata(room),
+    ...(room.scenario.id === "midway-1942" ? { board: boardOptions(room, M, game) } : {}),
     epoch: epochFor(room, side), roomId: room.id, version: room.version + (room.seats[side].organization?.size ?? 0),
     revision: room.seats[side].revision, ready: room.ready,
     joined: room.mode !== "pvp" || Boolean(room.seats[M.other(side)]), rivalConnected: isPresent(room, M.other(side)),

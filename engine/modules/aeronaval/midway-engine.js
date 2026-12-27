@@ -855,6 +855,36 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     return searchPlan(s, g, o, g.elements.filter(e => canIssue(s, g, e, o)));
   }
 
+  // Advisory only. The input is the seat projection, with public contact
+  // handles and no simulation. Never rehearse an order on a live flight.
+  function previewBoard(s, draft) {
+    if (!draft || s.phase === "end") return null;
+    const side = s.human;
+    const pointInMap = p => Number.isFinite(p?.x) && Number.isFinite(p?.y) && inMap(p);
+    const route = points => Array.isArray(points) && points.length <= 32 && points.every(pointInMap);
+    if (draft.kind === "course") {
+      if (!Array.isArray(draft.ids) || !route(draft.route)) return null;
+      const plans = coursePlan(s, side, draft.ids, draft.route);
+      if (!validCourses(plans)) return null;
+      return { courses: plans.map(({ id, route }) => ({ id, route })), risk: routeRisk(s, plans) };
+    }
+    const g = s.flights[draft.id];
+    if (!g || g.side !== side) return null;
+    if (draft.kind === "patrolSetup") {
+      if (!g.opening || !pointInMap(draft.pos)) return null;
+      const scout = { ...g, opening: { ...g.opening } };
+      return setOpeningPatrol(s, scout, draft.field, draft.pos) ? patrolStart(scout) : null;
+    }
+    if (draft.kind !== "order") return null;
+    const o = draft.order ?? g.order;
+    if (!o || (o.route !== undefined && !route(o.route)) ||
+        (o.kind === "route" && !o.route?.length) || !validOrder(s, g, o)) return null;
+    if (o.kind === "search") return searchPreview(s, g, o);
+    // The server alone knows the committed formation's timing.
+    if (o === g.order && g.routeEstimate) return g.routeEstimate;
+    return flightEstimate(s, g, o);
+  }
+
   // BEGIN SERVER SIMULATION
   function scouting(s, g, o, air, { alreadyDispersed = false } = {}) {
     const plan = searchPlan(s, g, o, air);
@@ -2736,7 +2766,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     waveReturnGroups, patrolStart, setOpeningPatrol, facility, reachable, rendezvous, getPosition, coursePlan,
     validCourses, routeRisk, strikeNeedsContact, navalStrikeUnlocked, canAttackMidway, validOrder, canFollow, inCombat,
     known, searchPreview, draftFlight, draftMissions, fighterAmmo, serviceBlocked, flightLevel, flightPerformance, navalDetectionRadius, flightRendezvous, flightEstimate, legFuel, withReserve, isWaveMember, waveGroups, returningFromStrike, isFloatplane,
-    canPrioritizeLaunch,
+    canPrioritizeLaunch, previewBoard,
     scoutSeesContact: (g, e, c) => Boolean(c?.live && !e.engagement && searchCanSee({ e, g }, c.pos)) };
 
   // BEGIN SERVER SIMULATION
