@@ -41,7 +41,7 @@ function createSimulation(scenario) {
   return { ...simulation, restore: createRecovery(scenario, simulation.engine) };
 }
 
-// Offline geometry only. The catalog still selects scenario.json and has
+// Offline map and roster preview. The catalog still selects scenario.json and has
 // neither a 6/5 reader nor a 6/5 writer. Keep the resolved inputs fingerprinted.
 function createMapPreview(library) {
   function validateIdentity(manifest) {
@@ -93,10 +93,15 @@ function validatePreviewGeometry({ map, deployment }) {
     ["midway-pby-1", "midway-pby-2"], "Invalid opening patrol roster");
   assert.deepEqual(deployment.groups.filter(g => g.openingSearch).map(g => g.id),
     ["tone-e13a-2"], "Invalid opening search roster");
-  for (const { id, openingPatrol, openingSearch } of deployment.groups) {
+  for (const { id, draftName, firstLaunchAt, openingPatrol, openingSearch } of deployment.groups) {
+    const { designation, section, qualifier } = draftName ?? {};
+    assert.ok(typeof designation === "string" && designation.trim().length > 0 &&
+      (section === undefined || (Number.isSafeInteger(section) && section > 0)) &&
+      (qualifier === undefined || ["squadronReconDetachment", "squadronDetachment"].includes(qualifier)),
+    "Invalid Midway preview historical air group name: " + id);
     if (openingPatrol !== undefined) assert.ok(openingPatrol?.side === "jp" && lane(openingPatrol.fraction),
       "Invalid opening patrol: " + id);
-    if (openingSearch !== undefined) assert.ok(openingSearch?.side === "us" &&
+    if (openingSearch !== undefined) assert.ok(firstLaunchAt === 30 && openingSearch?.side === "us" &&
       inSector(openingSearch.side, openingSearch.fraction, openingSearch.range), "Invalid opening search: " + id);
   }
 }

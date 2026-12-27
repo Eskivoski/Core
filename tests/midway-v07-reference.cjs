@@ -40,6 +40,28 @@ function games(human, seed) {
   return { actual, expected };
 }
 
+test("the complete 57-group roster and historical air group identities match v.07 before launch", () => {
+  const { actual, expected } = games("jp", 1642);
+  const counts = flights => Object.fromEntries(Object.values(flights).map(g => [g.id, g.count]));
+  assert.equal(Object.keys(actual.flights).length, 57);
+  assert.deepEqual(counts(actual.flights), counts(expected.flights));
+  const byBase = {};
+  for (const [id, control] of Object.entries(expected.flights)) {
+    const flight = actual.flights[id];
+    for (const key of ["id", "side", "base", "home", "origin", "initial"]) {
+      assert.equal(flight[key], control[key], id + "." + key);
+    }
+    assert.equal(flight.type, control.type, id);
+    for (const key of ["designation", "section", "qualifier", "number"]) {
+      assert.equal(flight.name[key], control.name[key] ?? null, id + ".name." + key);
+    }
+    byBase[flight.base] = (byBase[flight.base] ?? 0) + flight.count;
+  }
+  assert.deepEqual(byBase, { akagi: 61, kaga: 73, soryu: 57, hiryu: 57, tone: 4, chikuma: 2,
+    enterprise: 71, hornet: 72, yorktown: 69, midway: 100 });
+  assert.equal(Object.values(byBase).reduce((sum, n) => sum + n, 0), 566);
+});
+
 test("all nine ship starts, island, Tone and both dispersed Catalina searches agree with v.07", () => {
   const { actual, expected } = games("jp", 1642);
   assert.deepEqual(M.MAP, structuredClone(reference.MAP));

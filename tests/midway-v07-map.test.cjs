@@ -94,7 +94,7 @@ test("only the offline preview loads the 6/5 map and resolved deployment", () =>
   const { manifest, map, units, balance, colors, deployment } = preview.scenario;
   assert.equal(manifest.version, 6);
   assert.equal(manifest.rulesVersion, 5);
-  assert.equal(preview.definition.sha256, "4ac8392ecd9530741eaf088b64e3ad7d29cbfbf2709b8f2110df197047c2cbc0");
+  assert.equal(preview.definition.sha256, "707054222e008a6e2d7651793658ac66b88460e2e4e4810640f78b7ffb3a21c1");
   assert.equal(catalog.definitionInfo(preview.definition.sha256), undefined);
   assert.throws(() => createSimulation(preview.scenario), /Unsupported ruleset or version/);
   assert.equal(preview.restore, undefined);
@@ -114,7 +114,7 @@ test("only the offline preview loads the 6/5 map and resolved deployment", () =>
   assert.equal(M.RADAR, e01.engine.RADAR);
   assert.equal(M.TYPES.pby.fuel, e01.engine.TYPES.pby.fuel);
   assert.equal(deployment.groups.length, 57);
-  assert.equal(deployment.groups.reduce((n, g) => n + g.count, 0), 558);
+  assert.equal(deployment.groups.reduce((n, g) => n + g.count, 0), 566);
   assert.doesNotMatch(preview.clientScript, /aiFormations|stationLane|jp-divided|openingSearch/);
 });
 
@@ -149,9 +149,15 @@ test("preview rejects mixed revisions, misplaced ships, malformed plans and inva
     d => d.aiFormations.jp[1].lanes.pop(),
     d => { delete d.groups.find(g => g.openingPatrol).openingPatrol; },
     d => { delete d.groups.find(g => g.openingSearch).openingSearch; },
+    d => { d.groups.find(g => g.openingSearch).firstLaunchAt = 29; },
     d => { d.groups.find(g => g.openingSearch).openingSearch.range = 82; },
     d => { d.groups.find(g => g.openingPatrol).openingPatrol.fraction = -0.01; }
   ], /deployment sector|map anchor|AI formations|opening/);
+  rejected("deployment/units.json", [
+    d => { delete d.groups[0].draftName; },
+    d => { d.groups[0].draftName.section = 0; },
+    d => { d.groups[0].draftName.qualifier = "unknown"; }
+  ], /historical air group name/);
 });
 
 test("the server accepts each sector boundary, rejects all adjacent exteriors and restores the original setup", () => {
