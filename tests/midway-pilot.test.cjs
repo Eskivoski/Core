@@ -543,29 +543,64 @@ test("the IC 004 ZIP's actual binary saves resume with their original seat and a
     }
   });
 
-test("the extracted IC 004 and the Library-backed pilot reach the same final state in all modes",
+test("the extracted IC 004 and the Library-backed pilot agree through the final state from historical starts",
   { skip: !process.env.MIDWAY_LEGACY_SERVER, timeout: 15000 }, t => {
     const original = require(path.join(path.dirname(process.env.MIDWAY_LEGACY_SERVER), "simulation.cjs")).engine;
-    const pilot = createSimulation(loadScenario(legacyLibrary(t), scenarioId)).engine;
-    function run(engine, demo, human, computerSide) {
+    const scenario = loadScenario(legacyLibrary(t), scenarioId);
+    const pilot = createSimulation(scenario).engine;
+    function seededRandom() {
       let seed = 1642;
       const rng = () => {
+        rng.draws++;
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
         return seed / 4294967296;
       };
-      const game = engine.create({ human, computerSide, demo, rng });
-      game.randomState = 1642;
-      assert.equal(engine.start(game), true);
-      for (let tick = 0; tick < 4 * 430 && game.phase === "play"; tick++) engine.tick(game);
-      assert.equal(game.phase, "end");
-      const { rng: ignore, ...state } = game;
-      return state;
+      rng.draws = 0;
+      return rng;
     }
-    for (const [mode, side, opponent] of [
-      ["demo", "us", "jp"], ["demo", "jp", "us"], ["ai", "us", "jp"], ["ai", "jp", "us"], ["pvp", "us", null]
+    function create(engine, options) {
+      const game = engine.create({ ...options, rng: seededRandom() });
+      game.randomState = 1642;
+      assert.equal(game.rng.draws, 0);
+      return game;
+    }
+    function compare({ rng, ...actual }, { rng: referenceRng, ...expected }, label) {
+      assert.equal(rng.draws, referenceRng.draws, "Different random draw count in " + label);
+      assert.ok(isDeepStrictEqual(actual, expected), "Different state in " + label);
+    }
+    // IC 004 draws for reversal, a Japanese split, two lane limits and each carrier's radius.
+    for (const [mode, human, computerSide, deploymentDraws] of [
+      ["demo", "us", "jp", 6], ["demo", "jp", "us", 4], ["ai", "us", "jp", 8], ["ai", "jp", "us", 6], ["pvp", "us", null, 0]
     ]) {
-      assert.ok(isDeepStrictEqual(run(pilot, mode === "demo", side, opponent),
-        run(original, mode === "demo", side, opponent)), "Different final state in " + mode + "/" + side);
+      const label = mode + "/" + human;
+      const options = { demo: mode === "demo", human, computerSide };
+      const actual = create(pilot, options);
+      const reference = create(original, options);
+      compare(actual, reference, label + " before deployment");
+      assert.equal(pilot.start(actual), true);
+      assert.equal(original.start(reference), true);
+      assert.equal(actual.rng.draws, 0, label);
+      assert.equal(reference.rng.draws, deploymentDraws, label);
+
+      // Only IC 004 randomizes the computer fleet. Give the reference the historical
+      // positions and lanes from the scenario and a fresh simulation stream before tick 1.
+      if (computerSide) {
+        for (const { id, side, start, demo } of scenario.deployment.surface) {
+          if (side !== computerSide || !start || (options.demo && !demo)) continue;
+          const ship = reference.bases[id];
+          ship.pos = original.sectorPoint(side, start.fraction, options.demo ? demo.range : start.range);
+          ship.stationLane = start.fraction;
+        }
+        reference.rng = seededRandom();
+      }
+      compare(actual, reference, label + " at minute zero");
+      for (let tick = 1; tick <= 4 * 430 && actual.phase === "play"; tick++) {
+        pilot.tick(actual);
+        original.tick(reference);
+        compare(actual, reference, label + " at tick " + tick);
+      }
+      assert.equal(actual.phase, "end", label);
+      assert.equal(reference.phase, "end", label);
     }
   });
 
