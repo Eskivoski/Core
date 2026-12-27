@@ -19,6 +19,12 @@
 
 The portable edition consolidates the operative decisions and priorities. The original Spanish working records, historical sketches and raw test logs remain outside the public repositories. This is a curated working edition, not a verbatim translation of the historical annexes. The new documentation does not change the simulation, rules, saved games or lab.
 
+## Standalone Midway prototype
+
+**27 December 2026.** [Midway Dec 27 v.06](https://github.com/Eskivoski/Library/blob/405885c00653ccc8b2c5753f54867a533c16e97e/scenarios/midway-1942/Midway%20Dec%2027%20v.06.html) was archived in the Library scenario directory. Compared with v.05, the prototype resolves ship anti-aircraft fire once per attack wave and target and distributes the resulting losses across eligible attackers. Nearby friendly cruisers contribute to the ship target's calculation. The HTML still displays the older `Midway Dec 24-12 v.02` title.
+
+The archived file matches the supplied HTML. SHA-256 `016435721fa182b93c407fc61e75d2870295d5b38ca5b684a4d651f8eb6f0705`. The change was checked in source. Playtest evidence is pending. See the [release matrix](BASELINE.md) for the deployed laboratory build.
+
 ## Public checkpoints
 
 - The archived 5.7 icon experiment was reverted by [Core #147](https://github.com/Eskivoski/Core/pull/147), [Library #33](https://github.com/Eskivoski/Library/pull/33) and [Website #39](https://github.com/Eskivoski/Website/pull/39). Use the [release matrix](BASELINE.md) for the deployed controls, naval counters and aircraft icons.
