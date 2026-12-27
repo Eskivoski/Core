@@ -4769,12 +4769,6 @@ const createMidwayRoomTransport = ({ basePath, roomId, boundRoomId, identity, co
       ownsClick: click => placing || Boolean(position) || markerAt(click) >= 0,
       close: () => setOpen(false),
       clearPlacement,
-      snapshot: () => notesBySide,
-      restore(notes) {
-        notesBySide.us = notes.us;
-        notesBySide.jp = notes.jp;
-        setOpen(false);
-      },
       editAt(point) {
         setOpen(true);
         position = { ...point };
@@ -4795,13 +4789,6 @@ const createMidwayRoomTransport = ({ basePath, roomId, boundRoomId, identity, co
         updatePlacement();
         if (!panel.hidden) renderList();
         if (selected >= 0) title.textContent = label(ownNotes()[selected]);
-      },
-      reset() {
-        for (const side of Object.values(notesBySide)) {
-          side.notes.length = 0;
-          side.nextNumber = 1;
-        }
-        setOpen(false);
       },
       handleClick(click, world) {
         if (position) return true;
