@@ -27,6 +27,15 @@ function projectClassifications({ roles }, bases, flights) {
   return projected;
 }
 
+function displayCounterProfile(scenario, reference) {
+  const palettes = scenario.colors?.counterPalettes;
+  if (!palettes) return reference.profile;
+
+  // Apply the visual theme after the room's canonical definition is resolved.
+  const key = reference.origin ? (reference.affiliation.startsWith("jp-") ? "jpAir" : "usAir") : "surface";
+  return { ...reference.profile, ...palettes[key] };
+}
+
 function projectCounters(scenario, bases, flights, partNumbers) {
   const { manifest, counters } = scenario;
   const projected = new Map();
@@ -42,7 +51,7 @@ function projectCounters(scenario, bases, flights, partNumbers) {
       designation: reference.designation,
       formation: reference.formation,
       silhouetteKey: reference.key,
-      profile: reference.profile
+      profile: displayCounterProfile(scenario, reference)
     };
     projected.set(unit.id, counter);
     return counter;
@@ -82,4 +91,4 @@ function projectCounters(scenario, bases, flights, partNumbers) {
   return projected;
 }
 
-module.exports = { projectCounters, projectClassifications };
+module.exports = { displayCounterProfile, projectCounters, projectClassifications };

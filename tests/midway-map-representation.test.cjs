@@ -13,6 +13,10 @@ const { chartFlightFields, copyMidwayContent, fixture, library, localServer, mid
 const { observeChart } = require("./fixtures/g03/chart.cjs");
 const { instrument } = require("./fixtures/t06f/canvas.cjs");
 
+const palettes = require(path.join(library, "scenarios/midway-1942/colors.json")).counterPalettes;
+const airInk = (side, id) => palettes?.[side === "jp" ? "jpAir" : "usAir"].ink ??
+  require(path.join(library, "units/air", id + ".json")).colors.ink;
+
 const filename = "map-representation.json";
 const scenarioPath = "scenarios/" + midway + "/";
 const write = (file, value) => fs.writeFileSync(file, JSON.stringify(value));
@@ -448,7 +452,7 @@ test("The Library modes scale and layer selectable symbols in play and replay",
           assert.equal(airCard.width, alternate.metrics.counterWidth);
           assert.ok(Math.abs(airCard.x + airCard.width / 2 - air.p.x) < 1e-8);
           assert.ok(Math.abs(airCard.y + airCard.height / 2 - air.p.y) < 1e-8);
-          assert.equal(airCard.silhouette, side === "us" ? "#fffaf0" : "#ffe5ba");
+          assert.equal(airCard.silhouette, airInk(side, side === "us" ? "wildcat" : "zero"));
           assert.equal(airCard.outline, airCard.silhouette);
           const contrastRatio = card => {
             const [r, g, b] = card.silhouette.slice(1).match(/../g).map(hex => ((parseInt(hex, 16) / 255 + .055) / 1.055) ** 2.4);
@@ -457,7 +461,7 @@ test("The Library modes scale and layer selectable symbols in play and replay",
           assert.ok(contrastRatio(airCard) >= 4.5);
           if (side === "us") {
             const marauder = alternate.cards.find(card => card.id === "midway-marauder-1");
-            assert.equal(marauder?.silhouette, "#fffaf0");
+            assert.equal(marauder?.silhouette, airInk("us", "marauder"));
             assert.ok(contrastRatio(marauder) >= 4.5);
           }
           assert.ok(!airCard.lines.some(line => /\d+:\d\d/.test(line.text)));

@@ -8,8 +8,10 @@ const { library, midway, temporary } = require("./scenario-fixture.cjs");
 
 const source = path.resolve(process.env.E11_LIBRARY_DIR || process.env.M04_LIBRARY_DIR || library);
 const air = "battle-of-britain-1940";
+const midwayVersion = JSON.parse(fs.readFileSync(path.join(source, "scenarios", midway, "scenario.json"), "utf8")).version;
 const digests = {
-  [midway]: "b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de",
+  [midway]: midwayVersion === 4 ? "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279" :
+    "b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de",
   [air]: "e00ba146cc212075a2c6c1bf1fefa450202915d0298dc00a99495ee4b6676b75"
 };
 const read = file => fs.readFileSync(file, "utf8");

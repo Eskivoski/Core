@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const { loadScenarioWithAdapter } = require("../../server/scenario-content.cjs");
 const { selectAdapter } = require("../../server/scenario-adapters.cjs");
 const { definitionFor } = require("../../server/room-format.cjs");
+const { displayCounterProfile } = require("../../server/adapters/midway-1942/counters.cjs");
 const { readCapabilities } = require("../../server/scenario-capabilities.cjs");
 
 // Midway supplies canvas path data, not a ready-to-display image. Accept only
@@ -33,7 +34,8 @@ function midwayLabel(unit) {
   return unit.label;
 }
 
-function midwayModel({ deployment, objectives, units, counters, artwork }) {
+function midwayModel(scenario) {
+  const { deployment, objectives, units, counters, artwork } = scenario;
   const { fullMinutes, demoMinutes, airfieldVictoryTarget } = objectives;
   assert.ok([fullMinutes, demoMinutes].every(Number.isSafeInteger), "Unsafe Midway duration");
   const assigned = new Set(deployment.groups.map(group => group.base));
@@ -45,10 +47,12 @@ function midwayModel({ deployment, objectives, units, counters, artwork }) {
       "Unsafe Midway group count for " + id);
     const counter = counters.get(id);
     assert.ok(counter && counter.typeId === typeId && counter.origin === base, "Missing Midway counter for " + id);
-    const { key, designation, affiliation, profile: { face, ink } } = counter;
+    const { key, designation, affiliation } = counter;
+    const side = sides.get(base);
+    const { face, ink } = displayCounterProfile(scenario, counter);
     assert.ok(typeof key === "string" && Object.hasOwn(artwork, key), "Missing aircraft artwork for " + id);
     return {
-      id, typeId, side: sides.get(base), base, label: midwayLabel(units[typeId]), designation, affiliation,
+      id, typeId, side, base, label: midwayLabel(units[typeId]), designation, affiliation,
       face, ink, silhouette: midwayImage(artwork[key], ink), count, ...(demoCount === undefined ? {} : { demoCount })
     };
   });
