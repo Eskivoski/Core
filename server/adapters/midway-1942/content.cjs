@@ -59,8 +59,12 @@ function loadArtwork(types, read) {
   return artwork;
 }
 
-function validateDefinition({ manifest, map, objectives }) {
-  validateIdentity(manifest);
+function validateDefinition(scenario) {
+  validateIdentity(scenario.manifest);
+  validateLayout(scenario);
+}
+
+function validateLayout({ manifest, map, objectives }) {
   const { modes } = manifest;
   assert.ok(Array.isArray(modes) && modes.includes("demo") && new Set(modes).size === modes.length &&
     modes.every(mode => ["demo", "ai", "pvp"].includes(mode)), "Invalid scenario modes");
@@ -79,5 +83,5 @@ function validateDefinition({ manifest, map, objectives }) {
   }
 }
 
-module.exports = { sides, instances, overrideFields, loadArtwork, validateDefinition, normalizeBalance,
+module.exports = { sides, instances, overrideFields, loadArtwork, validateDefinition, validateLayout, normalizeBalance,
   validateIdentity, supportsRules, supportsRuleset };

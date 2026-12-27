@@ -42,9 +42,18 @@ const EskivoskiInterface = (() => {
       return { x: (event.clientX - rect.left) * canvas.width / rect.width, y: (event.clientY - rect.top) * canvas.height / rect.height };
     }
 
+    // Fractional CSS bounds can send an exact edge a few ulps outside
+    // the map. Preserve real out-of-bounds clicks for command validation.
+    function edge(value, limit) {
+      const tolerance = 16 * Number.EPSILON * limit;
+      if (Math.abs(value) <= tolerance) return 0;
+      if (Math.abs(value - limit) <= tolerance) return limit;
+      return value;
+    }
+
     function mapPosition(p) {
       const t = projection();
-      return { x: (p.x - t.x) / t.scale, y: (p.y - t.y) / t.scale };
+      return { x: edge((p.x - t.x) / t.scale, size.width), y: edge((p.y - t.y) / t.scale, size.height) };
     }
 
     function zoomAt(zoom, cursor, resetZoom, renderMap) {
