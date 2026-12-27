@@ -3,7 +3,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { isDeepStrictEqual: same, parseArgs } = require("node:util");
-const { verifySource, readManifest, verifyTree, regular, newDestination, sha256, write } = require("./pilot-release.cjs");
+const { verifySource, readManifest, verifyTree, readLibraryInventory,
+  regular, newDestination, sha256, write } = require("./pilot-release.cjs");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
 const { instances } = require("../server/adapters/midway-1942/content.cjs");
 
@@ -221,7 +222,12 @@ function build(source, sourceManifestSha256, out) {
   const scenario = input.scenarios["midway-1942"];
   const origins = Object.keys(allowed).flatMap(name =>
     selectComponent(name, json(source, input.files, name + "/" + inventory)));
-  origins.push(...selectLibrary(source, input.files, scenario));
+  const library = selectLibrary(source, input.files, scenario);
+  const reviewedLibrary = readLibraryInventory(source, input.files);
+  if (reviewedLibrary && !same(reviewedLibrary.sort(), library.slice().sort())) {
+    fail("Midway runtime selection differs from the Library content inventory");
+  }
+  origins.push(...library);
   const plan = new Map();
   for (const key of origins) {
     const target = destination(key);
