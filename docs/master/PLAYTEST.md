@@ -7,12 +7,12 @@ For demo and full AI games, first follow [solo acceptance](MODES.md) as each sid
 **[Group centers and previews · #163](GAME.md#group-centers-and-mouse-previews).** During play, plot a route from a carrier in a visual stack. Check that the line starts at the stack center. Zoom until the ships separate and confirm that the line returns to the carrier while waypoint 1 stays fixed.
 
 - With a mouse, hover for a quarter second over a naval stack and a TF. Compare names and counts with the existing click view. Check the colors for each side.
-- Compare a circular air count with a wave badge when the wave spans multiple stacks. Confirm that the preview closes when measuring and that clicking still selects or opens the usual picker. On a phone, check the existing tap behavior.
+- Compare a circular air count with a wave badge when the wave spans multiple stacks. Confirm that the preview closes when measuring and that clicking still selects or opens the usual picker.
 - When contacts are available, compare each preview with that seat's reports. Look for an unexpected identity, an expired row or a freshness mismatch. Record unavailable cases as untested.
 
-**Counters · #155 and #158.** On desktop and mobile, select a ship, expand its aircraft, select two groups and inspect the stack and organization dialogs. Check the [46 px faces](GAME.md#off-map-counters), full accessible names and split numbers. Look for smooth light on the aircraft without a dot grid. Compare the ship's burnished edge and verify that aircraft still appear as icons on the chart.
+**Counters · #155 and #158.** On desktop, select a ship, expand its aircraft, select two groups and inspect the stack and organization dialogs. Check the [46 px faces](GAME.md#off-map-counters), full accessible names and split numbers. Look for smooth light on the aircraft without a dot grid. Compare the ship's burnished edge and verify that aircraft still appear as icons on the chart.
 
-**[Headers · #156](GAME.md#compact-headers).** Check the two mobile rows and visible clock. In play and pause, toggle contrast, create and reopen a note, inspect an aircraft and try zoom in, zoom out and reset. Confirm the scale and right-drag distance on desktop. Check language, controls, help and the lobby emblem. In solo play change speed. With two players, verify the host invitation from setup, fixed speed and the request, withdrawal and acceptance of a pause.
+**[Headers · #156](GAME.md#compact-headers).** Check the clock and controls in both desktop layouts. Resize across 1120 px, then below 850 px. Confirm the roster remains reachable by horizontal scrolling and the timeline works in replay. In play and pause, toggle contrast, create and reopen a note, inspect an aircraft and try zoom in, zoom out and reset. Confirm the scale and right-drag distance on desktop. Check language, controls, help and the lobby emblem. In solo play change speed. With two players, verify the host invitation from setup, fixed speed and the request, withdrawal and acceptance of a pause.
 
 ## Two-player game
 
@@ -38,7 +38,7 @@ For demo and full AI games, first follow [solo acceptance](MODES.md) as each sid
 3. As Japan, once carrier routes unlock, use a grounded Kate with an untargeted route. Test the two loads in separate sorties. Check that the selected load survives departure and recovery of a saved game.
 4. Check the reported location of any friendly loss or cancellation. A missing event is unobserved. Keep enemy orders and reports private until replay.
 
-5. Run the [hidden controls check](GAME.md#hidden-map-controls). On desktop, right-drag to measure and clear the line. On touch-only devices, check the scale bar. Change zoom and select a visible aircraft cluster. Check that the wave badge represents an order and that aircraft remain selectable above ships. If a launch is delayed, compare the appointment with the new estimate. Check that the mission timer stays blank without a known end.
+5. Run the [hidden controls check](GAME.md#hidden-map-controls). On desktop, right-drag to measure and clear the line. Check the scale bar. Change zoom and select a visible aircraft cluster. Check that the wave badge represents an order and that aircraft remain selectable above ships. If a launch is delayed, compare the appointment with the new estimate. Check that the mission timer stays blank without a known end.
 
 ## Copy into a private test record
 
@@ -53,7 +53,7 @@ For demo and full AI games, first follow [solo acceptance](MODES.md) as each sid
 | Pause and recovery minute | Pending | Pending |
 | End condition, result and replay | Pending | Pending |
 
-For each incident record alias, wall-clock time with zone, game minute, action, visible outcome, expected result and recovery. Confirm controls with keyboard, physical phone and a real screen reader separately. Record whether the browser actually restored the page from its back-forward cache. Leave renewal unobserved if no natural timeout occurs.
+For each incident record alias, wall-clock time with zone, game minute, action, visible outcome, expected result and recovery. Confirm controls with a mouse, keyboard and screen reader separately. Record whether the browser actually restored the page from its back-forward cache. Leave renewal unobserved if no natural timeout occurs.
 
 ## Exit decision
 

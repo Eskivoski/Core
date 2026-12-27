@@ -91,6 +91,7 @@
   let previewTarget, previewSince, previewContent, previewSize;
   const stackControls = new Map();
   let activeStack = null, pressedStack = null;
+  // The guide and side panes can leave less than 600px for the chart on desktop.
   const narrowMap = () => canvas.width < 600;
   const counterSizes = {
     compact: { width: 68, height: 62, padding: 5, title: 13, part: 12, base: 13 },
@@ -4099,7 +4100,7 @@
     const world = mapPosition(click);
     if (mapNotes.handleClick(click, world)) return;
     const stack = spritesAt(click)[0]?.stack;
-    // A moved or dissolved stack must not turn a tap into a map order.
+    // A moved or dissolved stack must not turn a click into a map order.
     if (pressed && pressed !== stack?.key) return;
     if (navalFormationMode() && M.inMap(world)) return addWaypoint(world);
     const attackMode = ["attack", "plotAttack", "retarget", "intercept", "follow", "shadow"].includes(mode);

@@ -160,9 +160,12 @@ test("Both seats see anchored naval counters with reported silhouettes, independ
       await page.goto(server.origin + "/pilot/partida/" + id + "?scenarioId=" + midway);
       await page.locator("#language").selectOption("es");
       await page.locator("#tab-contacts").click();
-      for (const width of [1440, 390]) {
+      for (const width of [1440, 1024]) {
         await page.setViewportSize({ width, height: 900 });
-        await page.waitForFunction(() => (document.getElementById("map").width < 400) === (innerWidth < 400));
+        await page.waitForFunction(() => {
+          const map = document.getElementById("map");
+          return map.width === map.clientWidth;
+        });
         const cards = await page.evaluate(() => window.contactCards());
         const icons = side === "us" ? ["unknownTrack", "vessel", "cvContact", "akagi", "caContact"] :
           ["unknownTrack", "vessel", "cvContact", "yorktown"];

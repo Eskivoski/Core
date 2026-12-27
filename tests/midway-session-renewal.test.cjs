@@ -361,8 +361,7 @@ test("My Games can cancel a switch and recover from a failed destination launch"
     const source = await create(host, "ai"), target = await create(host, "demo");
     const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
     t.after(() => browser.close());
-    const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 },
-      hasTouch: true, isMobile: true });
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 } });
     const [name, value] = host.split("=");
     await context.addCookies([{ name, value, url: origin, secure: true, httpOnly: true }]);
     const page = await context.newPage();
@@ -390,7 +389,7 @@ test("My Games can cancel a switch and recover from a failed destination launch"
       status: 503, contentType: "text/plain", body: "Temporary launch failure"
     }), { times: 1 });
     const failed = page.waitForResponse(response => response.url() === target.url && response.status() === 503);
-    await board.locator("#switch-confirm").tap();
+    await board.locator("#switch-confirm").click();
     await page.waitForURL(bookmark(target.url));
     await failed;
     await page.reload();
@@ -1343,7 +1342,7 @@ test("A transferred warning resumes only a renewal already requested before acco
     assert.equal(attempts, 2);
   });
 
-test("The play warning handles touch, renewal retries and timeout over HTTPS",
+test("The play warning handles embedded play, renewal retries and timeout over HTTPS",
   { skip: !process.env.CHROME_BIN }, async t => {
     const { chromium } = require("playwright");
     const { at, origin, restart, login, create, view } = await installation(t);
@@ -1358,25 +1357,25 @@ test("The play warning handles touch, renewal retries and timeout over HTTPS",
     t.after(() => browser.close());
     const [name, value] = host.split("=");
     for (const [index, room] of rooms.entries()) {
-      const mobile = index === 0;
-      const page = await browser.newPage({ ignoreHTTPSErrors: true, hasTouch: mobile,
-        viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 } });
+      const embedded = index === 0;
+      const page = await browser.newPage({ ignoreHTTPSErrors: true,
+        viewport: { width: 1280, height: 800 } });
       page.setDefaultTimeout(10000);
       await page.context().addCookies([{ name, value, url: origin, secure: true, httpOnly: true }]);
       // The shell stands in for Website only. Core serves the board and API.
-      let showBoard = mobile;
+      let showBoard = embedded;
       await page.route(url => url.pathname === "/", route => {
         const body = showBoard ? '<iframe data-demo-frame style="width:100%;height:100vh" src="' + room.url +
           '"></iframe>' : "<h1>My Games</h1>";
         showBoard = false;
         return route.fulfill({ contentType: "text/html", body });
       });
-      const shell = mobile ? origin + "/#play=" + encodeURIComponent(room.url.slice(origin.length)) :
+      const shell = embedded ? origin + "/#play=" + encodeURIComponent(room.url.slice(origin.length)) :
         room.url.split("?")[0];
       const entry = page.waitForResponse(response => response.ok() &&
         new URL(response.url()).pathname === basePath + room.api + "/estado");
       await page.goto(shell);
-      const board = mobile ? page.frameLocator("iframe") : page;
+      const board = embedded ? page.frameLocator("iframe") : page;
       await board.locator("#game-area").waitFor();
       const control = await (await entry).request().headerValue("x-midway-control");
       const state = () => room.call("estado", host, undefined, 200,
@@ -1389,7 +1388,7 @@ test("The play warning handles touch, renewal retries and timeout over HTTPS",
         }
         at(seconds = target);
       }
-      await advance(mobile ? 3600 : 4200);
+      await advance(embedded ? 3600 : 4200);
       const dialog = board.getByRole("dialog", { name: "Your game session expired" });
       await dialog.waitFor();
       const timer = dialog.getByRole("timer");
@@ -1399,12 +1398,12 @@ test("The play warning handles touch, renewal retries and timeout over HTTPS",
       assert.ok(await renew.evaluate(button => button === document.activeElement));
       await page.keyboard.press("Escape");
       assert.ok(await dialog.isVisible());
-      if (mobile) {
+      if (embedded) {
         const exit = dialog.getByRole("button", { name: "Exit to My Games" });
         const exitBox = await exit.boundingBox();
-        assert.ok(exitBox.y > (await renew.boundingBox()).y);
+        assert.equal(exitBox.y, (await renew.boundingBox()).y);
         assert.ok(exitBox.height >= 44);
-        await exit.tap();
+        await exit.click();
         await page.waitForURL(/#my-games$/);
         await page.getByRole("heading", { name: "My Games" }).waitFor();
         assert.equal((await room.view(host, 410)).error, "play_session_closed");

@@ -4,7 +4,7 @@
 
 ## Next human checks
 
-**Playtesters.** Check [group centers, mouse previews, headers and aircraft counters](PLAYTEST.md#interface-checks) on desktop. On a physical phone, check touch selection and readability. Record the side, device and viewport width if the clock wraps, a control is hard to reach or a counter is difficult to read. Continue with the four solo runs and the two-person run on separate networks.
+**Playtesters.** Check [group centers, mouse previews, headers and aircraft counters](PLAYTEST.md#interface-checks) on desktop. Record the side, device and viewport width if the clock wraps, a control is hard to reach or a counter is difficult to read. Continue with the four solo runs and the two-person run on separate networks.
 
 ## Completed in the lab
 
@@ -26,7 +26,7 @@ M06 and P02 were test corrections. The historical scenario and the current defin
 
 - **SOLO.** Complete all four human-versus-computer runs in [the mode matrix](MODES.md). Keep demo and AI results separate for each side. Verify opponent decisions, return, result and replay. Do not change the lab.
 - **PARTIDA.** Guide [the human test](PLAYTEST.md). Check the baseline and record both perspectives. Do not change versions or infer human results from a script.
-- **ACCESIBLE.** Check actual mobile and screen-reader access to selection, waypoints, cancellation, focus, recovery and replay. Record barriers when ship placement requires dragging or distance measurement requires a mouse.
+- **ACCESIBLE.** Check desktop keyboard and screen-reader access to selection, waypoints, cancellation, focus, recovery and replay. Record barriers when ship placement requires dragging or distance measurement requires a mouse.
 - **CIERRE.** Review the records for each mode and both perspectives against the tested build. Deliver a decision, reproduction steps and the smallest regression check for each blocker.
 ## AG and COMBAT
 
@@ -39,7 +39,7 @@ The two tasks have separate acceptance criteria. AG can use the current combat e
 **AG.2 checks across tasks.** AG1 defines the Library catalog, scenario and side overrides, and persistent sequences per formation type. AG2 renders localized actions and the selected historical designations. AG4 verifies both sides, naval TFs, a missing translation or designation, a language switch, rejected creation, merger, dissolution and save recovery. Creating groups 1–3, dissolving 2 and reloading must yield 4 next.
 
 - **AG1 · Order contract.** Read [formation lifetime](AIR-WAVES.md#formation-lifetime) and [current orders](AIR-OPERATIONS.md#which-waypoint-does-what). Read allowed lifetimes and the default from the scenario. Test Midway's temporary default. Define one validated command for eligible members, functions, objective, meeting, approach and withdrawal. Reuse existing wave references. Test a valid Yorktown plan, a stale report, a double submission and an unavailable member. A rejection must change nothing. Preserve quick orders and old saves.
-- **AG2 · Orders panel.** Use the AG1 contract and [desktop and mobile studies](AIR-WAVES.md#one-planning-panel). Reuse multi-select. Add one localized Attack Group action and one private draft. Verify role suggestions, cancellation, errors, keyboard, touch and formation labels. Keep TF, stack clicks and enemy intelligence unchanged.
+- **AG2 · Orders panel.** Use the AG1 contract and [desktop study](AIR-WAVES.md#one-planning-panel). Reuse multi-select. Add one localized Attack Group action and one private draft. Verify role suggestions, cancellation, errors, keyboard, mouse and formation labels. Keep TF, stack clicks and enemy intelligence unchanged.
 - **AG3 · Mission execution.** Use the AG1 contract and [meeting rules](RULES.md#meetings-command-and-reorganization). Connect existing rendezvous, attack, escort and withdrawal behavior. Test late attackers, escorts alone, fuel, detachment, joining, recall and release with and without R. Preserve individual aircraft state and existing combat calculations.
 - **AG4 · Combined acceptance.** Replay the [Yorktown example](AIR-WAVES.md#formation-lifetime) and its Japanese equivalent on the combined revision. Cover both sides in demo, AI and PvP, one and several bases, old saves, reconnect, replay and privacy. Compare quick orders, declared AGs, stacks and naval TFs. Report automated and human results separately. Record the tested revisions and any blockers.
 

@@ -27,10 +27,10 @@ test("Midway Task Force controls submit naval orders from grouped counters in Ch
     const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
     t.after(() => browser.close());
     const errors = [];
-    async function visit(side, mobile) {
+    async function visit(side) {
       const context = await browser.newContext({
-        viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 },
-        hasTouch: mobile, isMobile: mobile, locale: "en-US"
+        viewport: { width: 1440, height: 900 },
+        locale: "en-US"
       });
       context.on("weberror", error => errors.push(error.error().message));
       const { origin } = room.server;
@@ -43,17 +43,12 @@ test("Midway Task Force controls submit naval orders from grouped counters in Ch
       await page.locator("#game-area").waitFor();
       const act = key => page.locator('#actions [data-key="' + key + '"]');
       const fleet = id => page.locator('#fleet .base-button[data-key="' + id + '"]');
-      const activate = locator => mobile ? locator.tap() : locator.press("Enter");
+      const activate = locator => locator.press("Enter");
       const map = page.locator("#map");
       async function pick(label, id) {
         const card = page.getByRole("button", { name: label, exact: true });
         await card.waitFor();
-        if (mobile) {
-          await map.scrollIntoViewIfNeeded();
-          const [bounds, canvas] = await Promise.all([card.boundingBox(), map.boundingBox()]);
-          await map.tap({ position: { x: bounds.x - canvas.x + bounds.width / 2,
-            y: bounds.y - canvas.y + bounds.height / 2 } });
-        } else await activate(card);
+        await activate(card);
         await activate(page.locator('#stack-members [data-key="' + id + '"]'));
       }
       async function waypoint({ x, y }, meeting = false) {
@@ -77,7 +72,7 @@ test("Midway Task Force controls submit naval orders from grouped counters in Ch
       return { context, page, map, act, fleet, activate, pick, waypoint, submit };
     }
 
-    const us = await visit("us", false);
+    const us = await visit("us");
     const visualGroup = "TF 16 · 2 ships · United States · Enterprise";
     await us.pick(visualGroup, "enterprise");
     assert.equal(await us.act("navalCreate").count(), 0);
@@ -154,16 +149,16 @@ test("Midway Task Force controls submit naval orders from grouped counters in Ch
     assert.deepEqual(kept.bases.enterprise.route, withdrawing.bases.enterprise.route);
     await us.context.close();
 
-    const jp = await visit("jp", true);
+    const jp = await visit("jp");
     const japaneseGroup = "2 ships · Japan · Akagi";
     await jp.pick(japaneseGroup, "akagi");
-    await jp.page.locator("#multi").tap();
+    await jp.page.locator("#multi").click();
     assert.equal(await jp.page.locator("#multi").isChecked(), true);
     await jp.pick(japaneseGroup, "tone");
     assert.deepEqual(await jp.page.locator("#fleet .base-button[aria-pressed=true]").evaluateAll(
       buttons => buttons.map(button => button.dataset.key).sort()), ["akagi", "tone"]);
     await jp.activate(jp.act("navalCreate"));
-    await jp.map.tap();
+    await jp.map.click();
     const [response] = await Promise.all([
       jp.page.waitForResponse(res => new URL(res.url()).pathname === room.api + "/orden"),
       jp.activate(jp.act("confirm"))
@@ -188,14 +183,14 @@ test("Midway Task Force controls submit naval orders from grouped counters in Ch
     await jp.page.reload();
     await jp.page.locator("#game-area").waitFor();
     await jp.pick("TF 2 · 2 ships · Japan · Akagi", "tone");
-    await jp.page.locator("#multi").tap();
+    await jp.page.locator("#multi").click();
     await jp.pick("TF 3 · 2 ships · Japan · Kaga", "kaga");
     assert.match(await jp.page.locator("#selection-detail").textContent(), /TF 2.*TF 3/);
     for (const key of ["navalCreate", "navalJoin", "navalCourse", "navalWithdrawal", "navalDissolve"]) {
       assert.equal(await jp.act(key).count(), 0);
     }
     assert.deepEqual((await room.view(room.jp)).game.taskForces.map(force => force.number), [2, 3]);
-    await jp.page.locator("#multi").tap();
+    await jp.page.locator("#multi").click();
     await jp.activate(jp.fleet("akagi"));
     for (const [language, label] of [["es", "Disolver TF"], ["de", "TF auflösen"],
       ["zh-CN", "解散特遣舰队"], ["pt-BR", "Dissolver TF"], ["en", "Dissolve TF"]]) {
@@ -207,7 +202,7 @@ test("Midway Task Force controls submit naval orders from grouped counters in Ch
     await room.server.stop();
     await room.restart(false);
     await room.resume();
-    const disabled = await visit("us", false);
+    const disabled = await visit("us");
     await disabled.page.locator("#multi").press("Space");
     await disabled.activate(disabled.fleet("enterprise"));
     await disabled.activate(disabled.fleet("hornet"));

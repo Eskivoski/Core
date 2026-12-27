@@ -41,9 +41,8 @@ test("Overlapping setup ships follow panel selection and drag priority until bot
       for (const ship of pair) {
         await server.request(api + "/orden", cookie, order(await view(cookie), { kind: "deploy", id: ship, pos }));
       }
-      const touch = side === "jp";
-      const context = await browser.newContext({ isMobile: touch, hasTouch: touch, locale: "en",
-        viewport: touch ? { width: 390, height: 844 } : { width: 1600, height: 960 } });
+      const context = await browser.newContext({ locale: "en",
+        viewport: { width: 1600, height: 960 } });
       const [name, value] = cookie.split("=");
       await context.addCookies([{ name, value, url: server.origin }]);
       await context.route(url => url.origin !== server.origin, route => route.abort());
@@ -57,7 +56,7 @@ test("Overlapping setup ships follow panel selection and drag priority until bot
       await page.goto(server.origin + "/pilot/partida/" + id + "?scenarioId=" + midway);
       await page.locator("#game-area").waitFor();
       const read = () => page.evaluate(() => window.chart);
-      const click = selector => touch ? page.locator(selector).tap() : page.locator(selector).click();
+      const click = selector => page.locator(selector).click();
       const checkSetup = async () => {
         const { phase, ships, guides } = await read();
         assert.equal(phase, "setup");
@@ -79,7 +78,7 @@ test("Overlapping setup ships follow panel selection and drag priority until bot
         assert.equal(top.id, ship);
         assert.equal(top.hit, ship);
       }
-      if (!touch) {
+      if (side === "us") {
         const ships = await checkSetup();
         const from = ships.find(s => s.id === "yorktown").client;
         const to = ships.at(-1).client;

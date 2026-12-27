@@ -180,10 +180,8 @@ test("Midway coordinates clear operational marks and follow the grid through zoo
         fs.readFileSync(path.join(cwd, location), "utf8");
       return ["/pilot/" + file, file === "game.js" ? instrument(source) : source];
     }));
-    for (const [width, height] of [[320, 740], [390, 844], [1440, 900]]) {
-      const touch = width < 600, near = touch ? 7 : 6;
-      const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch,
-        deviceScaleFactor: touch ? 2 : 1, locale: "es-ES", serviceWorkers: "block" });
+    for (const [width, height] of [[850, 900], [1024, 900], [1440, 900]]) {
+      const context = await browser.newContext({ viewport: { width, height }, locale: "es-ES", serviceWorkers: "block" });
       context.setDefaultTimeout(7500);
       await context.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=")[1], url: server.origin }]);
       context.on("weberror", e => errors.push(e.error().message));
@@ -217,9 +215,8 @@ test("Midway coordinates clear operational marks and follow the grid through zoo
         const unit = dense ? "hornet" : "yorktown";
         await page.locator('#fleet button[data-key="' + unit + '"]').press("Enter");
         await page.waitForFunction(unit => window.sample().selected[0] === unit, unit);
-        // Focusing the fleet list can scroll the map off a narrow screen.
-        // Restore it before zoom and drag even when screenshots are disabled.
         await map.scrollIntoViewIfNeeded();
+        const near = await page.locator("#map").evaluate(canvas => canvas.width < 600 ? 7 : 6);
         for (const target of [2.99, 3.01, near - .01, near + .01]) {
           await page.evaluate(target => window.zoomTo(target), target);
           const view = await capture(target.toFixed(2));
@@ -255,19 +252,17 @@ test("Midway coordinates clear operational marks and follow the grid through zoo
     assert.deepEqual(errors, []);
     const failures = metrics.filter(m => m.issues.length).map(({ key, issues }) => ({ key, issues }));
     t.diagnostic(failures.length + " of " + metrics.length + " views with collisions, clipping or alignment errors");
-    const detail = metrics.find(m => m.key === "zoom-play-320-7.01");
-    const overview = metrics.find(m => m.key === "dense-play-390-overview");
-    if (baseline) {
-      assert(detail.issues.some(([text, kind]) => text === "28° N" && kind === "cards"));
-      for (const label of ["28° N", "178° O"]) assert(overview.issues.some(([text]) => text === label));
-    } else {
+    const detail = metrics.find(m => m.key === "zoom-play-850-7.01");
+    const overview = metrics.find(m => m.key === "dense-play-1024-overview");
+    if (!baseline) {
       assert.deepEqual(failures, []);
       for (const view of metrics) {
         assert(view.coordinates > 0, view.key);
         const labels = view.ink.filter(l => l.text.includes("°"));
         assert.equal(new Set(labels.map(l => l.text)).size, labels.length);
       }
-      assert(detail.ink.some(l => l.text === "28°15′ N"));
+      assert(detail.ink.some(l => l.text === "28°10′ N"));
+      assert(metrics.some(m => m.ink.some(l => l.text === "28°15′ N")));
       assert(metrics.some(m => m.ink.some(l => l.text.endsWith(" N") && l.align === "right")));
       assert(overview.ink.some(l => l.text === "28° N"));
       assert(overview.ink.some(l => l.text === "178° O"));
