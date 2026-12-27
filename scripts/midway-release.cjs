@@ -7,6 +7,7 @@ const { verifySource, readManifest, verifyTree, readLibraryInventory,
   regular, newDestination, sha256, write } = require("./pilot-release.cjs");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
 const { instances } = require("../server/adapters/midway-1942/content.cjs");
+const { assetDirectory, loadReferenceAssets } = require("../server/midway-v07-assets.cjs");
 
 const format = "eskivoski.midway.runtime.v1";
 // Only reviewed release definitions are eligible, even if a candidate
@@ -34,7 +35,7 @@ const allowed = {
     ...["computer", "content", "counters", "operational-groups", "organization", "organization-recovery",
       "recovery", "simulation"].map(name => "server/adapters/midway-1942/" + name + ".cjs"),
     ...["invitations", "paypal", "policy", "supabase"].map(name => "server/authorization/" + name + ".cjs"),
-    "server/map-chart.cjs", "server/midway-service.cjs", "server/room-format.cjs",
+    "server/map-chart.cjs", "server/midway-service.cjs", "server/midway-v07-assets.cjs", "server/room-format.cjs",
     "server/rooms/midway-organization.cjs", "server/scenario-adapters.cjs",
     "server/scenario-catalog.cjs", "server/scenario-content.cjs", "server/scenario-roles.cjs", "server/server.cjs"
   ]),
@@ -113,6 +114,14 @@ function selectLibrary(root, files, expected) {
       selected.add(key);
     }
   }
+  const referenceAssets = "Library/" + assetDirectory;
+  if (Object.hasOwn(files, referenceAssets + "manifest.json")) {
+    loadReferenceAssets(file => {
+      const key = referenceAssets + file;
+      selected.add(key);
+      return read(root, files, key);
+    });
+  }
   const assets = { deployment: "deployment/units.json", balance: "deployment/balance.json",
     map: "map.json", objectives: "objectives.json" };
   for (const [field, file] of Object.entries(assets)) {
@@ -164,6 +173,13 @@ function checkComponents(root, files, origins) {
       read(root, files, origins?.get(simulation) ?? simulation).includes("formation-route.js")) {
     fail("Missing runtime entry: " + formationRoute);
   }
+  const catalog = "Core/server/scenario-catalog.cjs";
+  const referenceAssets = "Core/server/midway-v07-assets.cjs";
+  const assetManifest = "Library/" + assetDirectory + "manifest.json";
+  if (!paths.includes(referenceAssets) && (Object.hasOwn(files, assetManifest) ||
+      (paths.includes(catalog) && read(root, files, catalog).includes("midway-v07-assets.cjs")))) {
+    fail("Missing runtime entry: " + referenceAssets);
+  }
   if (!paths.includes(installedSettings) && read(root, files, "Website/site.js").includes("pilot-settings.js")) {
     fail("Missing runtime settings for Website/site.js");
   }
@@ -202,7 +218,10 @@ function verify(root, expected) {
   const selected = [];
   for (const key of keys) {
     if (runtimePaths.has(key)) selected.push(key);
-    else if (!/^Library\/(?:[\w-]+\/)*[\w-]+\.(json|svg)$/.test(key)) fail("Unexpected runtime path");
+    else if (!/^Library\/(?:[\w-]+\/)*[\w-]+\.(json|svg)$/.test(key) &&
+        !(key.startsWith("Library/" + assetDirectory) && /^[a-z0-9-]+\.(jpg|wav)$/.test(path.basename(key)))) {
+      fail("Unexpected runtime path");
+    }
   }
   verifyTree(root, files);
   checkComponents(root, files);

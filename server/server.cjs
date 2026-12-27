@@ -9,6 +9,7 @@ const { performance } = require("node:perf_hooks");
 // Only the validated single-scenario service has Website's My Games flow.
 const installed = require.main?.filename === path.join(__dirname, "midway-service.cjs");
 const { createCatalog } = require("./scenario-catalog.cjs");
+const { serveReferenceAsset } = require("./midway-v07-assets.cjs");
 const { roomMetadata } = require("./room-format.cjs");
 const { cookieName, createPolicy } = require("./authorization/policy.cjs");
 const { createEmailLimiter, createSupabaseAuth } = require("./authorization/supabase.cjs");
@@ -41,7 +42,8 @@ const localRequest = circuit || historical ? require("./rooms/local-pilot.cjs").
 const scenarios = createCatalog({
   file: process.env.SCENARIO_CATALOG_FILE, basePath, singleId: process.env.SCENARIO_ID || "midway-1942",
   library: path.resolve(process.env.LIBRARY_DIR || path.join(__dirname, "../../Library"))
-}, { enableTestCircuit: Boolean(circuitPlayers), enableHistoricalPilot: Boolean(historicalPlayers) });
+}, { enableTestCircuit: Boolean(circuitPlayers), enableHistoricalPilot: Boolean(historicalPlayers),
+  enableMidwayV07Assets: process.env.MIDWAY_V07_REFERENCE_ASSETS === "1" });
 // Only Midway saves may enter the root directory's clock and retention loop,
 // even if a turn-based save is accidentally copied into that directory.
 const catalog = {
@@ -965,6 +967,7 @@ async function dispatch(req, res) {
   const { route, path: pathname } = catalog.resolve(url.pathname.slice(basePath.length));
   const scenarioId = route.id;
   if (!matchesScenario(url, scenarioId)) return json(res, 404, { error: "scenario" });
+  if (serveReferenceAsset(req, res, route.referenceAssets, pathname)) return;
   const pilot = pilots.get(scenarioId);
   // Website's shared email form posts to the selected base without a query.
   const accountForm = pathname.startsWith("/api/access/email/") && !url.search;

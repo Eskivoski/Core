@@ -23,6 +23,7 @@
   "server/authorization/supabase.cjs",
   "server/map-chart.cjs",
   "server/midway-service.cjs",
+  "server/midway-v07-assets.cjs",
   "server/room-format.cjs",
   "server/rooms/midway-organization.cjs",
   "server/scenario-adapters.cjs",
