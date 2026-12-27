@@ -1,10 +1,237 @@
 "use strict";
 
-(() => {
+// The room client owns ordering and retries. The mounted board only sees
+// accepted snapshots, newly delivered messages and operation status.
+const createMidwayRoomTransport = ({ basePath, roomId, boundRoomId, identity, controlView, installed }, view) => {
+  const api = basePath + "/api/partida/" + roomId;
+  const scenarioId = identity.scenario.id;
+  const query = "?scenarioId=" + encodeURIComponent(scenarioId);
+  const renewalKey = "midway-play-renewal:" + roomId;
+  let room, viewTag = null, lastChatSeq = 0;
+  let connected = false, blocked = false, leaving = false;
+  let busy = false, chatBusy = false, changingPlaySession = false;
+
+  async function request(url, data, { enterControl = false, keepalive = false } = {}) {
+    if (leaving) throw new Error("View closed");
+    const options = { cache: "no-store", redirect: "error", keepalive };
+    if (!keepalive) options.signal = AbortSignal.timeout(5000);
+    const roomRequest = roomId && url.startsWith(api + "/");
+    if (roomRequest && data) data = { ...data, roomId, scenarioId, side: room?.game.human };
+    if (data) Object.assign(options, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Midway": "1" },
+      body: JSON.stringify(data)
+    });
+    if (roomRequest && controlView) {
+      (options.headers ??= {})["X-Midway-Control"] = controlView;
+      if (enterControl) options.headers["X-Midway-Control-Entry"] = "1";
+    }
+    // Never send the current account's tag to a previous migration path.
+    if (viewTag && url.startsWith(basePath + "/api/")) {
+      (options.headers ??= {})["X-Midway-View"] = viewTag;
+    }
+    const result = await fetch(url + query, options);
+    const denied = room && roomRequest && [401, 403, 404].includes(result.status);
+    const payload = await result.json().catch(error => {
+      if (denied) leavePrivateView();
+      throw error;
+    });
+    if (leaving) throw new Error("View closed");
+    if (roomRequest && controlView && ["control_available", "control_occupied", "control_other_room"].includes(payload.error)) {
+      blocked = true;
+      connected = false;
+      view.controlConflict(payload);
+    }
+    if (room && roomRequest && payload.error === "play_session_closed") {
+      leavePrivateView(payload.error);
+      throw new Error("Play session closed");
+    }
+    if ((installed && roomRequest && result.status === 404 && payload.error === "missing") ||
+        payload.error === "session_changed" || payload.error === "session_expired" ||
+        (denied && payload.error !== "unfinished") || (room && roomRequest && payload.error === "incompatible_room")) {
+      leavePrivateView(payload.error);
+      throw new Error("View changed");
+    }
+    if (url === basePath + "/api/access" && result.ok) viewTag = result.headers.get("X-Midway-View");
+    if (roomRequest && room && payload.game && payload.game.human !== room.game.human) {
+      leavePrivateView();
+      throw new Error("Player changed");
+    }
+    if (roomRequest && (payload.game || payload.frames)) {
+      if (payload.roomId !== roomId || payload.scenario?.id !== scenarioId ||
+          (boundRoomId && (boundRoomId !== roomId ||
+            payload.definition?.sha256 !== identity.definition.sha256 ||
+            payload.saveVersion !== identity.saveVersion || payload.historyVersion !== identity.historyVersion))) {
+        if (room) leavePrivateView();
+        throw new Error("Incompatible room");
+      }
+    }
+    return { ok: result.ok, status: result.status, data: payload };
+  }
+
+  async function retryPost(url, data) {
+    try { return await request(url, data); }
+    catch { return request(url, data); }
+  }
+
+  function receive(snapshot) {
+    if (!snapshot?.game || (room && snapshot.epoch === room.epoch && snapshot.version < room.version)) return;
+    const previous = room;
+    room = snapshot;
+    const newEpoch = Boolean(previous && room.epoch !== previous.epoch);
+    view.snapshot(room, {
+      firstView: !previous,
+      changed: !previous || newEpoch || room.version !== previous.version,
+      newEpoch,
+      phaseChanged: Boolean(previous && previous.game.phase !== room.game.phase),
+      enteredWait: Boolean(room.waitingForResume && !previous?.waitingForResume)
+    });
+    for (const entry of room.chat ?? []) {
+      if (entry.seq <= lastChatSeq) continue;
+      view.chatMessage(entry);
+      lastChatSeq = entry.seq;
+    }
+    if (!previous) view.chatReady();
+  }
+
+  async function remote(cmd) {
+    if (busy || !connected || !room || room.playSession?.status === "warning" || (room.waitingForResume && cmd.kind !== "pause")) return null;
+    busy = true;
+    view.commandStarted();
+    let error = null;
+    try {
+      const result = await retryPost(api + "/orden", {
+        cmd, epoch: room.epoch, revision: room.revision, id: crypto.randomUUID()
+      });
+      receive(result.data);
+      if (result.ok) return result.data;
+      if (result.status === 409) error = "conflict";
+    } catch { error = "retry"; }
+    finally {
+      busy = false;
+      view.commandFinished(error);
+    }
+    return null;
+  }
+
+  async function sendChat(message) {
+    if (!message || chatBusy || !connected || !room?.joined || room.mode !== "pvp" || room.waitingForResume) return;
+    chatBusy = true;
+    view.chatSending(true);
+    try {
+      const result = await retryPost(api + "/chat", { message, id: crypto.randomUUID() });
+      if (!result.ok) throw new Error("Chat rejected");
+      view.chatSent();
+      receive(result.data);
+    } catch {
+      view.chatFailed();
+    } finally {
+      chatBusy = false;
+      view.chatSending(false);
+    }
+  }
+
+  async function loadReplay() {
+    if (room?.game.phase !== "end") throw new Error("Game unfinished");
+    const result = await request(api + "/repeticion");
+    if (!result.ok) throw new Error("Replay unavailable");
+    return result.data;
+  }
+
+  function pendingRenewal(value) {
+    try {
+      if (value === undefined) return Number(sessionStorage.getItem(renewalKey));
+      if (value === null) sessionStorage.removeItem(renewalKey);
+      else sessionStorage.setItem(renewalKey, String(value));
+    } catch { /* The warning still works if browser storage is disabled. */ }
+    return 0;
+  }
+
+  async function enterBoard(snapshot) {
+    blocked = false;
+    connected = true;
+    receive(snapshot);
+    const renewal = pendingRenewal();
+    if (renewal && room.playSession?.status === "warning" && room.playSession.expiresAt === renewal) {
+      await renewPlaySession(renewal);
+    } else if (renewal) pendingRenewal(null);
+    if (!leaving && !blocked) setTimeout(poll, 500);
+  }
+
+  async function poll() {
+    try {
+      const response = await request(api + "/estado");
+      connected = response.ok;
+      if (connected) receive(response.data);
+    } catch { connected = false; }
+    if (!leaving && !blocked) setTimeout(poll, connected ? 500 : 1600);
+  }
+
+  async function renewPlaySession(expiresAt) {
+    if (changingPlaySession) return;
+    changingPlaySession = true;
+    pendingRenewal(expiresAt);
+    view.sessionPending("renew", true);
+    try {
+      const result = await request(api + "/renew-play", { epoch: room.epoch });
+      pendingRenewal(null);
+      receive(result.data);
+      if (result.data.playSession?.status !== "active") throw new Error("Play session changed");
+    } catch {
+      if (!leaving) {
+        pendingRenewal(null);
+        view.sessionFailed();
+      }
+    } finally {
+      changingPlaySession = false;
+      view.sessionPending("renew", false);
+    }
+  }
+
+  async function exitPlaySession(destination) {
+    if (changingPlaySession) return;
+    changingPlaySession = true;
+    view.sessionPending("exit", true);
+    try {
+      const result = await request(api + "/leave-play", { epoch: room.epoch });
+      if (!result.ok) throw new Error("Play session did not close");
+      if (destination) {
+        leaving = true;
+        view.navigate(destination);
+      } else leavePrivateView("play_session_closed");
+    } catch {
+      view.sessionFailed();
+    } finally {
+      changingPlaySession = false;
+      view.sessionPending("exit", false);
+    }
+  }
+
+  function leavePrivateView(reason) {
+    if (leaving) return;
+    leaving = true;
+    connected = false;
+    const retryRenewal = Boolean(reason === "session_expired" && roomId && pendingRenewal());
+    if (!retryRenewal) pendingRenewal(null);
+    view.closed(reason, retryRenewal);
+  }
+
+  return {
+    api, request, remote, enterBoard, sendChat, loadReplay, renewPlaySession, exitPlaySession, leavePrivateView,
+    get connected() { return connected; },
+    get busy() { return busy; },
+    get leaving() { return leaving; },
+    get hasViewTag() { return Boolean(viewTag); },
+    get hasPendingRenewal() { return Boolean(pendingRenewal()); },
+    stop() { leaving = true; }
+  };
+};
+
+// Single entry for the E01 presentation until the board cutover.
+(function mountLegacyBoard() {
   const M = Midway;
   const { tr, groupName, contactName, unitName, setLanguage, getLanguage } = MidwayText;
   const $ = id => document.getElementById(id);
-  const extendedMapControls = false;
   const canvas = $("map");
   const ctx = canvas.getContext("2d");
   const baseOf = side => side === "us" ? "yorktown" : "akagi";
@@ -438,7 +665,6 @@
   function init(view) {
     chart = MidwayChart.create(room.scenario?.id, MidwayUnitConfiguration.map);
     historicalInsetDialog.close();
-    historicalInsetButton.hidden = !extendedMapControls || !historicalInset;
     game = view;
     clearMapStatus();
     resetChat();
@@ -625,9 +851,7 @@
       ? fleetOrder.map(id => finalFrame.ships.find(b => b.id === id))
       : replay ? replay.ships.filter(visibleSide) : fleetOrder.map(id => game.bases[id]);
     let fleetMarkup = "";
-    const mapReturn = id => extendedMapControls && selection.size === 1 && selection.has(id)
-      ? '<button type="button" class="map-return" data-key="return-map" aria-controls="map">' + esc(tr("backToMap")) + '</button>' : "";
-    for (const [index, b] of ships.entries()) {
+    for (const b of ships) {
       const list = active.filter(g => g.base === b.id);
       const stateTime = replay?.time ?? game.time;
       const unavailable = !M.facility(replay || game, b);
@@ -638,17 +862,9 @@
       fleetMarkup += '<div class="base-row"' + (replay ? "" : ' draggable="true" data-base="' + esc(b.id) + '"') + '><button type="button" class="base-button' + (b.island ? " land-marker" : "") + '" data-faction="' + b.side + '"' + panelStyle(b) + ' data-key="' + esc(b.id) + '" aria-pressed="' + selection.has(b.id) +
         '"><span class="unit-label">' + counterMarkup(b, shipIcon(b.kind, b.id)) + '<span class="base-name">' +
         esc(unitName(b.name)) + '</span></span><span class="state' + (b.hp <= 0 ? ' danger' : '') + '">' + desc + '</span></button>';
-      fleetMarkup += mapReturn(b.id);
       const rosterLabel = list.length + (show ? " −" : " +");
       fleetMarkup += '<button type="button" data-key="expand-' + esc(b.id) + '" class="base-toggle" aria-expanded="' + show +
         '" aria-label="' + esc(rosterLabel + " · " + tr(show ? "collapseGroups" : "expandGroups", b.name)) + '">' + rosterLabel + '</button>';
-      if (extendedMapControls && !replay && selection.size === 1 && selection.has(b.id) && ships.length > 1) {
-        const move = (direction, key, limit) => '<button type="button" data-key="reorder-' + (direction < 0 ? "up" : "down") +
-          '" aria-disabled="' + limit + '" aria-label="' + esc(tr(key, unitName(b.name))) + '">' +
-          (direction < 0 ? "↑" : "↓") + '</button>';
-        fleetMarkup += '<div class="base-order">' + move(-1, "baseMoveUp", index === 0) +
-          move(1, "baseMoveDown", index === ships.length - 1) + '</div>';
-      }
       fleetMarkup += '</div>';
       if (!show) continue;
       for (const g of list) {
@@ -658,7 +874,6 @@
         fleetMarkup += '<button type="button" class="flight-button" data-faction="' + g.side + '"' + panelStyle(g) + ' data-key="' + esc(g.id) + '" aria-pressed="' + selection.has(g.id) +
           '"><span class="group-name unit-label">' + counterMarkup(g, g.type) + '<span class="flight-name">' + esc(groupName(g.name)) + waveLabel + '</span></span><span class="state' +
           (state === tr("returnCritical") || state === tr("noRecoveryBase") || g.state === "lost" ? " danger" : "") + '">' + g.count + "/" + g.initial + " · " + esc(state) + "</span></button>";
-        fleetMarkup += mapReturn(g.id);
       }
     }
     if (!draggedBase) updateHTML($("fleet"), fleetMarkup);
@@ -987,7 +1202,7 @@
   }
 
   function openOrganization() {
-    if (!connected || busy || organizationDialog.open) return;
+    if (!transport.connected || transport.busy || organizationDialog.open) return;
     proposal = organizationOptions();
     if (!proposal) return;
     const flight = game.flights[proposal.from];
@@ -1004,9 +1219,9 @@
 
   function checkOrganization() {
     if (!organizationDialog.open) return false;
-    if (connected && !busy && proposal.stamp === organizationOptions()?.stamp) return true;
+    if (transport.connected && !transport.busy && proposal.stamp === organizationOptions()?.stamp) return true;
     organizationDialog.close();
-    notice = message(connected ? "onlineStateChanged" : "onlineReconnecting");
+    notice = message(transport.connected ? "onlineStateChanged" : "onlineReconnecting");
     return false;
   }
 
@@ -1082,7 +1297,7 @@
     renderPanels();
     $("feedback").focus();
     const reply = await remote(cmd);
-    if (leaving || replayFrame() || game.phase === "end") return;
+    if (transport.leaving || replayFrame() || game.phase === "end") return;
     // Do not steal a selection the player made while waiting for Core.
     if (selection.size !== 1 || first() !== cmd.from || mode) return;
     if (!reply?.game) {
@@ -1175,7 +1390,7 @@
       } else {
         title = g ? groupName(g.name) : unitName(selected?.name) || tr("deployment");
         detail = tr(game.human === "us" ? "sectorEast" : "sectorWest", zone.inner, zone.outer);
-        if (extendedMapControls && canDeploy(selected)) commands.push(action("deploy-coordinates", "deployCoordinates"));
+
       }
       addSearchControls();
       if (mode) commands.push(action("back"));
@@ -1714,7 +1929,7 @@
   function stackCandidates(visible, priority) {
     const replay = replayFrame();
     const groups = (replay || game).operationalGroups;
-    if (!Array.isArray(groups) || !groups.length || leaving || (!replay && game.phase !== "play")) return;
+    if (!Array.isArray(groups) || !groups.length || transport.leaving || (!replay && game.phase !== "play")) return;
     const view = replay ? replayView : game.human;
     const flights = new Map(), claimed = new Set(), repeated = new Set();
     for (const sprite of visible) {
@@ -2805,7 +3020,7 @@
   }
 
   function hoverLabel(occupied, scaleBar, traces) {
-    if (!hoverPoint || measurePointer !== null || pan || deploymentDrag || stackPicker.open || leaving) {
+    if (!hoverPoint || measurePointer !== null || pan || deploymentDrag || stackPicker.open || transport.leaving) {
       return hideMapPreview();
     }
     const [nearest] = spritesAt(hoverPoint);
@@ -3437,7 +3652,7 @@
   }
 
   async function submitNavalOrder(trigger, fields) {
-    if (!currentNavalDraft() || busy) return false;
+    if (!currentNavalDraft() || transport.busy) return false;
     const { control, number, free } = navalDraft;
     const task = navalActions[control];
     const cmd = { kind: "taskForce", action: task, ...fields };
@@ -3445,7 +3660,7 @@
     if (free.length) cmd.ids = free;
     const hadFocus = document.activeElement === trigger;
     const accepted = await remote(cmd);
-    if (leaving) return false;
+    if (transport.leaving) return false;
     if (accepted) {
       const created = task === "create" && accepted.game.taskForces?.find(force =>
         free.every(id => force.memberIds.includes(id)));
@@ -3495,7 +3710,6 @@
       return;
     }
     if (key === "waypoint-coordinates" && (routeMode() || searchMode())) return openChartPoint("waypoint", trigger);
-    if (key === "deploy-coordinates") return openChartPoint("deploy", trigger);
     if (key === "patrol-coordinates") return openChartPoint(mode, trigger);
     if (key === "organization") return openOrganization();
     if (key === "noteLoss") {
@@ -3548,7 +3762,7 @@
       else if (mode === "withdrawalRoute") accepted = await recallWave(route);
       else if (searchMode()) accepted = await send({ kind: "search", route });
       else accepted = await course(route);
-      if (hadFocus && document.activeElement === document.body && !leaving) {
+      if (hadFocus && document.activeElement === document.body && !transport.leaving) {
         const target = accepted ? $("feedback") : $("actions").querySelector('[data-key="' + key + '"]');
         if (target?.getClientRects().length && !target.closest("[inert]")) target.focus();
       }
@@ -3607,7 +3821,7 @@
   let statusTimer, pendingStatus = null, heldKey = null;
 
   function describeMap() {
-    if (!game || leaving) return "";
+    if (!game || transport.leaving) return "";
     const third = (offset, size) => offset > size / 6 ? 0 : offset < -size / 6 ? 2 : 1;
     const sector = sectors[third(camera.y, M.MAP.height)][third(camera.x, M.MAP.width)];
     const view = camera.zoom === 1 && camera.x === 0 && camera.y === 0 ? tr("chartOverview") :
@@ -3630,21 +3844,19 @@
     statusTimer = setTimeout(() => {
       const view = describeMap();
       if (!view) return;
-      const { result, returning, perspective } = pendingStatus;
-      // Back to map moves focus to the canvas, which already describes the view.
+      const { result, perspective } = pendingStatus;
       if (perspective) mapStatus.textContent = $("map-mode").textContent;
-      else if (returning) mapStatus.textContent = tr(result);
       else mapStatus.textContent = result ? tr(result) + " · " + view : view;
       pendingStatus = null;
       statusTimer = setTimeout(clearMapStatus, 4000);
     }, 200);
   }
 
-  function confirmMap(result, { returning, perspective, wheel } = {}) {
+  function confirmMap(result, { perspective, wheel } = {}) {
     clearMapStatus();
-    if (!game || leaving) return;
-    if (returning || perspective || (!wheel && !heldKey)) describeMap();
-    pendingStatus = { result, returning, perspective };
+    if (!game || transport.leaving) return;
+    if (perspective || (!wheel && !heldKey)) describeMap();
+    pendingStatus = { result, perspective };
     scheduleMapStatus();
   }
 
@@ -3683,10 +3895,6 @@
   }
 
   const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-  const panButtons = document.querySelectorAll("[data-pan]");
-  document.querySelector(".map-directions").hidden = !extendedMapControls;
-  for (const button of panButtons) button.disabled = !extendedMapControls;
-
   // Use only markers projected for this frame and perspective. Their anchors
   // survive clipping and displacement, even when the counter is off screen.
   function selectedAnchor() {
@@ -3702,15 +3910,9 @@
   }
 
   function updateMapNavigation() {
-    const bounds = viewport.cameraBounds(projection().scale);
-    const disable = (button, disabled) => {
-      if (button.ariaDisabled !== String(disabled)) button.ariaDisabled = String(disabled);
-    };
-    for (const button of panButtons) {
-      const [x, y] = directions[button.dataset.pan];
-      disable(button, !extendedMapControls || camera.zoom === 1 || (x ? camera.x * x <= -bounds.x : camera.y * y <= -bounds.y));
-    }
-    disable($("map-center"), camera.zoom === 1 || !selectedAnchor());
+    const center = $("map-center");
+    const disabled = String(camera.zoom === 1 || !selectedAnchor());
+    if (center.ariaDisabled !== disabled) center.ariaDisabled = disabled;
   }
 
   function panMap(key) {
@@ -3723,18 +3925,18 @@
     confirmMap(camera.x === before.x && camera.y === before.y ? "chartLimit" : "chartMoved");
   }
 
-  function centerUnit(returning = false) {
+  function centerUnit() {
     // Selection may have changed since the last animation frame.
     renderMap();
     const anchor = selectedAnchor();
-    if (!anchor) return confirmMap("chartNoCenter", { returning });
-    if (camera.zoom === 1) return confirmMap(returning ? "chartBack" : null, { returning });
+    if (!anchor) return confirmMap("chartNoCenter");
+    if (camera.zoom === 1) return confirmMap();
     const pos = mapPosition(anchor);
     const x = M.MAP.width / 2 - pos.x, y = M.MAP.height / 2 - pos.y;
     viewport.moveCamera(x, y);
     renderMap();
     const centered = Math.abs(camera.x - x) < 1e-6 && Math.abs(camera.y - y) < 1e-6;
-    confirmMap(centered ? "chartCentered" : "chartClamped", { returning });
+    confirmMap(centered ? "chartCentered" : "chartClamped");
   }
 
   function navigateMap(event) {
@@ -3751,8 +3953,7 @@
 
   canvas.addEventListener("keydown", navigateMap);
   document.querySelector(".map-navigation").addEventListener("keydown", navigateMap);
-  for (const button of panButtons) button.addEventListener("click", () => !button.disabled && panMap(button.dataset.pan));
-  $("map-center").addEventListener("click", () => centerUnit());
+  $("map-center").addEventListener("click", centerUnit);
   $("zoom-reset").addEventListener("click", () => {
     resetZoom();
     confirmMap();
@@ -3788,33 +3989,21 @@
   const chartPoint = $("chart-point");
   const pointForm = $("chart-point-form");
   const pointFields = pointForm.elements;
-  const pointStart = $("chart-point-start");
   const pointError = $("chart-point-error");
   const pointSubmit = $("chart-point-submit");
-  const measureButton = $("chart-measure");
   const measureClear = $("chart-measure-clear");
   const historicalInset = MidwayUnitConfiguration.historicalInset;
   const historicalInsetDialog = $("historical-inset");
-  const historicalInsetButton = $("historical-inset-open");
-  const measurementBar = measureButton.parentElement;
+  const measurementBar = measureClear.parentElement;
   // Keep the pointer measurement in the desktop header.
-  if (!extendedMapControls) {
-    $("map-mode").after(measurementBar);
-    measurementBar.addEventListener("keydown", navigateMap);
-  }
-  measureButton.hidden = !extendedMapControls;
-  measureButton.disabled = historicalInsetButton.disabled = !extendedMapControls;
-  historicalInsetButton.addEventListener("click", () => {
-    if (!extendedMapControls || !historicalInset) return;
-    $("historical-inset-image").src = historicalInset.image;
-    historicalInsetDialog.showModal();
-  });
+  $("map-mode").after(measurementBar);
+  measurementBar.addEventListener("keydown", navigateMap);
   window.addEventListener("pagehide", () => historicalInsetDialog.close());
   let pointRequest = null;
 
   function updateMeasurement() {
     const complete = measure && measurePointer === null;
-    if (!extendedMapControls) measurementBar.hidden = !complete;
+    measurementBar.hidden = !complete;
     measureClear.hidden = !complete;
     const label = complete
       ? tr("mapScale", M.distance(...measure).toLocaleString(getLanguage(), {
@@ -3825,49 +4014,44 @@
   }
 
   function clearMeasurement() {
-    if (document.activeElement === measureClear) (measureButton.disabled ? canvas : measureButton).focus({ preventScroll: true });
+    if (document.activeElement === measureClear) canvas.focus({ preventScroll: true });
     measure = measurePointer = null;
     updateMeasurement();
     renderMap();
   }
 
   function openChartPoint(kind, trigger) {
-    if (!extendedMapControls && (kind === "measure" || kind === "deploy")) return;
     if (!game || chartPoint.open) return;
-    const measuring = kind === "measure";
-    const title = { measure: "controlsMeasureHeading", waypoint: "waypointCoordinates", deploy: "deployCoordinates",
-      bearing: "bearing", heading: "heading" }[kind];
+    const title = { waypoint: "waypointCoordinates", bearing: "bearing", heading: "heading" }[kind];
     const unit = game.bases[first()] ?? game.flights[first()];
     const center = mapPosition({ x: canvas.width / 2, y: canvas.height / 2 });
     const patrol = unit?.opening && M.patrolStart(unit);
     const projected = selectedAnchor();
-    const anchor = (measuring && measure?.[0]) || patrol?.pos || unit?.pos ||
+    const anchor = patrol?.pos || unit?.pos ||
       (projected && mapPosition(projected)) || center;
-    const point = measuring ? measure?.[1] ?? center : kind === "heading" ? patrol.aim :
+    const point = kind === "heading" ? patrol.aim :
       kind === "waypoint" ? draft.at(-1) ?? anchor : anchor;
     pointRequest = { kind, phase: game.phase, roomId, epoch: room?.epoch, mode,
       selection: [...selection], trigger: trigger?.dataset.key };
     $("chart-point-title").textContent = tr(title);
     $("chart-point-hint").textContent = tr("chartCoordinateHint", M.MAP.width, M.MAP.height);
     const meeting = kind === "waypoint" && navalFormationMode() && !navalWithdrawalMode() && !draft.length;
-    $("chart-point-end-label").textContent = tr(measuring ? "measurementEnd" : meeting ? "navalMeetingPoint" : "chartPoint");
-    pointSubmit.textContent = tr(measuring ? "measureApply" : kind === "waypoint" ? "waypointAdd" : "applyCoordinates");
-    pointStart.hidden = pointStart.disabled = !measuring;
+    $("chart-point-end-label").textContent = tr(meeting ? "navalMeetingPoint" : "chartPoint");
+    pointSubmit.textContent = tr(kind === "waypoint" ? "waypointAdd" : "applyCoordinates");
     for (const [field, value, max] of [
-      [pointFields.startX, anchor.x, M.MAP.width], [pointFields.startY, anchor.y, M.MAP.height],
       [pointFields.x, point.x, M.MAP.width], [pointFields.y, point.y, M.MAP.height]
     ]) {
       field.max = max;
       field.required = true;
       field.value = Math.max(0, Math.min(max, Number(value.toFixed(3))));
     }
-    // Deployment and patrol changes require a deliberately chosen point.
-    if (!measuring && kind !== "waypoint") pointFields.x.value = pointFields.y.value = "";
+    // Patrol changes require a deliberately chosen point.
+    if (kind !== "waypoint") pointFields.x.value = pointFields.y.value = "";
     pointError.textContent = "";
     pointSubmit.disabled = false;
     $("chart-point-cancel").disabled = false;
     chartPoint.showModal();
-    (measuring ? pointFields.startX : pointFields.x).focus();
+    pointFields.x.focus();
   }
 
   function closeChartPoint(restore = true) {
@@ -3875,22 +4059,20 @@
     const request = pointRequest;
     pointRequest = null;
     chartPoint.close();
-    if (!restore || leaving) return;
-    const trigger = request.kind === "measure" ? measureButton :
-      [...$("actions").querySelectorAll("button")].find(button => button.dataset.key === request.trigger);
+    if (!restore || transport.leaving) return;
+    const trigger = [...$("actions").querySelectorAll("button")].find(button => button.dataset.key === request.trigger);
     if (trigger?.getClientRects().length && !trigger.closest("[inert]") && !trigger.disabled) trigger.focus();
     else if (!$("game-area").hidden) canvas.focus();
   }
 
   function checkChartPoint() {
     const request = pointRequest;
-    if (!request || request.kind === "measure") return;
-    if (!connected || room?.playSession?.status === "warning" || replayFrame() || request.phase !== game.phase || request.roomId !== roomId || request.epoch !== room?.epoch ||
+    if (!request) return;
+    if (!transport.connected || room?.playSession?.status === "warning" || replayFrame() || request.phase !== game.phase || request.roomId !== roomId || request.epoch !== room?.epoch ||
         request.mode !== mode || request.selection.length !== selection.size ||
-        request.selection.some(id => !selection.has(id)) || $("actions").inert && !busy) closeChartPoint();
+        request.selection.some(id => !selection.has(id)) || $("actions").inert && !transport.busy) closeChartPoint();
   }
 
-  measureButton.addEventListener("click", () => openChartPoint("measure"));
   measureClear.addEventListener("click", clearMeasurement);
   $("chart-point-cancel").addEventListener("click", () => closeChartPoint());
   chartPoint.addEventListener("cancel", event => {
@@ -3908,32 +4090,19 @@
     const point = { x: pointFields.x.valueAsNumber, y: pointFields.y.valueAsNumber };
     if (!M.inMap(point)) return;
     const { kind } = request;
-    if (kind === "measure") {
-      const start = { x: pointFields.startX.valueAsNumber, y: pointFields.startY.valueAsNumber };
-      if (!M.inMap(start)) return;
-      measurePointer = null;
-      measure = [start, point];
-      closeChartPoint();
-      updateMeasurement();
-      renderMap();
-      return;
-    }
     if (kind === "waypoint") {
       closeChartPoint();
       addWaypoint(point, true);
       return;
     }
-    const deploy = kind === "deploy";
-    const unit = deploy ? game.bases[first()] : game.flights[first()];
-    const valid = deploy ? canDeploy(unit) && M.inZone(unit.side, point) :
-      unit?.opening && M.setOpeningPatrol(game, { ...unit, opening: { ...unit.opening } }, kind, point);
+    const unit = game.flights[first()];
+    const valid = unit?.opening && M.setOpeningPatrol(game, { ...unit, opening: { ...unit.opening } }, kind, point);
     if (!valid) {
-      pointError.textContent = tr(deploy ? "deployWithinZone" : "chartInvalidPatrol");
+      pointError.textContent = tr("chartInvalidPatrol");
       return;
     }
     pointSubmit.disabled = $("chart-point-cancel").disabled = true;
-    const accepted = await remote(deploy ? { kind: "deploy", id: unit.id, pos: point } :
-      { kind: "patrolSetup", id: unit.id, field: kind, pos: point });
+    const accepted = await remote({ kind: "patrolSetup", id: unit.id, field: kind, pos: point });
     if (pointRequest !== request) return;
     pointSubmit.disabled = $("chart-point-cancel").disabled = false;
     if (!accepted) {
@@ -3942,11 +4111,10 @@
       return;
     }
     closeChartPoint();
-    if (!deploy) mode = null;
-    notice = deploy ? message("shipDeployed", unit.name) :
-      message(kind === "bearing" ? "patrolPositionSet" : "patrolHeadingSet");
+    mode = null;
+    notice = message(kind === "bearing" ? "patrolPositionSet" : "patrolHeadingSet");
     renderPanels();
-    if (!deploy && document.activeElement === document.body) {
+    if (document.activeElement === document.body) {
       $("actions").querySelector('[data-key="' + kind + '"]')?.focus();
     }
   });
@@ -4205,21 +4373,7 @@
     const b = event.target.closest("button[data-key]");
     if (!b) return;
     const key = b.dataset.key;
-    if (key === "return-map") {
-      centerUnit(true);
-      canvas.focus({ preventScroll: true });
-      canvas.scrollIntoView({ block: "center" });
-    } else if (key === "reorder-up" || key === "reorder-down") {
-      const row = b.closest(".base-row");
-      const index = fleetOrder.indexOf(row.dataset.base);
-      const target = index + (key === "reorder-up" ? -1 : 1);
-      if (replayFrame() || draggedBase || b.ariaDisabled === "true" || index < 0 || !fleetOrder[target]) return;
-      [fleetOrder[index], fleetOrder[target]] = [fleetOrder[target], fleetOrder[index]];
-      renderPanels();
-      $("fleet-order-status").textContent = tr("baseMoved", unitName(game.bases[row.dataset.base].name),
-        target + 1, fleetOrder.length);
-      document.activeElement?.scrollIntoView({ block: "nearest" });
-    } else if (key.startsWith("expand-")) {
+    if (key.startsWith("expand-")) {
       const id = key.slice(7);
       if (expanded.has(id)) expanded.delete(id);
       else expanded.add(id);
@@ -4316,19 +4470,17 @@
       replayLoading = true;
       renderRoom();
       try {
-        const response = await request(api + "/repeticion");
-        if (!response.ok) throw new Error();
-        replayData = response.data;
+        replayData = await transport.loadReplay();
         history = replayData.frames;
       } catch {
         roomError = "onlineUnavailable";
         return;
       } finally {
         replayLoading = false;
-        if (!leaving) renderPanels();
+        if (!transport.leaving) renderPanels();
       }
     }
-    if (leaving || !history.length) return;
+    if (transport.leaving || !history.length) return;
     const heldFocus = document.activeElement === toggle;
     replayIndex = replayIndex === null ? 0 : null;
     replayCursor = null;
@@ -4617,12 +4769,6 @@
       ownsClick: click => placing || Boolean(position) || markerAt(click) >= 0,
       close: () => setOpen(false),
       clearPlacement,
-      snapshot: () => notesBySide,
-      restore(notes) {
-        notesBySide.us = notes.us;
-        notesBySide.jp = notes.jp;
-        setOpen(false);
-      },
       editAt(point) {
         setOpen(true);
         position = { ...point };
@@ -4643,13 +4789,6 @@
         updatePlacement();
         if (!panel.hidden) renderList();
         if (selected >= 0) title.textContent = label(ownNotes()[selected]);
-      },
-      reset() {
-        for (const side of Object.values(notesBySide)) {
-          side.notes.length = 0;
-          side.nextNumber = 1;
-        }
-        setOpen(false);
       },
       handleClick(click, world) {
         if (position) return true;
@@ -4752,7 +4891,7 @@
   const chatList = $("chat-messages");
   const chatInput = $("chat-input");
   const chatMessages = [];
-  let chatUnread = 0, chatBusy = false, lastChatSeq = 0;
+  let chatUnread = 0;
   const chatAuthor = entry => tr(entry.side === game.human ? "chatYou" : "chatOpponent");
   const chatText = entry => entry.text;
 
@@ -4797,7 +4936,7 @@
   }
 
   function resetChat() {
-    chatUnread = lastChatSeq = 0;
+    chatUnread = 0;
     chatMessages.length = 0;
     chatList.innerHTML = "";
     chatInput.value = "";
@@ -4805,23 +4944,9 @@
   }
 
   chatToggle.addEventListener("click", () => toggleChat(chatPanel.hidden));
-  $("chat-form").addEventListener("submit", async event => {
+  $("chat-form").addEventListener("submit", event => {
     event.preventDefault();
-    const message = chatInput.value.trim();
-    if (!message || chatBusy || !connected || !room?.joined || room.mode !== "pvp" || room.waitingForResume) return;
-    chatBusy = true;
-    chatInput.readOnly = true;
-    try {
-      const result = await retryPost(api + "/chat", { message, id: crypto.randomUUID() });
-      if (!result.ok) throw new Error();
-      chatInput.value = "";
-      receive(result.data);
-    } catch {
-      roomError = "onlineRetry";
-      renderRoom();
-    } finally {
-      chatBusy = chatInput.readOnly = false;
-    }
+    transport.sendChat(chatInput.value.trim());
   });
   $("map-chat").addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.isComposing || chatPanel.hidden) return;
@@ -4831,7 +4956,6 @@
   });
 
   const roomId = /^\/partida\/([a-f0-9]{24})$/.exec(location.pathname.slice(MidwayBasePath.length))?.[1];
-  const api = MidwayBasePath + "/api/partida/" + roomId;
   const scenarioId = MidwayIdentity.scenario.id;
   const scenarioQuery = id => "?scenarioId=" + encodeURIComponent(id);
   const roomPath = (id, scenario) => MidwayScenarioBases[scenario] + "/partida/" + id + scenarioQuery(scenario);
@@ -4875,12 +4999,11 @@
     };
   }
   const demoOnly = location.pathname === MidwayBasePath + "/demo" && new URLSearchParams(location.search).has("scenarioId");
-  let room, replayData, replayLoading = false, busy = false, connected = false;
+  let room, replayData, replayLoading = false;
   let lobbyMessage = roomId ? "onlineConnecting" : null, roomError = null, copied = false;
   let allowed = { signedIn: false, modes: [], pilotLogin: false };
   let accessMessage = "";
   let awaitingCode = false, myGames = null;
-  let viewTag = null, leaving = false;
   // A fresh identifier for each document, including duplicated tabs.
   const controlView = shareGames && roomId ? crypto.randomUUID() : null;
   const controlDialog = $("view-control");
@@ -4889,14 +5012,49 @@
   const playWarning = $("play-session-warning");
   const renewPlay = $("play-session-renew");
   const leavePlay = $("play-session-leave");
-  const renewalKey = "midway-play-renewal:" + roomId;
-  let warningEnds = 0, warningTimer = null, changingPlaySession = false;
+  let warningEnds = 0, warningTimer = null;
+
+  const transport = createMidwayRoomTransport({
+    basePath: MidwayBasePath, roomId, boundRoomId: MidwayRoomId, identity: MidwayIdentity,
+    controlView, installed: Boolean(shareGames)
+  }, {
+    snapshot: applySnapshot,
+    controlConflict: showControlConflict,
+    closed: closePrivateView,
+    navigate: navigateGame,
+    commandStarted() {
+      roomError = null;
+      renderRoom();
+    },
+    commandFinished(error) {
+      if (error) roomError = error === "conflict" ? "onlineStateChanged" : "onlineRetry";
+      renderPanels();
+    },
+    chatMessage: addChatMessage,
+    chatReady() {
+      chatUnread = 0;
+      renderChatPreview();
+    },
+    chatSending(pending) { chatInput.readOnly = pending; },
+    chatSent() { chatInput.value = ""; },
+    chatFailed() {
+      roomError = "onlineRetry";
+      renderRoom();
+    },
+    sessionPending(action, pending) {
+      renewPlay.disabled = leavePlay.disabled = pending;
+      if (action !== "renew") return;
+      if (pending) $("play-session-status").textContent = "";
+      else if (playWarning.open && !transport.leaving) renewPlay.focus();
+    },
+    sessionFailed() { $("play-session-status").textContent = tr("onlineRetry"); }
+  });
+  const { api, request, remote, enterBoard, renewPlaySession, exitPlaySession, leavePrivateView } = transport;
   if (shareGames) leavePlay.dataset.text = "playSessionMyGames";
 
   controlDialog.addEventListener("cancel", event => event.preventDefault());
 
   function showControlConflict(payload) {
-    connected = false;
     showPlayWarning(null);
     if (organizationDialog.open) organizationDialog.close();
     closeChartPoint(false);
@@ -4924,25 +5082,6 @@
     } finally { transferControl.disabled = false; }
   });
 
-  function pendingRenewal(value) {
-    try {
-      if (value === undefined) return Number(sessionStorage.getItem(renewalKey));
-      if (value === null) sessionStorage.removeItem(renewalKey);
-      else sessionStorage.setItem(renewalKey, String(value));
-    } catch { /* The warning still works if browser storage is disabled. */ }
-    return 0;
-  }
-
-  async function enterBoard(snapshot) {
-    connected = true;
-    receive(snapshot);
-    const renewal = pendingRenewal();
-    if (renewal && room.playSession?.status === "warning" && room.playSession.expiresAt === renewal) {
-      await renewPlaySession(renewal);
-    } else if (renewal) pendingRenewal(null);
-    if (!leaving && !controlDialog.open) setTimeout(poll, 500);
-  }
-
   function showPlayWarning(session) {
     if (session?.status !== "warning") {
       clearInterval(warningTimer);
@@ -4967,42 +5106,7 @@
 
   playWarning.addEventListener("cancel", event => event.preventDefault());
 
-  async function renewPlaySession(expiresAt) {
-    if (changingPlaySession) return;
-    changingPlaySession = renewPlay.disabled = leavePlay.disabled = true;
-    pendingRenewal(expiresAt);
-    $("play-session-status").textContent = "";
-    try {
-      const result = await request(api + "/renew-play", { epoch: room.epoch });
-      pendingRenewal(null);
-      receive(result.data);
-      if (result.data.playSession?.status !== "active") throw new Error("Play session changed");
-    } catch {
-      if (!leaving) {
-        pendingRenewal(null);
-        $("play-session-status").textContent = tr("onlineRetry");
-      }
-    } finally {
-      changingPlaySession = renewPlay.disabled = leavePlay.disabled = false;
-      if (playWarning.open && !leaving) renewPlay.focus();
-    }
-  }
-
   renewPlay.addEventListener("click", () => renewPlaySession(room.playSession.expiresAt));
-  async function exitPlaySession(destination) {
-    if (changingPlaySession) return;
-    changingPlaySession = renewPlay.disabled = leavePlay.disabled = true;
-    try {
-      const result = await request(api + "/leave-play", { epoch: room.epoch });
-      if (!result.ok) throw new Error("Play session did not close");
-      if (destination) {
-        leaving = true;
-        navigateGame(destination);
-      } else leavePrivateView("play_session_closed");
-    } catch {
-      $("play-session-status").textContent = tr("onlineRetry");
-    } finally { changingPlaySession = renewPlay.disabled = leavePlay.disabled = false; }
-  }
   leavePlay.addEventListener("click", () => exitPlaySession());
   document.querySelector(".new-game-link").addEventListener("click", event => {
     if (!room?.playSession || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -5016,74 +5120,13 @@
       if (!room || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       const released = await request(api + "/release-control", {}).catch(() => null);
-      if (released?.ok) leaving = true;
+      if (released?.ok) transport.stop();
       window.top.location.href = shareGames.href;
     });
 
     window.addEventListener("pagehide", () => {
-      if (room && !leaving) request(api + "/release-control", {}, { keepalive: true }).catch(() => {});
+      if (room && !transport.leaving) request(api + "/release-control", {}, { keepalive: true }).catch(() => {});
     });
-  }
-
-  async function request(url, data, { enterControl = false, keepalive = false } = {}) {
-    if (leaving) throw new Error("View closed");
-    const options = { cache: "no-store", redirect: "error", keepalive };
-    if (!keepalive) options.signal = AbortSignal.timeout(5000);
-    const roomRequest = roomId && url.startsWith(api + "/");
-    if (roomRequest && data) data = { ...data, roomId, scenarioId, side: room?.game.human };
-    if (data) Object.assign(options, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Midway": "1" },
-      body: JSON.stringify(data)
-    });
-    if (roomRequest && controlView) {
-      (options.headers ??= {})["X-Midway-Control"] = controlView;
-      if (enterControl) options.headers["X-Midway-Control-Entry"] = "1";
-    }
-    // Never send the current account's tag to a previous migration path.
-    if (viewTag && url.startsWith(MidwayBasePath + "/api/")) {
-      (options.headers ??= {})["X-Midway-View"] = viewTag;
-    }
-    const result = await fetch(url + scenarioQuery(scenarioId), options);
-    const denied = room && roomRequest && [401, 403, 404].includes(result.status);
-    const payload = await result.json().catch(error => {
-      if (denied) leavePrivateView();
-      throw error;
-    });
-    if (leaving) throw new Error("View closed");
-    if (roomRequest && controlView && ["control_available", "control_occupied", "control_other_room"].includes(payload.error)) {
-      showControlConflict(payload);
-    }
-    if (room && roomRequest && payload.error === "play_session_closed") {
-      leavePrivateView(payload.error);
-      throw new Error("Play session closed");
-    }
-    if ((shareGames && roomRequest && result.status === 404 && payload.error === "missing") ||
-        payload.error === "session_changed" || payload.error === "session_expired" ||
-        (denied && payload.error !== "unfinished") || (room && roomRequest && payload.error === "incompatible_room")) {
-      leavePrivateView(payload.error);
-      throw new Error("View changed");
-    }
-    if (url === MidwayBasePath + "/api/access" && result.ok) viewTag = result.headers.get("X-Midway-View");
-    if (roomRequest && room && payload.game && payload.game.human !== room.game.human) {
-      leavePrivateView();
-      throw new Error("Player changed");
-    }
-    if (roomRequest && (payload.game || payload.frames)) {
-      if (payload.roomId !== roomId || payload.scenario?.id !== scenarioId ||
-          (MidwayRoomId && (MidwayRoomId !== roomId ||
-            payload.definition?.sha256 !== MidwayIdentity.definition.sha256 ||
-            payload.saveVersion !== MidwayIdentity.saveVersion || payload.historyVersion !== MidwayIdentity.historyVersion))) {
-        if (room) leavePrivateView();
-        throw new Error("Incompatible room");
-      }
-    }
-    return { ok: result.ok, status: result.status, data: payload };
-  }
-
-  async function retryPost(url, data) {
-    try { return await request(url, data); }
-    catch { return request(url, data); }
   }
 
   function renderLobby() {
@@ -5156,7 +5199,7 @@
     switchStatus.textContent = tr("onlineConnecting");
     switchDialog.showModal();
     await loadGames();
-    if (!switchDialog.open || leaving || switchSelection !== opening) return;
+    if (!switchDialog.open || transport.leaving || switchSelection !== opening) return;
     const source = myGames?.find(game => game.id === roomId);
     if (!source) {
       switchStatus.textContent = tr("accountGamesFailed");
@@ -5196,7 +5239,7 @@
       const result = await request(api + "/switch-room", { confirm: true, destination: game.id, epoch });
       if (result.ok && result.data.switched === game.id) {
         navigateGame(roomPath(game.id, game.scenario.id));
-        leaving = true;
+        transport.stop();
         return;
       }
       switchStatus.textContent = tr(result.data.error === "switch_save" ? "switchSaveFailed" : "switchUnavailable");
@@ -5222,15 +5265,15 @@
     $("live-speed").hidden = !solo;
     labelSpeeds($("live-speed"), room.mode);
     $("live-speed").value = String(room.speed);
-    $("live-speed").disabled = busy || !connected || game.phase === "end";
+    $("live-speed").disabled = transport.busy || !transport.connected || game.phase === "end";
     $("map-chat").hidden = solo || room.waitingForResume;
-    $("restore-deployment").disabled = !setup || ready || busy || !connected;
-    $("start").disabled = busy || !connected;
+    $("restore-deployment").disabled = !setup || ready || transport.busy || !transport.connected;
+    $("start").disabled = transport.busy || !transport.connected;
     $("start").textContent = tr(solo ? "start" : ready ? "onlineUnready" : "onlineReady");
-    $("actions").inert = busy || !connected || ready;
+    $("actions").inert = transport.busy || !transport.connected || ready;
     const pauseButton = $("pause");
     const withdrawing = !solo && room.pauseVote === side;
-    pauseButton.disabled = game.phase !== "play" || busy || !connected || !room.rivalConnected;
+    pauseButton.disabled = game.phase !== "play" || transport.busy || !transport.connected || !room.rivalConnected;
     pauseButton.dataset.action = withdrawing ? "withdraw" : paused ? "resume" : "pause";
     const pauseLabel = tr(solo ? (paused ? "resume" : "pause") : withdrawing ? "onlineWithdraw" : room.pauseVote
       ? (paused ? "onlineAcceptResume" : "onlineAcceptPause") : (paused ? "onlineRequestResume" : "onlineRequestPause"));
@@ -5243,13 +5286,13 @@
       if ($("invite-url").value !== link) $("invite-url").value = link;
     }
     $("switch-games").hidden = !controlView || room.playSession?.status !== "active";
-    $("switch-games").disabled = !connected;
+    $("switch-games").disabled = !transport.connected;
     const quota = room.invitationQuota;
     const quotaLabel = $("invitation-quota");
     quotaLabel.hidden = !quota;
     const quotaText = quota ? tr("onlineInvitationQuota", quota.used, quota.limit) : "";
     if (quotaLabel.textContent !== quotaText) quotaLabel.textContent = quotaText;
-    const info = !connected ? "onlineReconnecting" : roomError || (replayLoading ? "onlineReplayLoading" :
+    const info = !transport.connected ? "onlineReconnecting" : roomError || (replayLoading ? "onlineReplayLoading" :
       copied && room.invite ? "onlineCopied" : !room.rivalConnected && room.rivalLeft ? "switchRivalLeft" :
       setup && !room.joined ? "onlineWait" :
       ready ? "onlineReadyWait" : setup && room.ready[rival] ? "onlineRivalReady" :
@@ -5259,16 +5302,11 @@
     const status = $("room-status");
     const label = info ? tr(info) : "";
     if (status.textContent !== label) status.textContent = label;
-    $("chat-form").querySelector("button[type=submit]").disabled = solo || !connected || !room.joined;
+    $("chat-form").querySelector("button[type=submit]").disabled = solo || !transport.connected || !room.joined;
   }
 
-  function receive(snapshot) {
-    if (!snapshot?.game || (room && snapshot.epoch === room.epoch && snapshot.version < room.version)) return;
-    const firstView = !game;
-    const phaseChanged = game && game.phase !== snapshot.game.phase;
-    const enteredWait = snapshot.waitingForResume && !room?.waitingForResume;
-    const changed = !room || snapshot.epoch !== room.epoch || snapshot.version !== room.version;
-    if (phaseChanged || (room && snapshot.epoch !== room.epoch)) clearMapStatus();
+  function applySnapshot(snapshot, { firstView, changed, newEpoch, phaseChanged, enteredWait }) {
+    if (phaseChanged || newEpoch) clearMapStatus();
     room = snapshot;
     showPlayWarning(room.playSession);
     paused = room.paused;
@@ -5287,7 +5325,7 @@
       if (!replayFrame() && marked && marked !== "midway" && !liveSightings().some(c => c.id === marked)) {
         marked = null;
       }
-      if (previous.organization && !replayFrame() && !busy) {
+      if (previous.organization && !replayFrame() && !transport.busy) {
         for (const id of selection) {
           if (previous.flights[id] && !game.flights[id]) {
             selection.delete(id);
@@ -5303,50 +5341,19 @@
       mode = null; draft = []; marked = null; notice = null;
       navalDraft = null;
     }
-    const messages = room.chat ?? [];
-    for (const entry of messages) {
-      if (entry.seq <= lastChatSeq) continue;
-      addChatMessage(entry);
-      lastChatSeq = entry.seq;
-    }
-    if (firstView) { chatUnread = 0; renderChatPreview(); }
   }
 
-  async function remote(cmd) {
-    if (busy || !connected || !room || room.playSession?.status === "warning" || (room.waitingForResume && cmd.kind !== "pause")) return null;
-    busy = true;
-    roomError = null;
-    renderRoom();
-    try {
-      const result = await retryPost(api + "/orden", {
-        cmd, epoch: room.epoch, revision: room.revision, id: crypto.randomUUID()
-      });
-      receive(result.data);
-      if (result.ok) return result.data;
-      if (result.status === 409) roomError = "onlineStateChanged";
-    } catch { roomError = "onlineRetry"; }
-    finally {
-      busy = false;
-      renderPanels();
-    }
-    return null;
-  }
-
-  function leavePrivateView(reason) {
+  function closePrivateView(reason, retryRenewal) {
     // Drop the old perspective, chat and invitation before rechecking access.
-    if (leaving) return;
-    leaving = true;
     syncStackControls([]);
     if (organizationDialog.open) organizationDialog.close();
     closeChartPoint(false);
     historicalInsetDialog.close();
     clearMapStatus();
     mapView.textContent = "";
-    connected = false;
     document.body.hidden = true;
     const logout = reason === "logout";
-    if (reason === "session_expired" && roomId && pendingRenewal()) return location.reload();
-    pendingRenewal(null);
+    if (retryRenewal) return location.reload();
     if (shareGames && roomId && (reason === "missing" || reason === "play_session_closed")) {
       if (!websitePlay()) return location.replace("/#my-games");
       parent.history.replaceState(null, "", "/#my-games");
@@ -5366,15 +5373,6 @@
     }
   }
 
-  async function poll() {
-    try {
-      const response = await request(api + "/estado");
-      connected = response.ok;
-      if (connected) receive(response.data);
-    } catch { connected = false; }
-    if (!leaving && !controlDialog.open) setTimeout(poll, connected ? 500 : 1600);
-  }
-
   async function loadGames() {
     const list = await request(MidwayBasePath + "/api/partidas").catch(() => null);
     if (list?.status === 401) return leavePrivateView();
@@ -5383,13 +5381,13 @@
   }
 
   async function resumeLobby() {
-    if (leaving || roomId || document.hidden || !allowed.accountSession || !allowed.signedIn) return;
+    if (transport.leaving || roomId || document.hidden || !allowed.accountSession || !allowed.signedIn) return;
     const current = await request(MidwayBasePath + "/api/access").catch(() => null);
     if (!current?.ok) return;
     const modes = current.data.modes.filter(mode => !demoOnly || mode === "demo");
     if (!current.data.signedIn || modes.join() !== allowed.modes.join()) return leavePrivateView();
     await loadGames();
-    if (!leaving) renderLobby();
+    if (!transport.leaving) renderLobby();
   }
   document.addEventListener("visibilitychange", resumeLobby);
   window.addEventListener("pageshow", event => { if (event.persisted) resumeLobby(); });
@@ -5399,9 +5397,9 @@
   // reloading the lobby or its saved games.
   const lobbyCheckMs = 2000;
   async function checkLobbySession() {
-    if (leaving || !viewTag || roomId) return;
+    if (transport.leaving || !transport.hasViewTag || roomId) return;
     if (!document.hidden) await request(MidwayBasePath + "/api/access/view").catch(() => null);
-    if (!leaving) setTimeout(checkLobbySession, lobbyCheckMs);
+    if (!transport.leaving) setTimeout(checkLobbySession, lobbyCheckMs);
   }
 
   async function connect() {
@@ -5426,7 +5424,7 @@
       }
       if (!roomId && allowed.accountSession && allowed.signedIn) {
         await loadGames();
-        if (viewTag && !leaving) setTimeout(checkLobbySession, lobbyCheckMs);
+        if (transport.hasViewTag && !transport.leaving) setTimeout(checkLobbySession, lobbyCheckMs);
       }
       if (!roomId || !allowed.signedIn) return renderLobby();
       const entry = { enterControl: true };
@@ -5436,7 +5434,7 @@
         result = await request(api + "/estado", undefined, entry);
       }
       if (result.data?.error === "play_session_closed") {
-        if (pendingRenewal()) return leavePrivateView("play_session_closed");
+        if (transport.hasPendingRenewal) return leavePrivateView("play_session_closed");
         result = await request(api + "/entrar", {});
       }
       if (result.status === 401 && !pendingLink) {

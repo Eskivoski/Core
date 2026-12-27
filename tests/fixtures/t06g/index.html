@@ -25,11 +25,13 @@
             <!-- chart contrast -->
             <button id="out" aria-label="Zoom out">−</button>
             <output id="map-zoom-level" hidden></output>
+            <output id="map-zoom-label" hidden></output>
             <output id="scale" aria-label="Zoom"></output>
             <button id="in" aria-label="Zoom in">+</button>
           </div>
         </div>
         <canvas id="map" role="img" aria-label="Simulated positions. Select a counter in the unit list below."></canvas>
+        <div id="map-preview" hidden inert aria-hidden="true"></div>
         <div class="bar">
           <label for="frame">History</label>
           <select id="frame"></select>
