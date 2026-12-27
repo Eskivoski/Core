@@ -38,12 +38,14 @@ The existing `loadScenario(library, id, content)` API retains its Midway default
 
 | Rules | Accepted content | Per-revision behavior |
 | --- | --- | --- |
-| `aeronaval.midway` v1 | Midway and compatible variants with their declared modes | The Midway engine, sides, client configuration, artwork and counter projection use that revision. Recovery validates game state and replay frames and reattaches the random generator. |
+| `aeronaval.midway` v1–3 | [Supported Midway revisions](midway-room-versions.md) and compatible variants with their declared modes | The Midway engine, sides, client configuration, artwork and counter projection use that revision. Recovery validates game state and replay frames and reattaches the random generator. |
 | `test.air-navigation` v1 | Only `t05a-circuit` with the explicit test option and `local` mode | T05B supplies turn order, available actions, participant views and scoring. Recovery replays accepted orders and checks the resulting state. There are no naval sides, scripts or counters. |
 
 Use the route's current revision for creation. For a saved T03 room call
 `catalog.recover(room, expectedId)` first, then `catalog.context(room)`.
-The latter is a fingerprint lookup and does not validate the save.
+The latter checks the complete versioned header. Only recovery validates
+the state and history. Use `catalog.definitionInfo(sha256)` for a digest-only
+inventory without access to the reader.
 The T03 envelope and version numbers are unchanged. Only the original
 compatible Midway definition can accept unversioned IC 004 data.
 

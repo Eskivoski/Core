@@ -196,17 +196,19 @@ function validHistory(history, state, deployment, retired, engine) {
 function createRecovery(scenario, engine, validateOrganization) {
   const legacyCompatible = supportsLegacy(scenario);
   return (room, legacy) => {
-    if (legacy) {
-      if (!legacyCompatible) throw new Error("Unversioned room requires the original IC 004 Midway definition");
-      room.mode ??= "pvp";
+    if (legacy && (!legacyCompatible || validateOrganization)) {
+      throw new Error("Unversioned room requires the original IC 004 Midway definition");
     }
+    // Older IC 004 games could omit mode. Stage that default until the entire
+    // replay passes validation, just like the RNG binding and format markers.
+    const mode = legacy ? room.mode ?? "pvp" : room.mode;
     if (!validateOrganization && (Object.hasOwn(room, "organization") ||
         Object.values(room.state?.flights ?? {}).some(g => g?.lineage))) {
       throw new Error("Unexpected organization data in a standard Midway room");
     }
     const retired = validateOrganization?.({ scenario, engine }, room);
-    if (!scenario.manifest.modes.includes(room.mode) || !sides.includes(room.hostSide) ||
-        !isRecord(room.seats?.[room.hostSide]) || !validState(room.state, room.mode, scenario, retired, engine)) {
+    if (!scenario.manifest.modes.includes(mode) || !sides.includes(room.hostSide) ||
+        !isRecord(room.seats?.[room.hostSide]) || !validState(room.state, mode, scenario, retired, engine)) {
       throw new Error("Invalid Midway room or state for this definition");
     }
     if ((!validateOrganization && (Object.hasOwn(room.state, "taskForces") ||
@@ -217,6 +219,7 @@ function createRecovery(scenario, engine, validateOrganization) {
     if (engine.draftMissions && !validMissionState(room.state, engine)) throw new Error("Invalid Midway mission state");
     if (!validAirWaves(room.state, engine, retired)) throw new Error("Invalid Midway air waves");
     if (!validHistory(room.history, room.state, scenario.deployment, retired, engine)) throw new Error("Invalid Midway replay history");
+    if (legacy) room.mode = mode;
     engine.attachRandom(room.state);
   };
 }

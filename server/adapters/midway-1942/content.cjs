@@ -6,6 +6,27 @@ const sides = Object.freeze(["jp", "us"]);
 const overrideFields = new Set(["speed", "sea", "air", "fuel", "service"]);
 const instances = deployment => [...deployment.surface, ...deployment.groups];
 
+// Scenario and rules revisions advance independently. The 5/4 drafts belong
+// to their original packages. Reserve 6/5 for changed outcomes, with no reader
+// or writer until its simulation and resolved definition have been reviewed.
+const revisions = new Map([[1, 1], [2, 1], [3, 2], [4, 3]]);
+const ruleVersions = new Set(revisions.values());
+
+function supportsRuleset(ruleset, rulesVersion) {
+  return ruleset === "aeronaval.midway" && ruleVersions.has(rulesVersion);
+}
+
+function supportsRules({ id, version, ruleset, rulesVersion }) {
+  // Designer variants have their own scenario numbering.
+  return supportsRuleset(ruleset, rulesVersion) && (id !== "midway-1942" || revisions.get(version) === rulesVersion);
+}
+
+function validateIdentity(manifest) {
+  const { id, version, ruleset, rulesVersion } = manifest;
+  assert.ok(supportsRules(manifest),
+    "Unsupported ruleset or version: " + ruleset + " v" + rulesVersion + " for " + id + " v" + version);
+}
+
 function normalizeBalance(balance) {
   const minutes = balance.contactMemoryMinutes;
   if (minutes === undefined) return;
@@ -39,9 +60,8 @@ function loadArtwork(types, read) {
 }
 
 function validateDefinition({ manifest, map, objectives }) {
-  const { ruleset, rulesVersion, modes } = manifest;
-  assert.ok(ruleset === "aeronaval.midway" && [1, 2, 3].includes(rulesVersion),
-    "Unsupported ruleset or version: " + ruleset + " v" + rulesVersion);
+  validateIdentity(manifest);
+  const { modes } = manifest;
   assert.ok(Array.isArray(modes) && modes.includes("demo") && new Set(modes).size === modes.length &&
     modes.every(mode => ["demo", "ai", "pvp"].includes(mode)), "Invalid scenario modes");
   assert.ok([objectives.fullMinutes, objectives.demoMinutes].every(n => Number.isInteger(n) && n > 0) &&
@@ -59,4 +79,5 @@ function validateDefinition({ manifest, map, objectives }) {
   }
 }
 
-module.exports = { sides, instances, overrideFields, loadArtwork, validateDefinition, normalizeBalance };
+module.exports = { sides, instances, overrideFields, loadArtwork, validateDefinition, normalizeBalance,
+  validateIdentity, supportsRules, supportsRuleset };

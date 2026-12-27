@@ -30,29 +30,33 @@ function createRoomFormat(content, restore, { saveVersion = 1, historyVersion = 
     definition: definitionFor(content), saveVersion, historyVersion
   });
 
+  // A digest locates a candidate. Only the complete identity selects a reader.
+  // The organized Midway reader shares the content but has its own file pair.
+  function mismatch(room, versions = metadata, legacy = false) {
+    // Only a pre-account IC 004 file may omit the scenario altogether.
+    if (legacy && !Object.hasOwn(room, "scenario") && !Object.hasOwn(room, "players")) return;
+    if (!isDeepStrictEqual(room.scenario, metadata.scenario)) return "scenario";
+    if (legacy) return;
+    if (!isDeepStrictEqual(room.definition, metadata.definition)) return "definition";
+    if (room.saveVersion !== versions.saveVersion) return "saveVersion";
+    if (room.historyVersion !== versions.historyVersion) return "historyVersion";
+  }
+
   function recover(room, roomId) {
-    if (room?.id !== roomId || !Number.isFinite(room.activeAt)) throw new Error("Invalid room header");
+    if (!room || room.id !== roomId || !Number.isFinite(room.activeAt)) throw new Error("Invalid room header");
     // Missing *all* format markers denotes a pre-versioned file. Never fill
     // in partial or unknown versions by assuming today's content.
     const legacy = unversioned(room);
-    function check(field) {
-      const expected = metadata[field];
-      if (!isDeepStrictEqual(room[field], expected)) {
-        throw new Error("Incompatible " + field + ": saved " + JSON.stringify(room[field]) +
-          ", available " + JSON.stringify(expected));
-      }
-    }
-    if (legacy) {
-      // Only a pre-account IC 004 file may omit the scenario altogether.
-      if (Object.hasOwn(room, "scenario") || Object.hasOwn(room, "players")) check("scenario");
-    } else {
-      for (const field of Object.keys(metadata)) check(field);
+    const field = mismatch(room, metadata, legacy);
+    if (field) {
+      throw new Error("Incompatible " + field + ": saved " + JSON.stringify(room[field]) +
+        ", available " + JSON.stringify(metadata[field]));
     }
     restore(room, legacy);
     // Only upgrade in memory. Persist on the next normal write.
     return Object.assign(room, metadata);
   }
-  return { metadata, recover };
+  return Object.freeze({ metadata, recover, matches: (room, versions) => !mismatch(room, versions) });
 }
 
 module.exports = { createRoomFormat, definitionFor, roomMetadata, unversioned };

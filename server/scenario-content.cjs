@@ -181,6 +181,7 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
   assert.ok(Number.isSafeInteger(manifest.rulesVersion) && manifest.rulesVersion > 0, "Invalid rules version");
   const adapter = selectAdapter({ id, ruleset: manifest.ruleset, rulesVersion: manifest.rulesVersion });
   const { content } = adapter;
+  content.validateIdentity?.(manifest);
   const contentIds = new Set([id]);
   function register(contentId) {
     assert.match(contentId, identifier);

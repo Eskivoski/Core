@@ -29,13 +29,20 @@ function capture({ engine, sides }, { state, history }) {
   }));
   const flights = Object.values(state.flights).map(g => ({
     id: g.id, side: g.side, name: g.name, type: g.type, base: g.base, home: g.home, origin: g.origin,
+    ...(engine.draftMissions && g.transferDestination ? { transferDestination: g.transferDestination } : {}),
     count: g.count, initial: g.initial, state: g.state,
+    ...(engine.draftFlight ? { flightLevel: g.flightLevel ?? 0, maxSpeed: Boolean(g.maxSpeed) } : {}),
     pos: g.state === "air" ? engine.getPosition(g) : null,
     lostAt: g.lostAt, lostPosition: g.lostPosition,
-    serviceBlocked: g.state === "service" && state.bases[g.base].island && !state.bases[g.base].installations,
+    serviceBlocked: g.state === "service" && engine.serviceBlocked(state, state.bases[g.base]),
+    ...(engine.draftMissions ? { payload: g.payload, serviceAmmo: g.serviceAmmo, serviceRemaining: g.serviceRemaining,
+      launchPriority: g.launchPriority } : {}),
     until: g.until,
     airborne: g.elements.filter(e => e.status === "air").map(e => ({
-      pos: e.pos, heading: e.heading, fuel: e.fuel, count: e.count, kind: e.kind, engaged: Boolean(e.engagement)
+      pos: e.pos, heading: e.heading, fuel: e.fuel, count: e.count, kind: e.kind, engaged: Boolean(e.engagement),
+      ...(engine.draftMissions && e.ammo !== undefined ? { ammo: e.ammo } : {}),
+      ...(engine.draftFlight ? { level: e.level, levelTarget: e.levelTarget, levelChangeAt: e.levelChangeAt,
+        maxSpeed: Boolean(g.maxSpeed) } : {})
     })),
     heading: g.elements.find(e => e.status === "air")?.heading ?? 0
   }));
