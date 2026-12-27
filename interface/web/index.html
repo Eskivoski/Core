@@ -76,7 +76,7 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem}
 .map-head button{min-width:44px;min-height:44px;padding:calc(.48rem + 5px) .45rem}
 .map-shell:has(#map.zoomed) #zoom-out{color:var(--bright);background:var(--zoom-button);border-color:var(--muted)}
 .map-navigation button[aria-disabled=true]{color:var(--muted);background:var(--panel);cursor:default}
-.map-head button:focus-visible,.fleet .map-return:focus-visible{outline-offset:-3px}
+.map-head button:focus-visible{outline-offset:-3px}
 .map-directions,.map-zoom{display:flex;align-items:center;gap:3px}
 .map-directions button{display:grid;place-items:center;min-height:44px;padding:0;font:1.35rem Arial}
 #map-center svg,#zoom-reset svg{display:block;width:18px;height:18px;margin:auto;fill:none;stroke:currentColor;stroke-width:2}
@@ -91,11 +91,6 @@ main{width:100%;max-width:none;margin:0;padding:.45rem;gap:.45rem}
   .map-head,.map-navigation{row-gap:12px}
 }
 #map:focus-visible{outline:3px solid var(--map-ink);outline-offset:-3px}
-.fleet .map-return{min-height:44px;justify-content:center;color:var(--teal);grid-column:1/-1}
-.fleet .base-order{display:flex;flex-wrap:wrap;gap:.25rem;grid-column:1/-1}
-.fleet .base-order button{width:auto;min-width:44px;min-height:44px;justify-content:center}
-.fleet .base-order button[aria-disabled=true]{color:var(--muted)}
-.base-row .map-return + .base-toggle{grid-area:1/2}
 .urgent-report{display:flex;align-items:flex-start;gap:.45rem;margin:0 0 .45rem;padding:.42rem .5rem;border:1px solid var(--alert-border);border-left:3px solid var(--alert-accent);border-radius:4px;background:var(--alert-bg);color:var(--alert-text);font-size:.79rem;line-height:1.35}
 .urgent-report p{flex:1;min-width:0;overflow-wrap:anywhere}.urgent-report button{padding:0 .25rem;line-height:1.1;color:inherit;background:transparent;border-color:transparent}
 .search-coverage{padding:.3rem .6rem;background:var(--coverage-bg);color:var(--zoom-button);font-size:.75rem;border-top:1px solid var(--coverage-rule)}
@@ -546,18 +541,18 @@ canvas.placing-note{cursor:crosshair}
           </div>
         </div>
         <div class="map-directions" hidden>
-          <button type="button" data-pan="ArrowLeft" aria-label="Pan left" data-i18n-label="panLeft" data-i18n-title="panLeft">←</button>
-          <button type="button" data-pan="ArrowUp" aria-label="Pan up" data-i18n-label="panUp" data-i18n-title="panUp">↑</button>
-          <button type="button" data-pan="ArrowDown" aria-label="Pan down" data-i18n-label="panDown" data-i18n-title="panDown">↓</button>
-          <button type="button" data-pan="ArrowRight" aria-label="Pan right" data-i18n-label="panRight" data-i18n-title="panRight">→</button>
+          <button type="button" disabled aria-disabled="true" data-pan="ArrowLeft" aria-label="Pan left" data-i18n-label="panLeft" data-i18n-title="panLeft">←</button>
+          <button type="button" disabled aria-disabled="true" data-pan="ArrowUp" aria-label="Pan up" data-i18n-label="panUp" data-i18n-title="panUp">↑</button>
+          <button type="button" disabled aria-disabled="true" data-pan="ArrowDown" aria-label="Pan down" data-i18n-label="panDown" data-i18n-title="panDown">↓</button>
+          <button type="button" disabled aria-disabled="true" data-pan="ArrowRight" aria-label="Pan right" data-i18n-label="panRight" data-i18n-title="panRight">→</button>
         </div>
       </div>
     </div>
     <div class="controls chart-measure" hidden>
-      <button id="chart-measure" type="button" aria-haspopup="dialog" data-text="controlsMeasureHeading">Measure distances</button>
+      <button id="chart-measure" hidden disabled type="button" aria-haspopup="dialog" data-text="controlsMeasureHeading">Measure distances</button>
       <button id="chart-measure-clear" type="button" data-text="clearMeasurement" hidden>Clear measurement</button>
       <span id="chart-measure-result" class="small" role="status"></span>
-      <button id="historical-inset-open" type="button" aria-haspopup="dialog" aria-controls="historical-inset" data-text="historicalInset" hidden>Historical inset</button>
+      <button id="historical-inset-open" disabled type="button" aria-haspopup="dialog" aria-controls="historical-inset" data-text="historicalInset" hidden>Historical inset</button>
     </div>
     <div class="chart-body">
       <div class="map-viewport"><canvas id="map" width="900" height="497" role="img" tabindex="0" aria-describedby="map-view map-keys" aria-label="Operations map. Select units in the Units panel. Sightings appear in the Contacts panel." data-i18n-label="mapAria"></canvas>
@@ -659,8 +654,7 @@ canvas.placing-note{cursor:crosshair}
     <button id="tab-units" type="button" aria-controls="pane-units" aria-pressed="true" data-text="units">Units</button>
     <button id="tab-contacts" type="button" aria-controls="pane-contacts" aria-pressed="false" data-text="contacts">Contacts</button>
   </div>
-  <section id="pane-units" class="side-pane" aria-label="Units" data-i18n-label="units"><label class="small multi-label"><input type="checkbox" id="multi"> <span data-text="multiSelect">Multi-select</span></label><div id="fleet" class="fleet"></div>
-      <span id="fleet-order-status" class="small" role="status"></span></section>
+  <section id="pane-units" class="side-pane" aria-label="Units" data-i18n-label="units"><label class="small multi-label"><input type="checkbox" id="multi"> <span data-text="multiSelect">Multi-select</span></label><div id="fleet" class="fleet"></div></section>
   <section id="pane-contacts" class="side-pane" aria-label="Contacts" data-i18n-label="contacts" hidden><div id="contact-detail" class="contact-detail" hidden></div><div id="contacts" class="contacts"></div></section>
 
 </aside>
@@ -710,11 +704,6 @@ canvas.placing-note{cursor:crosshair}
   <form id="chart-point-form">
     <h2 id="chart-point-title"></h2>
     <p id="chart-point-hint" class="small"></p>
-    <fieldset id="chart-point-start" hidden>
-      <legend data-text="measurementStart">Start point</legend>
-      <label><span data-text="chartX">X (east)</span><input name="startX" type="number" inputmode="decimal" step="any" min="0"></label>
-      <label><span data-text="chartY">Y (south)</span><input name="startY" type="number" inputmode="decimal" step="any" min="0"></label>
-    </fieldset>
     <fieldset>
       <legend id="chart-point-end-label"></legend>
       <label><span data-text="chartX">X (east)</span><input name="x" type="number" inputmode="decimal" step="any" min="0" required autofocus></label>

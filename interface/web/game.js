@@ -4,7 +4,6 @@
   const M = Midway;
   const { tr, groupName, contactName, unitName, setLanguage, getLanguage } = MidwayText;
   const $ = id => document.getElementById(id);
-  const extendedMapControls = false;
   const canvas = $("map");
   const ctx = canvas.getContext("2d");
   const baseOf = side => side === "us" ? "yorktown" : "akagi";
@@ -438,7 +437,6 @@
   function init(view) {
     chart = MidwayChart.create(room.scenario?.id, MidwayUnitConfiguration.map);
     historicalInsetDialog.close();
-    historicalInsetButton.hidden = !extendedMapControls || !historicalInset;
     game = view;
     clearMapStatus();
     resetChat();
@@ -625,9 +623,7 @@
       ? fleetOrder.map(id => finalFrame.ships.find(b => b.id === id))
       : replay ? replay.ships.filter(visibleSide) : fleetOrder.map(id => game.bases[id]);
     let fleetMarkup = "";
-    const mapReturn = id => extendedMapControls && selection.size === 1 && selection.has(id)
-      ? '<button type="button" class="map-return" data-key="return-map" aria-controls="map">' + esc(tr("backToMap")) + '</button>' : "";
-    for (const [index, b] of ships.entries()) {
+    for (const b of ships) {
       const list = active.filter(g => g.base === b.id);
       const stateTime = replay?.time ?? game.time;
       const unavailable = !M.facility(replay || game, b);
@@ -638,17 +634,9 @@
       fleetMarkup += '<div class="base-row"' + (replay ? "" : ' draggable="true" data-base="' + esc(b.id) + '"') + '><button type="button" class="base-button' + (b.island ? " land-marker" : "") + '" data-faction="' + b.side + '"' + panelStyle(b) + ' data-key="' + esc(b.id) + '" aria-pressed="' + selection.has(b.id) +
         '"><span class="unit-label">' + counterMarkup(b, shipIcon(b.kind, b.id)) + '<span class="base-name">' +
         esc(unitName(b.name)) + '</span></span><span class="state' + (b.hp <= 0 ? ' danger' : '') + '">' + desc + '</span></button>';
-      fleetMarkup += mapReturn(b.id);
       const rosterLabel = list.length + (show ? " −" : " +");
       fleetMarkup += '<button type="button" data-key="expand-' + esc(b.id) + '" class="base-toggle" aria-expanded="' + show +
         '" aria-label="' + esc(rosterLabel + " · " + tr(show ? "collapseGroups" : "expandGroups", b.name)) + '">' + rosterLabel + '</button>';
-      if (extendedMapControls && !replay && selection.size === 1 && selection.has(b.id) && ships.length > 1) {
-        const move = (direction, key, limit) => '<button type="button" data-key="reorder-' + (direction < 0 ? "up" : "down") +
-          '" aria-disabled="' + limit + '" aria-label="' + esc(tr(key, unitName(b.name))) + '">' +
-          (direction < 0 ? "↑" : "↓") + '</button>';
-        fleetMarkup += '<div class="base-order">' + move(-1, "baseMoveUp", index === 0) +
-          move(1, "baseMoveDown", index === ships.length - 1) + '</div>';
-      }
       fleetMarkup += '</div>';
       if (!show) continue;
       for (const g of list) {
@@ -658,7 +646,6 @@
         fleetMarkup += '<button type="button" class="flight-button" data-faction="' + g.side + '"' + panelStyle(g) + ' data-key="' + esc(g.id) + '" aria-pressed="' + selection.has(g.id) +
           '"><span class="group-name unit-label">' + counterMarkup(g, g.type) + '<span class="flight-name">' + esc(groupName(g.name)) + waveLabel + '</span></span><span class="state' +
           (state === tr("returnCritical") || state === tr("noRecoveryBase") || g.state === "lost" ? " danger" : "") + '">' + g.count + "/" + g.initial + " · " + esc(state) + "</span></button>";
-        fleetMarkup += mapReturn(g.id);
       }
     }
     if (!draggedBase) updateHTML($("fleet"), fleetMarkup);
@@ -1175,7 +1162,7 @@
       } else {
         title = g ? groupName(g.name) : unitName(selected?.name) || tr("deployment");
         detail = tr(game.human === "us" ? "sectorEast" : "sectorWest", zone.inner, zone.outer);
-        if (extendedMapControls && canDeploy(selected)) commands.push(action("deploy-coordinates", "deployCoordinates"));
+
       }
       addSearchControls();
       if (mode) commands.push(action("back"));
@@ -3495,7 +3482,6 @@
       return;
     }
     if (key === "waypoint-coordinates" && (routeMode() || searchMode())) return openChartPoint("waypoint", trigger);
-    if (key === "deploy-coordinates") return openChartPoint("deploy", trigger);
     if (key === "patrol-coordinates") return openChartPoint(mode, trigger);
     if (key === "organization") return openOrganization();
     if (key === "noteLoss") {
@@ -3630,21 +3616,19 @@
     statusTimer = setTimeout(() => {
       const view = describeMap();
       if (!view) return;
-      const { result, returning, perspective } = pendingStatus;
-      // Back to map moves focus to the canvas, which already describes the view.
+      const { result, perspective } = pendingStatus;
       if (perspective) mapStatus.textContent = $("map-mode").textContent;
-      else if (returning) mapStatus.textContent = tr(result);
       else mapStatus.textContent = result ? tr(result) + " · " + view : view;
       pendingStatus = null;
       statusTimer = setTimeout(clearMapStatus, 4000);
     }, 200);
   }
 
-  function confirmMap(result, { returning, perspective, wheel } = {}) {
+  function confirmMap(result, { perspective, wheel } = {}) {
     clearMapStatus();
     if (!game || leaving) return;
-    if (returning || perspective || (!wheel && !heldKey)) describeMap();
-    pendingStatus = { result, returning, perspective };
+    if (perspective || (!wheel && !heldKey)) describeMap();
+    pendingStatus = { result, perspective };
     scheduleMapStatus();
   }
 
@@ -3683,10 +3667,6 @@
   }
 
   const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-  const panButtons = document.querySelectorAll("[data-pan]");
-  document.querySelector(".map-directions").hidden = !extendedMapControls;
-  for (const button of panButtons) button.disabled = !extendedMapControls;
-
   // Use only markers projected for this frame and perspective. Their anchors
   // survive clipping and displacement, even when the counter is off screen.
   function selectedAnchor() {
@@ -3702,15 +3682,9 @@
   }
 
   function updateMapNavigation() {
-    const bounds = viewport.cameraBounds(projection().scale);
-    const disable = (button, disabled) => {
-      if (button.ariaDisabled !== String(disabled)) button.ariaDisabled = String(disabled);
-    };
-    for (const button of panButtons) {
-      const [x, y] = directions[button.dataset.pan];
-      disable(button, !extendedMapControls || camera.zoom === 1 || (x ? camera.x * x <= -bounds.x : camera.y * y <= -bounds.y));
-    }
-    disable($("map-center"), camera.zoom === 1 || !selectedAnchor());
+    const center = $("map-center");
+    const disabled = String(camera.zoom === 1 || !selectedAnchor());
+    if (center.ariaDisabled !== disabled) center.ariaDisabled = disabled;
   }
 
   function panMap(key) {
@@ -3723,18 +3697,18 @@
     confirmMap(camera.x === before.x && camera.y === before.y ? "chartLimit" : "chartMoved");
   }
 
-  function centerUnit(returning = false) {
+  function centerUnit() {
     // Selection may have changed since the last animation frame.
     renderMap();
     const anchor = selectedAnchor();
-    if (!anchor) return confirmMap("chartNoCenter", { returning });
-    if (camera.zoom === 1) return confirmMap(returning ? "chartBack" : null, { returning });
+    if (!anchor) return confirmMap("chartNoCenter");
+    if (camera.zoom === 1) return confirmMap();
     const pos = mapPosition(anchor);
     const x = M.MAP.width / 2 - pos.x, y = M.MAP.height / 2 - pos.y;
     viewport.moveCamera(x, y);
     renderMap();
     const centered = Math.abs(camera.x - x) < 1e-6 && Math.abs(camera.y - y) < 1e-6;
-    confirmMap(centered ? "chartCentered" : "chartClamped", { returning });
+    confirmMap(centered ? "chartCentered" : "chartClamped");
   }
 
   function navigateMap(event) {
@@ -3751,8 +3725,7 @@
 
   canvas.addEventListener("keydown", navigateMap);
   document.querySelector(".map-navigation").addEventListener("keydown", navigateMap);
-  for (const button of panButtons) button.addEventListener("click", () => !button.disabled && panMap(button.dataset.pan));
-  $("map-center").addEventListener("click", () => centerUnit());
+  $("map-center").addEventListener("click", centerUnit);
   $("zoom-reset").addEventListener("click", () => {
     resetZoom();
     confirmMap();
@@ -3788,33 +3761,21 @@
   const chartPoint = $("chart-point");
   const pointForm = $("chart-point-form");
   const pointFields = pointForm.elements;
-  const pointStart = $("chart-point-start");
   const pointError = $("chart-point-error");
   const pointSubmit = $("chart-point-submit");
-  const measureButton = $("chart-measure");
   const measureClear = $("chart-measure-clear");
   const historicalInset = MidwayUnitConfiguration.historicalInset;
   const historicalInsetDialog = $("historical-inset");
-  const historicalInsetButton = $("historical-inset-open");
-  const measurementBar = measureButton.parentElement;
+  const measurementBar = measureClear.parentElement;
   // Keep the pointer measurement in the desktop header.
-  if (!extendedMapControls) {
-    $("map-mode").after(measurementBar);
-    measurementBar.addEventListener("keydown", navigateMap);
-  }
-  measureButton.hidden = !extendedMapControls;
-  measureButton.disabled = historicalInsetButton.disabled = !extendedMapControls;
-  historicalInsetButton.addEventListener("click", () => {
-    if (!extendedMapControls || !historicalInset) return;
-    $("historical-inset-image").src = historicalInset.image;
-    historicalInsetDialog.showModal();
-  });
+  $("map-mode").after(measurementBar);
+  measurementBar.addEventListener("keydown", navigateMap);
   window.addEventListener("pagehide", () => historicalInsetDialog.close());
   let pointRequest = null;
 
   function updateMeasurement() {
     const complete = measure && measurePointer === null;
-    if (!extendedMapControls) measurementBar.hidden = !complete;
+    measurementBar.hidden = !complete;
     measureClear.hidden = !complete;
     const label = complete
       ? tr("mapScale", M.distance(...measure).toLocaleString(getLanguage(), {
@@ -3825,49 +3786,44 @@
   }
 
   function clearMeasurement() {
-    if (document.activeElement === measureClear) (measureButton.disabled ? canvas : measureButton).focus({ preventScroll: true });
+    if (document.activeElement === measureClear) canvas.focus({ preventScroll: true });
     measure = measurePointer = null;
     updateMeasurement();
     renderMap();
   }
 
   function openChartPoint(kind, trigger) {
-    if (!extendedMapControls && (kind === "measure" || kind === "deploy")) return;
     if (!game || chartPoint.open) return;
-    const measuring = kind === "measure";
-    const title = { measure: "controlsMeasureHeading", waypoint: "waypointCoordinates", deploy: "deployCoordinates",
-      bearing: "bearing", heading: "heading" }[kind];
+    const title = { waypoint: "waypointCoordinates", bearing: "bearing", heading: "heading" }[kind];
     const unit = game.bases[first()] ?? game.flights[first()];
     const center = mapPosition({ x: canvas.width / 2, y: canvas.height / 2 });
     const patrol = unit?.opening && M.patrolStart(unit);
     const projected = selectedAnchor();
-    const anchor = (measuring && measure?.[0]) || patrol?.pos || unit?.pos ||
+    const anchor = patrol?.pos || unit?.pos ||
       (projected && mapPosition(projected)) || center;
-    const point = measuring ? measure?.[1] ?? center : kind === "heading" ? patrol.aim :
+    const point = kind === "heading" ? patrol.aim :
       kind === "waypoint" ? draft.at(-1) ?? anchor : anchor;
     pointRequest = { kind, phase: game.phase, roomId, epoch: room?.epoch, mode,
       selection: [...selection], trigger: trigger?.dataset.key };
     $("chart-point-title").textContent = tr(title);
     $("chart-point-hint").textContent = tr("chartCoordinateHint", M.MAP.width, M.MAP.height);
     const meeting = kind === "waypoint" && navalFormationMode() && !navalWithdrawalMode() && !draft.length;
-    $("chart-point-end-label").textContent = tr(measuring ? "measurementEnd" : meeting ? "navalMeetingPoint" : "chartPoint");
-    pointSubmit.textContent = tr(measuring ? "measureApply" : kind === "waypoint" ? "waypointAdd" : "applyCoordinates");
-    pointStart.hidden = pointStart.disabled = !measuring;
+    $("chart-point-end-label").textContent = tr(meeting ? "navalMeetingPoint" : "chartPoint");
+    pointSubmit.textContent = tr(kind === "waypoint" ? "waypointAdd" : "applyCoordinates");
     for (const [field, value, max] of [
-      [pointFields.startX, anchor.x, M.MAP.width], [pointFields.startY, anchor.y, M.MAP.height],
       [pointFields.x, point.x, M.MAP.width], [pointFields.y, point.y, M.MAP.height]
     ]) {
       field.max = max;
       field.required = true;
       field.value = Math.max(0, Math.min(max, Number(value.toFixed(3))));
     }
-    // Deployment and patrol changes require a deliberately chosen point.
-    if (!measuring && kind !== "waypoint") pointFields.x.value = pointFields.y.value = "";
+    // Patrol changes require a deliberately chosen point.
+    if (kind !== "waypoint") pointFields.x.value = pointFields.y.value = "";
     pointError.textContent = "";
     pointSubmit.disabled = false;
     $("chart-point-cancel").disabled = false;
     chartPoint.showModal();
-    (measuring ? pointFields.startX : pointFields.x).focus();
+    pointFields.x.focus();
   }
 
   function closeChartPoint(restore = true) {
@@ -3876,21 +3832,19 @@
     pointRequest = null;
     chartPoint.close();
     if (!restore || leaving) return;
-    const trigger = request.kind === "measure" ? measureButton :
-      [...$("actions").querySelectorAll("button")].find(button => button.dataset.key === request.trigger);
+    const trigger = [...$("actions").querySelectorAll("button")].find(button => button.dataset.key === request.trigger);
     if (trigger?.getClientRects().length && !trigger.closest("[inert]") && !trigger.disabled) trigger.focus();
     else if (!$("game-area").hidden) canvas.focus();
   }
 
   function checkChartPoint() {
     const request = pointRequest;
-    if (!request || request.kind === "measure") return;
+    if (!request) return;
     if (!connected || room?.playSession?.status === "warning" || replayFrame() || request.phase !== game.phase || request.roomId !== roomId || request.epoch !== room?.epoch ||
         request.mode !== mode || request.selection.length !== selection.size ||
         request.selection.some(id => !selection.has(id)) || $("actions").inert && !busy) closeChartPoint();
   }
 
-  measureButton.addEventListener("click", () => openChartPoint("measure"));
   measureClear.addEventListener("click", clearMeasurement);
   $("chart-point-cancel").addEventListener("click", () => closeChartPoint());
   chartPoint.addEventListener("cancel", event => {
@@ -3908,32 +3862,19 @@
     const point = { x: pointFields.x.valueAsNumber, y: pointFields.y.valueAsNumber };
     if (!M.inMap(point)) return;
     const { kind } = request;
-    if (kind === "measure") {
-      const start = { x: pointFields.startX.valueAsNumber, y: pointFields.startY.valueAsNumber };
-      if (!M.inMap(start)) return;
-      measurePointer = null;
-      measure = [start, point];
-      closeChartPoint();
-      updateMeasurement();
-      renderMap();
-      return;
-    }
     if (kind === "waypoint") {
       closeChartPoint();
       addWaypoint(point, true);
       return;
     }
-    const deploy = kind === "deploy";
-    const unit = deploy ? game.bases[first()] : game.flights[first()];
-    const valid = deploy ? canDeploy(unit) && M.inZone(unit.side, point) :
-      unit?.opening && M.setOpeningPatrol(game, { ...unit, opening: { ...unit.opening } }, kind, point);
+    const unit = game.flights[first()];
+    const valid = unit?.opening && M.setOpeningPatrol(game, { ...unit, opening: { ...unit.opening } }, kind, point);
     if (!valid) {
-      pointError.textContent = tr(deploy ? "deployWithinZone" : "chartInvalidPatrol");
+      pointError.textContent = tr("chartInvalidPatrol");
       return;
     }
     pointSubmit.disabled = $("chart-point-cancel").disabled = true;
-    const accepted = await remote(deploy ? { kind: "deploy", id: unit.id, pos: point } :
-      { kind: "patrolSetup", id: unit.id, field: kind, pos: point });
+    const accepted = await remote({ kind: "patrolSetup", id: unit.id, field: kind, pos: point });
     if (pointRequest !== request) return;
     pointSubmit.disabled = $("chart-point-cancel").disabled = false;
     if (!accepted) {
@@ -3942,11 +3883,10 @@
       return;
     }
     closeChartPoint();
-    if (!deploy) mode = null;
-    notice = deploy ? message("shipDeployed", unit.name) :
-      message(kind === "bearing" ? "patrolPositionSet" : "patrolHeadingSet");
+    mode = null;
+    notice = message(kind === "bearing" ? "patrolPositionSet" : "patrolHeadingSet");
     renderPanels();
-    if (!deploy && document.activeElement === document.body) {
+    if (document.activeElement === document.body) {
       $("actions").querySelector('[data-key="' + kind + '"]')?.focus();
     }
   });
@@ -4205,21 +4145,7 @@
     const b = event.target.closest("button[data-key]");
     if (!b) return;
     const key = b.dataset.key;
-    if (key === "return-map") {
-      centerUnit(true);
-      canvas.focus({ preventScroll: true });
-      canvas.scrollIntoView({ block: "center" });
-    } else if (key === "reorder-up" || key === "reorder-down") {
-      const row = b.closest(".base-row");
-      const index = fleetOrder.indexOf(row.dataset.base);
-      const target = index + (key === "reorder-up" ? -1 : 1);
-      if (replayFrame() || draggedBase || b.ariaDisabled === "true" || index < 0 || !fleetOrder[target]) return;
-      [fleetOrder[index], fleetOrder[target]] = [fleetOrder[target], fleetOrder[index]];
-      renderPanels();
-      $("fleet-order-status").textContent = tr("baseMoved", unitName(game.bases[row.dataset.base].name),
-        target + 1, fleetOrder.length);
-      document.activeElement?.scrollIntoView({ block: "nearest" });
-    } else if (key.startsWith("expand-")) {
+    if (key.startsWith("expand-")) {
       const id = key.slice(7);
       if (expanded.has(id)) expanded.delete(id);
       else expanded.add(id);
