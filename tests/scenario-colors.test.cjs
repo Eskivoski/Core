@@ -73,6 +73,11 @@ test("Scenario palettes change independently of the save definition", options, t
     data.standard.ocean = "#010203";
     data.strong.reef.fill = "#abc";
     data.canvas.radar = "#abc8";
+    data.counterPalettes = {
+      usAir: { face: "#102e48", ink: "#f0f5f2" },
+      jpAir: { face: "#123d38", ink: "#f0f5f2" },
+      surface: { face: "#f2ecdc", ink: "#193446" }
+    };
   });
   const changed = load();
   assert.deepEqual(changed.format.metadata, original.format.metadata);
@@ -81,6 +86,7 @@ test("Scenario palettes change independently of the save definition", options, t
   assert.equal(colors.standard.ocean, "#010203");
   assert.equal(colors.strong.reef.fill, "#abc");
   assert.equal(colors.canvas.radar, "#abc8");
+  assert.equal(colors.counterPalettes.jpAir.face, "#123d38");
 });
 
 test("Missing palettes, foreign scenario IDs and CSS expressions are rejected before serving", options, t => {
@@ -114,9 +120,14 @@ test("Chrome paints model colors and both chart palettes from a private Library"
       data.ui.bg = "#203040";
       data.standard.ocean = "#010203";
       data.strong.ocean = "#050607";
+      data.counterPalettes = {
+        usAir: { face: "#102e48", ink: "#f0f5f2" },
+        jpAir: { face: "#123d38", ink: "#f0f5f2" },
+        surface: { face: "#801234", ink: "#fedeab" }
+      };
     });
     edit("units/naval/yorktown.json", unit => {
-      unit.colors = { face: "#801234", ink: "#fedeab", map: "#391235", panel: "#abcdef" };
+      unit.colors = { face: "#010203", ink: "#ffffff", map: "#391235", panel: "#abcdef" };
     });
     const server = await localServer(t, { prepare({ root: dir }) {
       const catalogFile = path.join(dir, "catalog.json");

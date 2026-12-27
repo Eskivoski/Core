@@ -28,13 +28,15 @@ test("E11 mirrors resolved counters, sides, source order and safe static images 
     assert.deepEqual(model.bases.map(b => b.id), bases.map(b => b.id));
     assert.deepEqual(model.groups.map(g => g.id), roster.map(g => g.id));
     const { defaults, profiles } = JSON.parse(read(path.join(source, "units/visual-profiles.json")));
+    const palettes = naval && JSON.parse(read(path.join(source, "scenarios", id, "colors.json"))).counterPalettes;
     for (const [index, group] of model.groups.entries()) {
       const entry = roster[index];
       const { affiliation, designation, profileId = defaults[affiliation] } = entry.historical;
       const model = entry.typeId.split(".").pop() + ".json";
-      const { face, ink } = JSON.parse(read(path.join(source, "units/air", model))).colors ?? profiles[profileId];
       const { id, typeId, base, count, demoCount } = entry;
       const side = bases.find(b => b.id === base).side;
+      const { face, ink } = palettes?.[side === "jp" ? "jpAir" : "usAir"] ||
+        (JSON.parse(read(path.join(source, "units/air", model))).colors ?? profiles[profileId]);
       const { label, silhouette } = group;
       assert.deepEqual(group, { id, typeId, base, side, affiliation, designation, label, face, ink, silhouette,
         ...(naval ? { count } : {}), ...(demoCount === undefined ? {} : { demoCount }) });
@@ -57,6 +59,7 @@ test("E11 reads a private revision without passing Library markup, paths or addi
   const out = fs.mkdtempSync(path.join(root, "Export "));
   const label = 'A & B </script><script>window.injected=true</script> "試"';
   edit(dir, "units/air/wildcat.json", unit => { unit.label = label; unit.privateNote = "EXCLUDED"; });
+  edit(dir, `scenarios/${midway}/colors.json`, data => { delete data.counterPalettes; });
   edit(dir, deployment(midway), data => {
     data.groups.find(g => g.id === "yorktown-wildcat-1").historical.profileId = "us-army-air";
   });

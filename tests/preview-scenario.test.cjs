@@ -10,6 +10,11 @@ const { library, midway, temporary } = require("./scenario-fixture.cjs");
 
 const core = path.resolve(__dirname, "..");
 const m04 = path.resolve(process.env.M04_LIBRARY_DIR || library);
+const theme = path.join(m04, "scenarios/midway-1942/colors.json");
+const { face, ink } = (fs.existsSync(theme) && require(theme).counterPalettes?.usAir) ||
+  require(path.join(m04, "units/air/wildcat.json")).colors;
+const cssRGB = hex => "rgb(" + hex.slice(1).match(/../g).map(pair => parseInt(pair, 16)).join(", ") + ")";
+const wildcatColors = "--face:" + face + ";--ink:" + ink;
 const draft = "design-midway-preview";
 const focusUnit = "yorktown-wildcat-1";
 const evidence = process.env.E04_OUTPUT;
@@ -95,7 +100,7 @@ test("original, E02 draft and one reassignment follow the Core definition and E0
   assert.ok(draftHtml.includes(draft + ".deployment"));
   assert.ok(draftHtml.includes("ww2-pacific.wildcat"));
   assert.ok(draftHtml.includes("us-navy-air"));
-  assert.ok(draftHtml.includes("--face:#123353;--ink:#fffaf0"));
+  assert.ok(draftHtml.includes(wildcatColors));
   assert.ok(!draftHtml.includes(source));
 
   edit(deploymentFile(source, draft), data => {
@@ -120,7 +125,7 @@ test("original, E02 draft and one reassignment follow the Core definition and E0
   assert.match(card, /Historical designation<\/dt><dd>VF-3/);
   assert.match(card, /Historical affiliation<\/dt><dd><code>us-navy-air/);
   assert.match(card, /Initial assignment<\/dt><dd>Midway \(<code>midway<\/code>\)/);
-  assert.match(card, /--face:#123353;--ink:#fffaf0/);
+  assert.ok(card.includes(wildcatColors));
 
   for (const file of [original, copy, changed]) saveEvidence(file);
   if (evidence) {
@@ -227,8 +232,8 @@ test("the local preview supports offline unit lookup on desktop and a touch view
           const box = counter.querySelector("path").getBBox();
           return { face: css.backgroundColor, ink: css.color, width: box.width, height: box.height };
         });
-        assert.equal(sample.face, "rgb(18, 51, 83)");
-        assert.equal(sample.ink, "rgb(255, 250, 240)");
+        assert.equal(sample.face, cssRGB(face));
+        assert.equal(sample.ink, cssRGB(ink));
         assert.ok(sample.width > 0 && sample.height > 0);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
         const trace = first.locator("summary");

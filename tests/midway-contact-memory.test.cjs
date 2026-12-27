@@ -7,7 +7,8 @@ const path = require("node:path");
 const { test } = require("node:test");
 const v8 = require("node:v8");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
-const { copyMidwayContent, fixture, localServer, midway, temporary } = require("./scenario-fixture.cjs");
+const { library, copyMidwayContent, fixture, localServer, midway, temporary } = require("./scenario-fixture.cjs");
+const contactColors = require(path.join(library, 'scenarios/midway-1942/colors.json')).contacts;
 
 function configure(root, contactMemoryMinutes) {
   const file = path.join(root, "scenarios", midway, "deployment/balance.json");
@@ -177,7 +178,7 @@ test("Both seats see anchored naval counters with reported silhouettes, independ
           assert.ok(c.anchored);
           assert.ok(Math.abs(c.bounds.width - 46) < .001 && Math.abs(c.bounds.height - 46) < .001);
           assert.ok(Math.hypot(c.bounds.x + 23 - c.p.x, c.bounds.y + 23 - c.p.y) < .001);
-          assert.equal(c.palette.ink, side === "us" ? "#872e21" : "#123353");
+          assert.equal(c.palette.ink, contactColors[side === "us" ? "jp" : "us"].ink);
           if (i) assert.ok(c.opacity < cards[i - 1].opacity && c.saturation < cards[i - 1].saturation);
           if (i !== 3) assert.doesNotMatch(c.name, /Akagi|Yorktown|Tone/);
         }

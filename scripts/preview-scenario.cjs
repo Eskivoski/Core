@@ -3,6 +3,7 @@
 const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const { displayCounterProfile } = require("../server/adapters/midway-1942/counters.cjs");
 const { load } = require("./scenario-comparison.cjs");
 const { loadAir, renderAir } = require("./preview-historical-air.cjs");
 
@@ -112,7 +113,8 @@ function collectRosters({ scenario, initial }) {
           label: labelOrId(type.label, unit.id),
           kind: labelOrId(type.kind, "surface"), count: isAircraft ? unit.count : 1,
           assignment, assignmentLabel: isAircraft ? labelOrId(bases[assignment].name, assignment) : undefined,
-          counter, silhouetteKey: type.kind === "island" ? "island" : type.key
+          counter: counter && { ...counter, profile: displayCounterProfile(scenario, counter) },
+          silhouetteKey: type.kind === "island" ? "island" : type.key
         };
       });
       // Merge mode/host combinations that have the same roster, regardless of opening orders.

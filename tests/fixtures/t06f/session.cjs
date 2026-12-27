@@ -143,7 +143,7 @@ async function setup(t, options) {
   const silhouette = scenario.artwork[wildcat.key];
   assert.ok(read(wildcat.silhouette).includes('d="' + silhouette + '"'));
   const profileId = profiles.defaults["us-navy-air"];
-  const { face, ink } = wildcat.colors ?? profiles.profiles[profileId];
+  const { face, ink } = scenario.colors?.counterPalettes?.usAir ?? wildcat.colors ?? profiles.profiles[profileId];
   return { seats, api, origin: server.origin, url: server.origin + "/pilot/partida/" + id + "?scenarioId=" + midway,
     profile: { id: profileId, face, ink }, silhouette, sha256: definitionFor(scenario).sha256 };
 }

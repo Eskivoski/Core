@@ -7,6 +7,7 @@ const { test } = require("node:test");
 const v8 = require("node:v8");
 const { openRoom, pair } = require("./fixtures/g01/midway.cjs");
 const { chartFlightFields, library } = require("./scenario-fixture.cjs");
+const contactColors = require(path.join(library, 'scenarios/midway-1942/colors.json')).contacts;
 const { createCatalog } = require("../server/scenario-catalog.cjs");
 const { serverOperations } = require("../scripts/measure-midway-rooms.cjs");
 
@@ -154,7 +155,7 @@ test("Air counts follow the chart scale while wave badges and individual selecti
           await preview.waitFor({ timeout: 3000 });
           assert.equal(await preview.locator(".preview-row svg.air").count(), 3);
           assert.equal(new Set(await preview.locator(".preview-row span").allTextContents()).size, 3);
-          assert.equal(await preview.evaluate(el => el.style.getPropertyValue("--ink")), side === "jp" ? "#872e21" : "#123353");
+          assert.equal(await preview.evaluate(el => el.style.getPropertyValue("--ink")), contactColors[side].ink);
           if (!replay) assert.match(await preview.innerText(), /Strike wave 3/);
           if (output) await page.locator(".map-viewport").screenshot({
             path: path.join(output, [replay ? "replay" : "live", side, "air-preview.png"].join("-"))

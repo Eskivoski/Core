@@ -6,7 +6,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const v8 = require("node:v8");
-const { fixture, midway } = require("./scenario-fixture.cjs");
+const { library, fixture, midway } = require("./scenario-fixture.cjs");
+const contactColors = require(path.join(library, 'scenarios/midway-1942/colors.json')).contacts;
 
 test("Mouse previews follow only the current seat's plotted intelligence without intercepting clicks",
   { skip: !process.env.CHROME_BIN }, async t => {
@@ -97,7 +98,7 @@ test("Mouse previews follow only the current seat's plotted intelligence without
       assert.deepEqual(await preview.locator(".preview-row span").allTextContents(),
         [us ? "Akagi" : "Yorktown", "Portaaviones", "Buque"]);
       assert.deepEqual(await preview.locator("small").allTextContents(), ["93%", "57%", "17%"]);
-      assert.equal(await preview.evaluate(el => el.style.getPropertyValue("--ink")), us ? "#872e21" : "#123353");
+      assert.equal(await preview.evaluate(el => el.style.getPropertyValue("--ink")), contactColors[us ? "jp" : "us"].ink);
       assert.doesNotMatch(await preview.innerHTML(), /Expired|Distant|Kaga|Enterprise|Tone|Hornet|TF |Oleada/i);
       const opacities = await preview.locator("svg").evaluateAll(icons => icons.map(s => Number(getComputedStyle(s).opacity)));
       assert.ok(opacities[0] > opacities[1] && opacities[1] > opacities[2]);

@@ -38,7 +38,16 @@ function resolveColors(data, manifest) {
     choice`);
     palette(data.contrast, `sea land coast ink muted paper card line accent selected cartography focus`);
   } else {
-    fields(data, "schemaVersion scenarioId ui canvas standard strong contacts");
+    const counterPalettes = Object.hasOwn(data, "counterPalettes");
+    fields(data, "schemaVersion scenarioId ui canvas standard strong contacts" +
+      (counterPalettes ? " counterPalettes" : ""));
+    if (counterPalettes) {
+      fields(data.counterPalettes, "usAir jpAir surface");
+      for (const [id, colors] of Object.entries(data.counterPalettes)) {
+        fields(colors, "face ink");
+        counterPalette(id, colors);
+      }
+    }
     palette(data.ui, `bg panel ocean map-ink border text muted teal gold red us jp land us-panel jp-panel selection
     panel-selection button button-active primary-ink primary-hover log-rule flight-rule scrollbar icon
     icon-detail report-result report-loss filter-active bright stale urgent-note follow-line follow-text
