@@ -69,7 +69,9 @@ commits and protect the external digest.
   Library. The builder checks deployment type IDs, the Midway data
   references, each silhouette, the shared carrier shape and the shared
   `units/visual-profiles.json` file. That file stays byte-identical,
-  including its unused palette entries. Unused unit files and their
+  including profile references for unused models. The scenario palette
+  travels in `scenarios/midway-1942/colors.json` and unit palettes travel
+  inside the selected model files. Unused unit files and their
   artwork stay out. Both definitions must match the source manifest and
   the same reviewed release below. Each runtime contains one definition.
   Retain the matching Library separately for older saves. The standalone

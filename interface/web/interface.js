@@ -253,14 +253,14 @@ const EskivoskiInterface = (() => {
     return groups;
   }
 
-  function paintMeasure(measure, t, { line, caption, label, language }) {
+  function paintMeasure(measure, t, { line, caption, label, language, color }) {
     if (!measure) return;
     const [start, end] = measure;
-    line(measure, t, "#704725", true);
+    line(measure, t, color, true);
     const mid = t.to({ x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 });
     const amount = new Intl.NumberFormat(language, { maximumFractionDigits: 1, minimumFractionDigits: 1 })
       .format(distance(start, end));
-    caption(label(amount), { x: mid.x + 6, y: mid.y - 8 }, "#704725", 13);
+    caption(label(amount), { x: mid.x + 6, y: mid.y - 8 }, color, 13);
   }
 
   return { createMapViewport, mapScaleBar, mapSymbolMetrics, midwayVisualGroups, hoverContacts, paintMeasure };
@@ -270,18 +270,6 @@ const EskivoskiInterface = (() => {
 // viewport still owns the screen transform and the game owns all distances.
 const MidwayChart = (() => {
   const radians = Math.PI / 180;
-  const standard = {
-    ocean: "#bddbea", grid: "rgba(54, 100, 125, .32)", frame: "#8eaab7", coordinate: "#365666", name: "#634a2e",
-    reef: { fill: "#d6e8df", stroke: "#719798" },
-    lagoon: { fill: "#c2dfe8", stroke: "#84a6a8" },
-    land: { fill: "#d6ddb0", stroke: "#718676" }
-  };
-  const strong = {
-    ocean: "#e1f1f8", grid: "rgba(34, 79, 99, .56)", frame: "#496978", coordinate: "#102d38", name: "#43290e",
-    reef: { fill: "#d6e8df", stroke: "#375858" },
-    lagoon: { fill: "#c2dfe8", stroke: "#365b5c" },
-    land: { fill: "#d6ddb0", stroke: "#425645" }
-  };
 
   // B01 shipped in Core before Library had chart data. This snapshot belongs
   // only to these two released definitions. Never borrow the active map or
@@ -457,7 +445,7 @@ const MidwayChart = (() => {
       height: m.actualBoundingBoxAscent + m.actualBoundingBoxDescent + 2 * halo };
   }
 
-  function nameStyle(ctx, centered, colors = standard) {
+  function nameStyle(ctx, centered, colors) {
     ctx.font = "bold 14px Arial";
     ctx.textAlign = centered ? "center" : "left";
     ctx.textBaseline = "alphabetic";
@@ -476,7 +464,7 @@ const MidwayChart = (() => {
     return { x: left, y: top, width: right - left, height: bottom - top };
   }
 
-  function create(scenarioId, map) {
+  function create(scenarioId, map, colors = MidwayUnitConfiguration.colors) {
     if (!scenarioId || !map) return null;
     const chart = Object.hasOwn(map, "chart") ? map.chart : previousChart(scenarioId);
     if (!chart) return null;
@@ -536,7 +524,7 @@ const MidwayChart = (() => {
       const x = compact ? p.x : p.x + 9;
       const y = p.y + (compact ? 36 : detail ? top * t.scale - 5 : -7);
       ctx.save();
-      nameStyle(ctx, compact);
+      nameStyle(ctx, compact, colors.standard);
       const ink = textBox(ctx, label, x, y);
       ctx.restore();
       // Standalone paint reports clipped ink. Interactive layout requires a
@@ -548,7 +536,7 @@ const MidwayChart = (() => {
         name.y += nameBox.y - ink.y;
       }
       return { nameBox, draw: (blocked, highContrast) =>
-        draw(ctx, t, language, bounds, detail, name, blocked, highContrast ? strong : standard) };
+        draw(ctx, t, language, bounds, detail, name, blocked, highContrast ? colors.strong : colors.standard) };
     }
 
     function draw(ctx, t, language, bounds, detail, name, blocked, colors) {

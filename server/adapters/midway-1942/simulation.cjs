@@ -140,13 +140,12 @@ function createSimulation(scenario) {
   if (map.chart) clientConfig.map = { ...clientConfig.map, chart: map.chart };
   if (scenario.mapRepresentation !== undefined) clientConfig.mapRepresentation = scenario.mapRepresentation;
   if (scenario.mapSymbolSizes) clientConfig.mapSymbolSizes = scenario.mapSymbolSizes;
-  // Share the two surface palettes without exposing any deployment entries.
-  const palettes = {};
-  for (const { id, side } of deployment.surface) {
-    const profile = scenario.counters?.get(id)?.profile;
-    if (profile && id !== "midway") palettes[side] ??= { face: profile.face, ink: profile.ink };
+  // Contacts are public symbols. Never derive them from a hidden ship.
+  if (scenario.colors) {
+    clientConfig.colors = scenario.colors;
+    clientConfig.surfacePalettes = scenario.colors.contacts;
   }
-  if (Object.keys(palettes).length) clientConfig.surfacePalettes = palettes;
+  if (scenario.unitColors) clientConfig.unitColors = scenario.unitColors;
   if (scenario.historicalInset !== undefined) clientConfig.historicalInset = scenario.historicalInset;
 
   return {

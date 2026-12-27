@@ -50,6 +50,8 @@ function designFiles(root, entries, ids) {
     return [key, bytes];
   }
 
+  const visual = JSON.parse(include("units/visual-profiles.json"));
+  const overrideSources = new Set();
   for (const id of ids) {
     const prefix = "scenarios/" + id + "/";
     const key = prefix + "scenario.json";
@@ -57,7 +59,7 @@ function designFiles(root, entries, ids) {
     const manifest = JSON.parse(utf8(bytes, key));
     if (manifest.id !== id) throw new Error("Expected scenario " + id);
     manifests.set(key, bytes);
-    for (const asset of ["deployment/roles.json", "map-representation.json"]) {
+    for (const asset of ["deployment/roles.json", "map-representation.json", "colors.json"]) {
       if (entries.has(prefix + asset)) include(prefix + asset);
     }
     for (const field of ["deployment", "balance", "map", "objectives"]) {
@@ -67,18 +69,23 @@ function designFiles(root, entries, ids) {
       }
       const asset = JSON.parse(include(prefix + file));
       if (field === "deployment") {
-        for (const unit of choose(manifest).content.instances(asset)) used.add(unit.typeId);
+        for (const unit of choose(manifest).content.instances(asset)) {
+          used.add(unit.typeId);
+          if (visual.schemaVersion === 2 && unit.historical?.profileId) {
+            overrideSources.add(visual.profiles[unit.historical.profileId]);
+          }
+        }
       }
     }
   }
 
-  include("units/visual-profiles.json");
   if (entries.has("units/roles.json")) include("units/roles.json");
   for (const key of entries.keys()) {
     if (!/^units\/[^/]+\/[^/]+\.json$/.test(key)) continue;
     const bytes = readData(root, entries, key);
     const unit = JSON.parse(utf8(bytes, key));
     registry.add(unit.id);
+    if (overrideSources.has(unit.id)) files.set(key, bytes);
     if (!used.has(unit.id)) continue;
     if (!/^units\/[a-z0-9-]+\/[\w-]+\.json$/.test(key) || typeof unit.silhouette !== "string" ||
         !/^units\/[a-z0-9-]+\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.svg$/.test(unit.silhouette)) {

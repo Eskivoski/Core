@@ -64,7 +64,8 @@ test("T06E two Yorktown entries match Midway's opening counters without implying
     assert.equal(counter.designation, "VF-3");
     assert.equal(counter.affiliation, "us-navy-air");
     const id = visual.defaults[counter.affiliation];
-    assert.deepEqual(counter.profile, { id, ...visual.profiles[id] });
+    const { face, ink } = wildcat.colors ?? visual.profiles[id];
+    assert.deepEqual(counter.profile, { id, face, ink });
     assert.equal(counter.silhouetteKey, wildcat.key);
     assert.ok(svg.includes('d="' + scenario.artwork[counter.silhouetteKey] + '"'));
   }

@@ -90,6 +90,10 @@ test("the draft changes only owned identifiers and both definitions resolve in o
     changedFiles.set(file, { ...read(path.join(originalDir, file)), id: newId });
     manifest[field].id = newId;
   }
+  for (const resource of ["colors.json", "map-representation.json", "historical-inset.json", "deployment/roles.json"]) {
+    const file = path.join(originalDir, resource);
+    if (fs.existsSync(file)) changedFiles.set(resource, { ...read(file), scenarioId: draftId });
+  }
   manifest.id = draftId;
   const originalFiles = snapshot(originalDir);
   const draftFiles = snapshot(draft);

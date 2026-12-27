@@ -33,7 +33,7 @@ const sources = {
   Library: [
     /^(scenarios|units)\/.+\.(md|svg|js|html)$/,
     /^units\/(visual-profiles|(air|land|naval)\/[\w-]+)\.json$/,
-    /^scenarios\/(midway-1942|battle-of-britain-1940)\/(scenario|objectives|map|map-representation|historical-inset|deployment\/(balance|units))\.json$/
+    /^scenarios\/(midway-1942|battle-of-britain-1940)\/(scenario|objectives|map|map-representation|colors|historical-inset|deployment\/(balance|units))\.json$/
   ]
 };
 

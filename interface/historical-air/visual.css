@@ -1,12 +1,5 @@
 :root {
   color-scheme: light;
-  --ink: #122f35;
-  --muted: #435d60;
-  --paper: #f6f5ee;
-  --card: #fffefa;
-  --accent: #095e57;
-  --line: #c6d1c9;
-  --focus: #a9420a;
   font: 100%/1.5 Arial, sans-serif;
   color: var(--ink);
   background: var(--paper);
@@ -22,7 +15,7 @@ body, h1, h2, p, dl, dd, ol { margin: 0; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
-header { background: #102f35; color: white; }
+header { background: var(--header); color: var(--inverse); }
 .wrap { width: min(80rem, calc(100% - 2rem)); margin: auto; }
 .bar, .tools, .brand, .title-row { display: flex; align-items: center; }
 .bar, .title-row { justify-content: space-between; gap: .75rem; }
@@ -32,8 +25,8 @@ header { background: #102f35; color: white; }
   width: 7px;
   height: 23px;
   margin-inline: 5px 16px;
-  background: #f4bf72;
-  box-shadow: 9px 0 #f4bf72, 18px 0 #f4bf72;
+  background: var(--stripes);
+  box-shadow: 9px 0 var(--stripes), 18px 0 var(--stripes);
   transform: skewX(-24deg);
 }
 .tools { gap: .6rem; flex-wrap: wrap; }
@@ -54,14 +47,14 @@ button, select, nav a {
 button, select { cursor: pointer; }
 select { display: block; padding-block: .4rem; }
 button:disabled { cursor: default; }
-main button:not(:disabled):hover, nav a:hover { background: #e1efea; }
-button.primary { background: var(--accent); color: white; }
-button.primary:not(:disabled):hover { background: #103f42; }
+main button:not(:disabled):hover, nav a:hover { background: var(--hover); }
+button.primary { background: var(--accent); color: var(--inverse); }
+button.primary:not(:disabled):hover { background: var(--primary-hover); }
 :focus-visible, [data-focus="turn"]:focus, [data-focus="result"]:focus {
   outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
-header :focus-visible { outline-color: #ffce8b; }
+header :focus-visible { outline-color: var(--header-focus); }
 main { padding-block: clamp(1rem, 2vw, 1.5rem) 2rem; }
 .title-row { flex-wrap: wrap; margin-bottom: .85rem; }
 h1 { font: bold clamp(1.85rem, 5vw, 3.1rem)/1.07 Georgia, serif; letter-spacing: -.025em; }
@@ -69,7 +62,7 @@ h2 { font: bold 1.18rem/1.25 Arial, sans-serif; }
 .eyebrow { font-weight: bold; text-transform: uppercase; letter-spacing: .11em; font-size: .79rem; }
 .panel { min-width: 0; padding: clamp(1rem, 2vw, 1.5rem); background: var(--card); border: 1px solid var(--line); border-radius: .8rem; }
 .panel p { color: var(--muted); margin-top: .5rem; }
-#status { color: #8b3519; font-weight: bold; margin-bottom: 1rem; }
+#status { color: var(--error); font-weight: bold; margin-bottom: 1rem; }
 #status:focus { outline: 3px solid var(--focus); outline-offset: 3px; }
 .intro { max-width: 56ch; margin-bottom: 1rem; color: var(--muted); }
 .briefing { display: grid; grid-template-columns: 1fr 1.25fr; gap: 1.5rem; align-items: center; }
@@ -80,49 +73,26 @@ h2 { font: bold 1.18rem/1.25 Arial, sans-serif; }
 .saved a { display: flex; align-items: center; min-height: 44px; color: var(--accent); padding-block: .5rem; }
 
 .saved li + li { border-top: 1px solid var(--line); }
-:root {
-  --sea: #afccca;
-  --land: #ebdfb9;
-  --shoal: #cde0d4;
-  --coast: #486963;
-  --cartography: #243f3d;
-  --grid: #29474440;
-  --selected: #8c3717;
-}
-:root.contrast {
-  --sea: #b6dfff;
-  --land: #fff;
-  --coast: #131d23;
-  --ink: #000;
-  --muted: #151515;
-  --paper: #fff;
-  --card: #fff;
-  --line: #222;
-  --accent: #003949;
-  --selected: #711400;
-  --cartography: #000;
-  --focus: #811700;
-}
 body { overflow-wrap: anywhere; }
 button { touch-action: manipulation; }
 button:disabled { opacity: 1; background: var(--paper); color: var(--muted); border-color: var(--line); }
 button.primary:disabled { background: var(--paper); color: var(--muted); }
-#contrast[aria-pressed=true] { color: white; background: var(--accent); }
+#contrast[aria-pressed=true] { color: var(--inverse); background: var(--accent); }
 .band, .score, .map-bar, .choices > * { display: flex; align-items: center; gap: .75rem; }
 .band {
   justify-content: space-between;
   flex-wrap: wrap;
   padding: .8rem 1.25rem;
-  color: white;
-  background: #193e43;
+  color: var(--inverse);
+  background: var(--band);
   border-radius: .65rem;
 }
 .band h2 { font-size: 1.4rem; }
-.band .eyebrow, .band [data-historical-result] { color: #ffda95; }
-.band h2:focus { outline-color: #ffda95; }
+.band .eyebrow, .band [data-historical-result] { color: var(--result); }
+.band h2:focus { outline-color: var(--result); }
 .score { gap: 1.5rem; }
 .score div { display: flex; align-items: center; gap: .6rem; font-weight: bold; }
-.score dd { font-size: 1.6rem; font-variant-numeric: tabular-nums; color: #ffda95; }
+.score dd { font-size: 1.6rem; font-variant-numeric: tabular-nums; color: var(--result); }
 .board { display: grid; grid-template-columns: minmax(0, 1fr) minmax(19rem, 29%); gap: 1rem; }
 .board, .history { margin-top: 1rem; }
 .map, .orders { display: flex; flex-direction: column; gap: .85rem; padding: 1rem; }
@@ -155,7 +125,7 @@ canvas { display: block; width: 100%; height: 100%; }
   color: var(--ink);
   font: bold .94rem Arial, sans-serif;
   text-align: center;
-  box-shadow: 1px 3px 4px #17211c50;
+  box-shadow: 1px 3px 4px var(--counter-shadow);
 }
 .group { box-shadow: none; }
 .sector { padding: .3rem .6rem; justify-content: center; }
@@ -171,7 +141,7 @@ canvas { display: block; width: 100%; height: 100%; }
   min-height: 4.35rem;
   font: bold .89rem/1.15 Arial, sans-serif;
   text-align: center;
-  box-shadow: inset 0 2px 2px #ffffff38, inset 0 -2px 2px #0003, 0 2px 3px #0003;
+  box-shadow: inset 0 2px 2px var(--counter-light), inset 0 -2px 2px var(--counter-shade), 0 2px 3px var(--counter-shade);
 }
 .counter img { width: 3.2rem; height: 2.6rem; object-fit: contain; }
 .group .counter { min-width: 6rem; width: auto; gap: .15rem; }
@@ -205,7 +175,7 @@ canvas { display: block; width: 100%; height: 100%; }
 .choices button:disabled, .pin:disabled { background: var(--paper); color: var(--muted); }
 button[aria-pressed=true]:is(.choices > *, .sector) {
   color: var(--selected);
-  background: #fff2d6;
+  background: var(--choice);
   box-shadow: 0 0 0 3px var(--selected);
 }
 main .pin.group, main .pin.group:not(:disabled):hover { background: transparent; }
@@ -219,7 +189,7 @@ main .pin.group, main .pin.group:not(:disabled):hover { background: transparent;
   top: -8px;
   right: -8px;
   background: var(--selected);
-  color: white;
+  color: var(--inverse);
   border-radius: 50%;
   width: 20px;
   line-height: 20px;

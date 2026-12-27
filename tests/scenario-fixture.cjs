@@ -34,6 +34,7 @@ function variant(root, tag, version, minutes) {
   copy("scenario.json", data => { data.version = version; });
   copy("objectives.json", data => { data.fullMinutes = minutes; data.demoMinutes = 1; });
   copy("map.json");
+  if (fs.existsSync(path.join(library, "scenarios", midway, "colors.json"))) copy("colors.json");
   copy("deployment/balance.json", data => { data.surface.initialHull = 70 + minutes; });
   copy("deployment/units.json", data => {
     for (const entry of data.surface) {
@@ -96,6 +97,8 @@ function copyMidwayContent(root, source = library) {
   for (const file of ["scenario.json", "map.json", "objectives.json", "deployment"]) {
     fs.cpSync(path.join(source, scenarioDirectory, file), path.join(root, scenarioDirectory, file), { recursive: true });
   }
+  const colors = path.join(scenarioDirectory, "colors.json");
+  if (fs.existsSync(path.join(source, colors))) fs.copyFileSync(path.join(source, colors), path.join(root, colors));
   return root;
 }
 

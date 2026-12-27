@@ -350,7 +350,15 @@ test("H03 serves only H04 assets and keeps the game API available without the pa
   for (const name of read(path.join(client, "assets.json"))) {
     const response = await fetch(p.origin + base + "/" + name);
     assert.equal(response.status, 200);
-    assert.deepEqual(Buffer.from(await response.arrayBuffer()), fs.readFileSync(path.join(client, name)));
+    const file = fs.readFileSync(path.join(client, name));
+    const colorsFile = path.join(library, "scenarios", scenarioId, "colors.json");
+    if (name === "visual.css" && fs.existsSync(colorsFile)) {
+      const css = await response.text();
+      const colors = read(colorsFile);
+      assert.ok(css.endsWith(file.toString()));
+      assert.ok(css.includes("--sea:" + colors.ui.sea + ";"));
+      assert.ok(css.includes(":root.contrast{--sea:" + colors.contrast.sea + ";"));
+    } else assert.deepEqual(Buffer.from(await response.arrayBuffer()), file);
   }
   await request(page(id), third, undefined, 403);
   await request(page(id), null, undefined, 401);

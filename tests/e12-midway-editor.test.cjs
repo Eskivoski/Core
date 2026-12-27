@@ -19,11 +19,11 @@ test("E12 edits verified Midway groups independently and preserves hidden errors
   const bases = deployment.surface.map(b => ({ id: b.id, side: b.side, label: b.historical.designation }));
   const groups = deployment.groups.map(g => {
     const type = read(path.join(library, "units/air", g.typeId.split(".").pop() + ".json"));
-    const palette = profiles.profiles[profiles.defaults[g.historical.affiliation]];
+    const { face, ink } = type.colors ?? profiles.profiles[profiles.defaults[g.historical.affiliation]];
     const svg = fs.readFileSync(path.join(library, type.silhouette));
     return { id: g.id, typeId: g.typeId, side: bases.find(b => b.id === g.base).side,
       base: g.base, label: type.label, designation: g.historical.designation,
-      affiliation: g.historical.affiliation, ...palette, silhouette: "data:image/svg+xml;base64," + svg.toString("base64"),
+      affiliation: g.historical.affiliation, face, ink, silhouette: "data:image/svg+xml;base64," + svg.toString("base64"),
       count: g.count, ...(Object.hasOwn(g, "demoCount") ? { demoCount: g.demoCount } : {}) };
   });
   if (output) {

@@ -93,6 +93,7 @@ function normalizeNamespace(before, after, identityChanges) {
     normalized.manifest[key] = { ...after.manifest[key], id: oldAssetId };
     normalized[key] = { ...after[key], id: oldAssetId };
   }
+  if (after.colors) normalized.colors = { ...after.colors, scenarioId: oldId };
   return normalized;
 }
 
@@ -143,7 +144,8 @@ const definitionCategories = {
     ],
     "affiliation-assignment": [/^\/(?:surface|groups)\/[^/]+\/(?:side|base|historical\/(?:affiliation|formation))$/],
     catalog: [/^\/(?:surface|groups)\/[^/]+\/typeId$/, /^\/unitOverrides\/[^/]+\/(?:speed|sea|air|fuel|service)$/],
-    representation: [/^\/(?:surface|groups)\/[^/]+\/historical\/(?:designation|profileId)$/]
+    representation: [/^\/(?:surface|groups)\/[^/]+\/historical\/(?:designation|profileId)$/,
+      /^\/groups\/[^/]+\/draftName\/(?:designation|section)$/]
   },
   units: {
     catalog: [
@@ -202,6 +204,7 @@ function categoryFor([scope, section, ...fields], air) {
     return ["side", "base", "home", "origin"].includes(field) ? "affiliation-assignment" : "deployment";
   }
   if (scope === "definition") {
+    if (section === "colors" || section === "unitColors") return "representation";
     const [field] = fields;
     if (assets.includes(section) && fields.length === 1) {
       if (field === "id") return "references";

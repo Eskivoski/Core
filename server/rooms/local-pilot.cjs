@@ -151,6 +151,11 @@ function createLocalPilot({ name, scenarioId, seats, saveDir, clientDir, marker 
     const asset = read && client?.files.get(pathname);
     if (!asset) return reject(404, "missing");
     res.writeHead(200, { "Content-Type": asset.type });
+    const colors = route.current.scenario.colors;
+    if (pathname === "/visual.css" && colors) {
+      const variables = palette => Object.entries(palette).map(([key, value]) => "--" + key + ":" + value + ";").join("");
+      return res.end(":root{" + variables(colors.ui) + "}:root.contrast{" + variables(colors.contrast) + "}\n" + asset.bytes);
+    }
     return res.end(asset.bytes);
   }
 

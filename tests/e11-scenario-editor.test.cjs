@@ -31,7 +31,8 @@ test("E11 mirrors resolved counters, sides, source order and safe static images 
     for (const [index, group] of model.groups.entries()) {
       const entry = roster[index];
       const { affiliation, designation, profileId = defaults[affiliation] } = entry.historical;
-      const { face, ink } = profiles[profileId];
+      const model = entry.typeId.split(".").pop() + ".json";
+      const { face, ink } = JSON.parse(read(path.join(source, "units/air", model))).colors ?? profiles[profileId];
       const { id, typeId, base, count, demoCount } = entry;
       const side = bases.find(b => b.id === base).side;
       const { label, silhouette } = group;
@@ -145,7 +146,9 @@ test("E11 fails before output on wrong identities, incompatible sources, unsafe 
   reject(midway, deployment(midway), data => { data.groups[0].demoCount = 2 ** 53; }, /Unsafe Midway/);
   reject(midway, `scenarios/${midway}/objectives.json`, data => { data.fullMinutes = 2 ** 53; }, /Unsafe Midway/);
   reject(midway, "units/air/wildcat.json", unit => { unit.label = {}; }, /Invalid Midway unit label/);
-  reject(midway, "units/visual-profiles.json", data => { data.profiles["us-army-air"].ink = "url(a)"; }, /ink color/);
+  if (JSON.parse(read(path.join(source, "units/visual-profiles.json"))).schemaVersion === 2) {
+    reject(midway, "units/air/wildcat.json", unit => { unit.colors.ink = "url(a)"; }, /ink color/);
+  } else reject(midway, "units/visual-profiles.json", data => { data.profiles["us-army-air"].ink = "url(a)"; }, /ink color/);
   for (const d of ["M1 2L3", "M0 1X5 6", "M0 1L1e999 2"]) {
     fs.writeFileSync(path.join(dir, "units/air/silhouettes/wildcat.svg"), `<svg><path d="${d}"/></svg>`);
     assert.match(invoke([dir, midway, file], 1).stderr, /Invalid aircraft path/);
