@@ -152,6 +152,18 @@ function resolveNavalVisuals(catalog, surface, registry) {
   return visuals;
 }
 
+// Engine closures retain references to the resolved JSON. Do not let a
+// caller change those inputs after the definition has been fingerprinted.
+function freezeData(value) {
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) return;
+  if (value instanceof Map) {
+    // Object.freeze alone leaves Map entries writable.
+    for (const key of ["set", "delete", "clear"]) Object.defineProperty(value, key, { value: undefined });
+  }
+  Object.freeze(value);
+  for (const child of value instanceof Map ? value.values() : Object.values(value)) freezeData(child);
+}
+
 // Default for existing single-scenario callers. A content adapter supplies the
 // deployment layout, configurable fields and rendering assets, never file paths to open directly.
 function loadScenario(library, id, content = require("./adapters/midway-1942/content.cjs")) {
@@ -160,8 +172,9 @@ function loadScenario(library, id, content = require("./adapters/midway-1942/con
 
 // Select against the same validated manifest that will be fingerprinted.
 // The caller supplies code. The manifest supplies only the rules identity.
-function loadScenarioWithAdapter(library, id, selectAdapter) {
+function loadScenarioWithAdapter(library, id, selectAdapter, manifestFile = "scenario.json") {
   assert.match(id, identifier);
+  assert.match(manifestFile, /^(?:[a-z0-9-]+\/)*scenario\.json$/);
   const root = fs.realpathSync(library);
   const scenarioDirectory = "scenarios/" + id + "/";
   function read(relative) {
@@ -173,7 +186,7 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
   }
   const parse = file => JSON.parse(read(file));
   const optional = file => fs.lstatSync(path.join(root, file), { throwIfNoEntry: false }) ? parse(file) : undefined;
-  const manifest = parse(scenarioDirectory + "scenario.json");
+  const manifest = parse(scenarioDirectory + manifestFile);
   assert.equal(manifest.id, id);
   assert.equal(manifest.schemaVersion, 1);
   assert.ok(Number.isSafeInteger(manifest.version) && manifest.version > 0, "Invalid scenario version");
@@ -310,4 +323,4 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
   return { scenario, adapter };
 }
 
-module.exports = { loadScenario, loadScenarioWithAdapter };
+module.exports = { loadScenario, loadScenarioWithAdapter, freezeData };

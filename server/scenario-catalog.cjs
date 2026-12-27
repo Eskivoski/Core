@@ -3,25 +3,13 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { loadScenarioWithAdapter } = require("./scenario-content.cjs");
+const { loadScenarioWithAdapter, freezeData } = require("./scenario-content.cjs");
 const { selectAdapter } = require("./scenario-adapters.cjs");
 const { createRoomFormat, unversioned } = require("./room-format.cjs");
 const organization = require("./rooms/midway-organization.cjs");
 
 const midway = "midway-1942";
 const reserved = new Set(["api", "partida", "demo", "login", "web"]);
-
-// Engine closures retain references to the resolved JSON. Do not let a
-// caller change those inputs after the definition has been fingerprinted.
-function freezeData(value) {
-  if (!value || typeof value !== "object" || Object.isFrozen(value)) return;
-  if (value instanceof Map) {
-    // Object.freeze alone leaves Map entries writable.
-    for (const key of ["set", "delete", "clear"]) Object.defineProperty(value, key, { value: undefined });
-  }
-  Object.freeze(value);
-  for (const child of value instanceof Map ? value.values() : Object.values(value)) freezeData(child);
-}
 
 // Only operator-supplied paths enter the loader. A route selects the current
 // release for creation. Existing rooms are indexed by their T03 fingerprint.

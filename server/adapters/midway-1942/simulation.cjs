@@ -6,7 +6,10 @@ const flightOperations = require("../../../engine/modules/aeronaval/flight-opera
 const formationRoute = require("../../../engine/modules/aeronaval/formation-route.js");
 const { createTaskForces } = require("../../../engine/modules/aeronaval/naval-task-forces.js");
 const computerFactory = require("./computer.cjs");
-const { sides, validateDefinition } = require("./content.cjs");
+const content = require("./content.cjs");
+const { sides, validateDefinition } = content;
+const { definitionFor } = require("../../room-format.cjs");
+const { loadScenarioWithAdapter, freezeData } = require("../../scenario-content.cjs");
 const { createRecovery } = require("./recovery.cjs");
 
 // Match the two rosters selected by engine.create. Victory and scoring both
@@ -34,6 +37,71 @@ function validateRoster(deployment, units, surface, demo) {
 
 function createSimulation(scenario) {
   validateDefinition(scenario);
+  const simulation = buildSimulation(scenario);
+  return { ...simulation, restore: createRecovery(scenario, simulation.engine) };
+}
+
+// Offline geometry only. The catalog still selects scenario.json and has
+// neither a 6/5 reader nor a 6/5 writer. Keep the resolved inputs fingerprinted.
+function createMapPreview(library) {
+  function validateIdentity(manifest) {
+    assert.ok(manifest.id === "midway-1942" && manifest.version === 6 &&
+      manifest.ruleset === "aeronaval.midway" && manifest.rulesVersion === 5 &&
+      manifest.map?.file === "v07/map.json" && manifest.deployment?.file === "v07/deployment/units.json",
+    "Invalid Midway map preview identity");
+  }
+  const { scenario } = loadScenarioWithAdapter(library, "midway-1942",
+    () => ({ content: { ...content, validateIdentity } }), "v07/scenario.json");
+  content.validateLayout(scenario);
+  validatePreviewGeometry(scenario);
+  freezeData(scenario);
+  const simulation = buildSimulation(scenario);
+  const { TYPES, MAP, ZONES } = simulation.engine;
+  for (const table of [TYPES, MAP, ZONES]) freezeData(table);
+  return Object.freeze({ ...simulation, scenario, definition: definitionFor(scenario) });
+}
+
+function validatePreviewGeometry({ map, deployment }) {
+  assert.ok(map.width === 385 && map.height === 280 && map.anchor.x === 192.5 && map.anchor.y === 140 &&
+    deployment.placementScale === 1.4 && deployment.openingPatrolMinutes === 15 &&
+    deployment.openingPatrolRadius === 24.5, "Invalid Midway preview extent or patrol");
+  const lane = n => Number.isFinite(n) && n >= 0 && n <= 1;
+  for (const side of sides) {
+    const zone = map.zones[side];
+    assert.ok(zone.axisDegrees === (side === "jp" ? 180 : 0) && zone.halfDegrees === 45 &&
+      zone.inner === 91 && zone.outer === 161, "Invalid Midway preview sector for " + side);
+    const fleet = deployment.surface.filter(ship => ship.side === side && ship.id !== "midway");
+    const plans = deployment.aiFormations?.[side];
+    assert.ok(fleet.length === (side === "jp" ? 6 : 3) &&
+      Array.isArray(plans) && plans.length === (side === "jp" ? 4 : 3) &&
+      new Set(plans.map(plan => plan.id)).size === plans.length &&
+      plans.every(plan => typeof plan.id === "string" && Array.isArray(plan.lanes) &&
+        plan.lanes.length === fleet.length && plan.lanes.every(lane)), "Invalid AI formations for " + side);
+  }
+  const inSector = (side, fraction, range) => sides.includes(side) && lane(fraction) &&
+    Number.isFinite(range) && range >= map.zones[side].inner && range <= map.zones[side].outer;
+  for (const ship of deployment.surface) {
+    if (ship.id === "midway") {
+      assert.deepEqual(ship.fixed, map.anchor, "Midway must be at the map anchor");
+      continue;
+    }
+    assert.ok(!ship.fixed && inSector(ship.side, ship.start?.fraction, ship.start?.range) &&
+      (!ship.demo || inSector(ship.side, ship.start.fraction, ship.demo.range)),
+    "Outside Midway deployment sector: " + ship.id);
+  }
+  assert.deepEqual(deployment.groups.filter(g => g.openingPatrol).map(g => g.id).sort(),
+    ["midway-pby-1", "midway-pby-2"], "Invalid opening patrol roster");
+  assert.deepEqual(deployment.groups.filter(g => g.openingSearch).map(g => g.id),
+    ["tone-e13a-2"], "Invalid opening search roster");
+  for (const { id, openingPatrol, openingSearch } of deployment.groups) {
+    if (openingPatrol !== undefined) assert.ok(openingPatrol?.side === "jp" && lane(openingPatrol.fraction),
+      "Invalid opening patrol: " + id);
+    if (openingSearch !== undefined) assert.ok(openingSearch?.side === "us" &&
+      inSector(openingSearch.side, openingSearch.fraction, openingSearch.range), "Invalid opening search: " + id);
+  }
+}
+
+function buildSimulation(scenario) {
   const { units, deployment, balance, map, objectives } = scenario;
   assert.equal(deployment.schemaVersion, 1, "Unsupported Midway deployment schema");
   assert.equal(balance.schemaVersion, 1, "Unsupported Midway balance schema");
@@ -96,8 +164,9 @@ function createSimulation(scenario) {
     : { type: null, elapsed: 0 };
   assert.ok(Number.isFinite(patrol.elapsed) && patrol.elapsed >= 0, "Invalid opening patrol time");
   const { rulesVersion } = scenario.manifest;
+  if (rulesVersion === 5) patrol.radius = deployment.openingPatrolRadius;
   const { airCombat } = balance;
-  if (rulesVersion === 3) {
+  if (rulesVersion === 3 || rulesVersion === 5) {
     assert.ok(Number.isInteger(airCombat?.fighterAmmoMinutes) && airCombat.fighterAmmoMinutes > 0,
       "Midway mission rules require positive fighter ammunition");
     const factor = airCombat.scoutMatchups?.zero?.pby;
@@ -111,6 +180,7 @@ function createSimulation(scenario) {
     objectives: { fullMinutes: objectives.fullMinutes, demoMinutes: objectives.demoMinutes },
     map: {
       dimensions: { width: map.width, height: map.height },
+      ...(rulesVersion === 5 && { placementScale: deployment.placementScale }),
       anchor: { x: map.anchor.x, y: map.anchor.y },
       zones: Object.fromEntries(Object.entries(map.zones).map(([side, zone]) => [side, {
         axis: zone.axisDegrees * Math.PI / 180,
@@ -151,9 +221,8 @@ function createSimulation(scenario) {
   return {
     engine,
     sides, modes: scenario.manifest.modes,
-    restore: createRecovery(scenario, engine),
     clientScript: "const MidwayUnitConfiguration = " + JSON.stringify(clientConfig) + ";\n"
   };
 }
 
-module.exports = { createSimulation };
+module.exports = { createSimulation, createMapPreview };

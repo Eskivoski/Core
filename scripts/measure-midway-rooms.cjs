@@ -44,6 +44,15 @@ function serverOperations({ groupingEnabled = false } = {}) {
   const response = source.match(/^    return json\(res, 200, roomReplay\(context\.scenario, room\)\);$/gm);
   assert.equal(response?.length, 1, "Server replay response changed");
   return {
+    // Only exercise map commands that need no live account or clock.
+    mapAction(contextOf) {
+      const action = compile(block("function validId(id) {") + "\n" + block("function action(room, side, cmd) {") +
+        "\nreturn action;", ["contextOf"])(contextOf);
+      return (room, side, cmd) => {
+        assert.ok(["deploy", "patrolSetup", "restoreDeployment", "course"].includes(cmd.kind));
+        return action(room, side, cmd);
+      };
+    },
     capture: compile(block("function capture(room) {") + "\nreturn capture;", ["contextOf"]),
     persist: compile(block("function persist(room) {") + "\nreturn persist(room);", ["room", "dataDir", "fs", "v8", "path"]),
     load: compile(block("function pauseForDisconnect(room) {") + "\n" +

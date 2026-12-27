@@ -7,7 +7,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     runwayRepairRate, runwayLaunchInterval, legacySpeed } = landBase;
 
   const draftFlight = configuration.rulesVersion >= 2;
-  const draftMissions = configuration.rulesVersion === 3;
+  const expandedMap = configuration.rulesVersion === 5;
+  const draftMissions = configuration.rulesVersion === 3 || expandedMap;
   const fighterAmmo = airCombat?.fighterAmmoMinutes;
   const hasAmmo = e => !draftMissions || e.ammo > 0;
   const LEVEL_FUEL_RATE = [1.1, 1, .9];
@@ -112,6 +113,9 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   const STRIKE_RANGE = 1.6;
   const ESCORT_RADIUS = 8;
   const MAP = configuration.map?.dimensions ?? { width: 275, height: 200 };
+  // Only generated placements use the reference scale. Stored positions,
+  // ship starts, Tone's target and physical distances are already in NM.
+  const placementScale = expandedMap ? configuration.map.placementScale : 1;
   const SEARCH_HALF_WIDTH = 20;
   const searchWaypoints = o => o.route ?? [o.pos];
   const MIDWAY = configuration.map?.anchor ?? { x: MAP.width / 2, y: MAP.height / 2 };
@@ -144,7 +148,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     const z = ZONES[side];
     return fromBearing(MIDWAY, z.axis + (2 * fraction - 1) * z.half, miles);
   };
-  const PATROL_RADIUS = flightPerformance({ type: patrol.type }).speed * patrol.elapsed / 60;
+  const PATROL_RADIUS = expandedMap ? patrol.radius : flightPerformance({ type: patrol.type }).speed * patrol.elapsed / 60;
   const inZone = (side, p) => {
     const z = ZONES[side];
     if (!z || !inMap(p)) return false;
@@ -155,6 +159,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   const withinMap = p => point(Math.max(0, Math.min(MAP.width, p.x)), Math.max(0, Math.min(MAP.height, p.y)));
 
   // BEGIN SERVER SIMULATION
+  const placementPoint = (side, fraction, radius) => sectorPoint(side, fraction, radius * placementScale);
+
   function surfaceStart({ side, fixed, start, demo }, isDemo) {
     return fixed ? copy(fixed) : sectorPoint(side, start.fraction, isDemo ? demo.range : start.range);
   }
@@ -238,12 +244,12 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     const { bearing, heading } = g.opening;
     const type = TYPES[g.type];
     const leg = flightBudget(flightPlan({ type: g.type }, null, 0), patrol.elapsed);
-    const pos = fromBearing(MIDWAY, bearing, leg.miles);
+    const pos = fromBearing(MIDWAY, bearing, expandedMap ? PATROL_RADIUS : leg.miles);
     const edge = (value, limit, direction) => Math.abs(direction) < 1e-9 ? Infinity :
       ((direction > 0 ? limit : 0) - value) / direction;
     const reachX = edge(pos.x, MAP.width, Math.cos(heading));
     const reachY = edge(pos.y, MAP.height, Math.sin(heading));
-    const aim = withinMap(fromBearing(pos, heading, Math.min(95, reachX, reachY)));
+    const aim = withinMap(fromBearing(pos, heading, Math.min(95 * placementScale, reachX, reachY)));
     return { pos, heading, aim, fuel: type.fuel - leg.fuelCost };
   }
 
@@ -284,18 +290,41 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     return true;
   }
 
-  function start(s) {
-    if (s.phase !== "setup") return false;
+  function positionComputerFleet(s) {
+    if (!s.computerSide) return;
+    if (expandedMap && !s.demo) {
+      const plans = deployment.aiFormations[s.computerSide];
+      const plan = plans[Math.floor(s.rng() * plans.length)];
+      const reverse = s.rng() < .5;
+      const near = .10 + s.rng() * .13;
+      s.aiFormation = plan.id;
+      const fleet = Object.values(s.bases).filter(b => b.side === s.computerSide && !b.island);
+      for (const [i, ship] of fleet.entries()) {
+        const lane = clamp(plan.lanes[i] + (near - .10) * .12, .04, .96);
+        ship.stationLane = reverse ? 1 - lane : lane;
+        const radius = ship.kind === "cruiser" ? 98 : 105 + s.rng() * 9;
+        ship.pos = placementPoint(ship.side, ship.stationLane, radius);
+      }
+      return;
+    }
     for (const { id, start } of deployment.surface) {
       const ship = s.bases[id];
       if (start && ship && ship.side === s.computerSide && !ship.island) ship.stationLane = start.fraction;
     }
+  }
+
+  function start(s) {
+    if (s.phase !== "setup") return false;
+    positionComputerFleet(s);
     for (const g of Object.values(s.flights).filter(g => g.opening)) {
       const { pos, heading, aim, fuel } = patrolStart(g);
       g.state = "air";
       g.order = { kind: "search", pos: aim };
       g.elements = [{ ...element(g, s.bases[g.base]), pos, heading, fuel }];
       scouting(s, g, g.order, g.elements, { alreadyDispersed: true });
+      if (expandedMap) {
+        for (const e of g.elements) if (e.route.length) e.heading = bearingTo(e.pos, e.route[0]);
+      }
       if (draftFlight) {
         for (const e of g.elements) requestLevel(e, g.flightLevel ?? 0, s.time);
       }
@@ -2754,7 +2783,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   const computer = computerFactory?.({
     timeLimit, RESERVE, TYPES, INTERCEPT, LAUNCH, advanceBase, assignedHome, canFollow, clamp, compatibleLandingBase,
     distance, facility, hasLandingSpace, holdingStrike, inCombat, known, landingPlan, launchCanReach, lead, log,
-    navalReference, order, other, pendingStrike, reachable, retargetWave, returnWave, routeRisk, sectorPoint,
+    navalReference, order, other, pendingStrike, reachable, retargetWave, returnWave, routeRisk, sectorPoint: placementPoint,
     setCourse, targetElement, validOrder, visualScouts, waveGroups, waveReturnGroups, draftFlight, flightEstimate,
     flightPerformance, withReserve, flightBudget, flightPlan
   });
