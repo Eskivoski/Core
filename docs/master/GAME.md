@@ -6,6 +6,8 @@ The scenario is `midway-1942`, definition 4, rules 3. It incorporates the review
 
 ## Scope of the web game
 
+**Desktop layout in this revision.** The workspace uses two columns from 850 to 1119 CSS pixels and three from 1120 pixels. A smaller window scrolls horizontally across the 850 px workspace. Use the mouse or keyboard. The chart still sizes its symbols to the available canvas. Earlier captures below document prior builds.
+
 - [Website](https://github.com/Eskivoski/Website/blob/e1cbfe687b015c8551eced4cfb84e36603c8b890/site.js) opens the game in the same tab. During play the site header and footer retract. Each player keeps the game controls and can return through My Games.
 - [Core](https://github.com/Eskivoski/Core/blob/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c/server/server.cjs) validates commands, state, visibility, sessions and replay. A seat can have only one controlling view. Explicit transfer disables the previous controller. Connection grace is 12 seconds. A change to another game requires confirmation within 30 seconds, saves and pauses the first game and alerts the opponent. Cancelling or failing to save leaves the second unopened.
 - [Library](https://github.com/Eskivoski/Library/blob/c0cb026538b1a98df7b2f97f14c5c42c451cce0c/scenarios/midway-1942/scenario.json) declares the participating types, scenario instances, balance, objectives, starting positions and map. The scenario supplies data. Core applies shared rules. The external map constructor remains outside Core.
@@ -44,7 +46,7 @@ Once play starts, [map grouping](https://github.com/Eskivoski/Core/blob/8ae41e0b
 
 **Plotting a route.** The first line starts at the displayed stack center, including a flight route from a stacked carrier. Zoom in until the stack separates and the line follows the individual origin again. Only the drawn start moves. Unit positions, waypoint coordinates, orders and flight times stay the same.
 
-**Inspecting a group.** Rest the mouse on a marker for 250 ms. The preview uses the naval counter colors of the side shown. Move away to dismiss it. The preview leaves clicks available to the map and stays hidden during a drag or measurement. Touch controls are unchanged.
+**Inspecting a group.** Rest the mouse on a marker for 250 ms. The preview uses the naval counter colors of the side shown. Move away to dismiss it. The preview leaves clicks available to the map and stays hidden during a drag or measurement.
 
 | Mouse target | What the preview shows |
 | --- | --- |
@@ -71,7 +73,7 @@ The US seat in this Spanish-language test sees Akagi at 93% freshness, a carrier
 
 | Area | How to use it |
 | --- | --- |
-| Game header | Select the Eskivoski emblem to return to the lobby. On mobile it sits beside the title. The second row keeps the clock visible alongside pause or resume, speed, controls, help and language. |
+| Game header | Select the Eskivoski emblem to return to the lobby. The toolbar displays the clock alongside pause or resume, speed, controls, help and language. |
 | Speed and language | The compact labels show the multiplier and language code. Open either selector for the full choices. In two-player games speed is fixed and the pause button requests, accepts or withdraws a vote. |
 | Map header | Read the game status above the chart. From left to right the three tool icons toggle high contrast, notes and aircraft silhouettes. The scale and right-drag measurement still show nautical miles. |
 | Zoom | Use **+**, the current level (e.g. **1/9**), **−** and the reset icon. The nine levels, wheel behavior and unit sizes are unchanged. |
@@ -159,14 +161,6 @@ Search corridors gain two nautical miles of naval observation radius per level. 
 - **Deployment.** Deploy at coordinates is unavailable for ships. Drag a ship within its shaded sector. Restore starting positions, Catalina patrol coordinates and route waypoints remain available.
 - **Chart.** The four directional buttons and Historical inset are unavailable. Drag the zoomed chart or use the keyboard arrow keys with the map focused. Center selected unit and the zoom controls remain available.
 - **Distance.** The Measure distances button is unavailable. Hold the right mouse button and drag across the chart to measure in nautical miles. Clear measurement appears with the result. Select it or press Esc to clear the line.
-
-### Mobile
-
-![Mobile chart and Yorktown detail with the zoom row directly above the map](images/controls/mobile-overview.png)
-
-![Yorktown row with the roster toggle and no return or reorder buttons](images/controls/mobile-unit.png)
-
-The mobile view uses the same hidden controls. A touch-only device has no equivalent to right-drag measurement. The scale bar remains visible. The screenshots use a 390 px emulated viewport and a 1600 px desktop viewport.
 
 ### Right-drag measurement
 

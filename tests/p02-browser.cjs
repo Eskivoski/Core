@@ -230,10 +230,9 @@ async function enter(page, room, side) {
 }
 
 async function checkLayout(page, side, minute) {
-  const touch = side === "jp";
-  for (const width of touch ? [320, 390] : [1440]) {
-    await page.setViewportSize({ width, height: touch ? 800 : 900 });
-    const activate = locator => touch ? locator.tap() : locator.click();
+  for (const width of [1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const activate = locator => locator.click();
     await activate(page.locator("#map-contrast"));
     await activate(page.locator("#zoom-in"));
     await activate(page.locator("#tab-contacts"));
@@ -249,16 +248,14 @@ async function checkLayout(page, side, minute) {
       })), "Overflow at " + width);
     await shot(page, ".side", side + "-" + minute + "-" + width);
     if (minute === 6) await shot(page, "#pane-log", side + "-reports-" + width);
-    if (!touch) {
-      const session = await page.context().newCDPSession(page);
-      await session.send("Emulation.setPageScaleFactor", { pageScaleFactor: 2 });
-      assert.equal(await page.evaluate(() => visualViewport.scale), 2);
-      await page.locator("#tab-contacts").press("Enter");
-      if (minute === 0) await empty(page);
-      else assert.ok(await page.locator("#contact-detail").isVisible());
-      await session.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
-      await session.detach();
-    }
+    const session = await page.context().newCDPSession(page);
+    await session.send("Emulation.setPageScaleFactor", { pageScaleFactor: 2 });
+    assert.equal(await page.evaluate(() => visualViewport.scale), 2);
+    await page.locator("#tab-contacts").press("Enter");
+    if (minute === 0) await empty(page);
+    else assert.ok(await page.locator("#contact-detail").isVisible());
+    await session.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+    await session.detach();
   }
 }
 
@@ -272,7 +269,7 @@ test("P02 keeps Midway contacts, reports and references within the seat and repl
   const pages = {}, live = { us: {}, jp: {} }, errors = [], writes = [];
   let guide;
   for (const side of sides) {
-    const page = pages[side] = await browser.newPage({ hasTouch: side === "jp", viewport: { width: 1440, height: 900 } });
+    const page = pages[side] = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     page.setDefaultTimeout(10000);
     page.on("pageerror", e => errors.push(e.message));
     page.on("request", r => { if (r.method() !== "GET") writes.push(new URL(r.url()).pathname); });

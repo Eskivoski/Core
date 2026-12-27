@@ -86,10 +86,8 @@ test("Midway describes the current chart and announces only settled navigation i
     t.after(() => browser.close());
     const errors = [], evidence = [];
     if (output) fs.mkdirSync(output, { recursive: true });
-    for (const [width, height] of [[390, 844], [1440, 900]]) {
-      const touch = width < 600;
-      const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch,
-        deviceScaleFactor: touch ? 2 : 1, locale: "en-US", serviceWorkers: "block" });
+    for (const [width, height] of [[1280, 900], [1440, 900]]) {
+      const context = await browser.newContext({ viewport: { width, height }, locale: "en-US", serviceWorkers: "block" });
       await context.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=")[1], url: server.origin }]);
       context.on("weberror", e => errors.push(e.error().message));
       await context.route("**/*", route => {
@@ -102,7 +100,7 @@ test("Midway describes the current chart and announces only settled navigation i
       const map = page.locator("#map");
       const view = page.locator("#map-view");
       const status = page.locator("#map-status");
-      const activate = selector => touch ? page.locator(selector).tap() : page.locator(selector).press("Enter");
+      const activate = selector => page.locator(selector).press("Enter");
       const messages = () => page.evaluate(() => window.messages.splice(0));
       const open = async name => {
         await page.goto(server.origin + urls[name]);
@@ -178,19 +176,17 @@ test("Midway describes the current chart and announces only settled navigation i
       await expectOne("overview", "Map overview");
       assert.equal(await page.locator(".map-return").count(), 0);
 
-      if (!touch) {
-        await map.scrollIntoViewIfNeeded();
-        const box = await map.boundingBox();
-        const x = box.x + box.width / 2, y = box.y + box.height / 2;
-        await page.mouse.move(x, y);
-        for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -100);
-        await expectOne("wheel burst", `${zoomAtStep(6)} · center`);
-        await page.mouse.down();
-        await page.mouse.move(x - 100, y + 50, { steps: 10 });
-        await quiet();
-        await page.mouse.up();
-        await expectOne("drag end", `View moved · ${zoomAtStep(6)} · center`);
-      }
+      await map.scrollIntoViewIfNeeded();
+      const box = await map.boundingBox();
+      const x = box.x + box.width / 2, y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -100);
+      await expectOne("wheel burst", `${zoomAtStep(6)} · center`);
+      await page.mouse.down();
+      await page.mouse.move(x - 100, y + 50, { steps: 10 });
+      await quiet();
+      await page.mouse.up();
+      await expectOne("drag end", `View moved · ${zoomAtStep(6)} · center`);
       await open("jp");
       assert.equal(await view.textContent(), "Japan · Map overview");
       await activate("#zoom-in");
@@ -257,30 +253,28 @@ test("Midway describes the current chart and announces only settled navigation i
       assert.equal(await status.textContent(), "");
       assert.equal(await view.textContent(), `United States · ${zoomAtStep(1)} · center`);
 
-      if (!touch) {
-        await open("chat");
-        await page.locator("#chat-toggle").click();
-        const input = page.locator("#chat-input");
-        await input.fill("abcd");
-        for (const key of ["Home", "ArrowRight", "x"]) await input.press(key);
-        assert.equal(await input.inputValue(), "axbcd");
-        await quiet();
-        // Queue feedback just before the next poll revokes this session.
-        await page.route(/\/estado\?/, async route => {
-          await page.evaluate(() => {
-            document.querySelector("#zoom-in").click();
-            const observer = new MutationObserver(() => {
-              if (document.body.hidden) sessionStorage.setItem("revoked", JSON.stringify([
-                document.querySelector("#map-view").textContent, document.querySelector("#map-status").textContent
-              ]));
-            });
-            observer.observe(document.body, { attributes: true, attributeFilter: ["hidden"] });
+      await open("chat");
+      await page.locator("#chat-toggle").click();
+      const input = page.locator("#chat-input");
+      await input.fill("abcd");
+      for (const key of ["Home", "ArrowRight", "x"]) await input.press(key);
+      assert.equal(await input.inputValue(), "axbcd");
+      await quiet();
+      // Queue feedback just before the next poll revokes this session.
+      await page.route(/\/estado\?/, async route => {
+        await page.evaluate(() => {
+          document.querySelector("#zoom-in").click();
+          const observer = new MutationObserver(() => {
+            if (document.body.hidden) sessionStorage.setItem("revoked", JSON.stringify([
+              document.querySelector("#map-view").textContent, document.querySelector("#map-status").textContent
+            ]));
           });
-          await route.fulfill({ status: 401, json: { error: "session_changed" } });
-        }, { times: 1 });
-        await page.waitForURL(url => !url.pathname.includes("/partida/"), { timeout: 5000 });
-        assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem("revoked"))), ["", ""]);
-      }
+          observer.observe(document.body, { attributes: true, attributeFilter: ["hidden"] });
+        });
+        await route.fulfill({ status: 401, json: { error: "session_changed" } });
+      }, { times: 1 });
+      await page.waitForURL(url => !url.pathname.includes("/partida/"), { timeout: 5000 });
+      assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem("revoked"))), ["", ""]);
       await context.close();
     }
     assert.deepEqual(errors, []);

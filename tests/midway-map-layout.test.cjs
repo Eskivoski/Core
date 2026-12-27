@@ -14,7 +14,7 @@ const output = process.env.B02_OUTPUT;
 const baseline = process.env.B02_BASELINE;
 const parentId = "yorktown-wildcat-1";
 const childId = parentId + "d1";
-const sizes = [[320, 740], [390, 844], [1440, 900]];
+const sizes = [[850, 900], [1024, 900], [1440, 900]];
 
 async function denseRooms(t) {
   const server = await fixture(t, { legacyPresentation: true });
@@ -224,7 +224,7 @@ async function checkChartContract(page) {
   await setChart("restore");
 }
 
-async function clickSprite(page, id, touch, useLabel = false) {
+async function clickSprite(page, id, useLabel = false) {
   await map(page).scrollIntoViewIfNeeded();
   const frame = await read(page);
   const { bounds } = frame.sprites.find(sprite => sprite.id === id && sprite.bounds);
@@ -232,8 +232,7 @@ async function clickSprite(page, id, touch, useLabel = false) {
   const canvas = await map(page).boundingBox();
   const x = canvas.x + target.x + target.width / 2;
   const y = canvas.y + target.y + target.height / 2;
-  if (touch) await page.touchscreen.tap(x, y);
-  else await page.mouse.click(x, y);
+  await page.mouse.click(x, y);
   await page.waitForFunction(id => window.readMap().selected.includes(id) || window.readMap().marked === id, id);
 }
 
@@ -261,9 +260,7 @@ test("dense Midway map stays legible and selectable in play and replay", { skip:
   };
   t.diagnostic("Chrome " + browser.version());
   for (const [width, height] of sizes) {
-    const touch = width < 600;
-    const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch,
-      deviceScaleFactor: touch ? 2 : 1, locale: "es-ES", serviceWorkers: "block" });
+    const context = await browser.newContext({ viewport: { width, height }, locale: "es-ES", serviceWorkers: "block" });
     context.setDefaultTimeout(7500);
     await context.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=")[1], url: server.origin }]);
     context.on("weberror", e => errors.push(e.error().message));
@@ -313,11 +310,11 @@ test("dense Midway map stays legible and selectable in play and replay", { skip:
           const caption = initial.labels.find(label => label.text === "Crucero observado");
           const observed = initial.sprites.find(s => s.kind === "enemy" && s.bounds && overlap(s.bounds, caption));
           assert(observed);
-          await clickSprite(page, observed.id, touch, true);
+          await clickSprite(page, observed.id, true);
           assert.equal(await page.locator(`#contacts button[data-key="${observed.id}"]`).getAttribute("aria-pressed"), "true");
-          await clickSprite(page, "yorktown", touch);
+          await clickSprite(page, "yorktown");
           const hidden = initial.sprites.find(s => s.kind === "own" && !s.fixed && !s.bounds && s.id !== childId);
-          if (width === 320) assert(hidden, "the dense overview exercises the overflow path");
+          if (width === 850) assert(hidden, "the dense overview exercises the overflow path");
           if (hidden) {
             const button = fleetButton(page, hidden.id);
             if (!await button.isVisible()) {
@@ -348,12 +345,12 @@ test("dense Midway map stays legible and selectable in play and replay", { skip:
           assert.equal(await title.locator(".counter-assignment").getAttribute("title"), "Hornet");
           const [child] = (await read(page)).sprites.filter(s => s.id === childId);
           assert(Math.abs(child.world.x - 170) < 1e-8);
-          await clickSprite(page, parentId, touch);
+          await clickSprite(page, parentId);
           assert.equal(await title.locator(".counter-part").count(), 0);
           await screenshot(page, "detalle", width);
         } else {
           assert(initial.sprites.some(s => s.id === "akagi"));
-          if (width === 320) {
+          if (width === 850) {
             assertMidwayAndAkagi(initial);
             await checkChartContract(page);
             assert.deepEqual((await read(page)).sprites, initial.sprites);
@@ -363,7 +360,7 @@ test("dense Midway map stays legible and selectable in play and replay", { skip:
           assert.notDeepEqual((await read(page)).sprites, initial.sprites);
           await track.press("Home");
           assert.deepEqual((await read(page)).sprites, initial.sprites);
-          await clickSprite(page, "yorktown", touch);
+          await clickSprite(page, "yorktown");
           assert.match(await page.locator("#selection-title").textContent(), /Yorktown/);
           await page.locator("#replay-view").selectOption("us");
           let visible = (await read(page)).sprites;

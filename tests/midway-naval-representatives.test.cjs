@@ -97,11 +97,10 @@ test("Midway paints one surface counter per visible group or Task Force in live 
 
     const command = (side, cmd) => room.act(room[side], { kind: "taskForce", ...cmd });
     const route = [center, point(150, 90)];
-    const sizes = [[1440, 900], [390, 844]];
+    const sizes = [[1440, 900], [1280, 900]];
     async function visit(side, inspect) {
       for (const [width, height] of sizes) {
-        const mobile = width === 390;
-        const context = await browser.newContext({ viewport: { width, height }, hasTouch: mobile, isMobile: mobile, locale: "en-US" });
+        const context = await browser.newContext({ viewport: { width, height }, locale: "en-US" });
         try {
           const { origin } = room.server;
           const errors = [];
@@ -113,7 +112,7 @@ test("Midway paints one surface counter per visible group or Task Force in live 
           const page = await context.newPage();
           await page.goto(origin + "/pilot/partida/" + room.id + "?scenarioId=midway-1942");
           await page.locator("#game-area").waitFor();
-          await inspect(page, mobile, width);
+          await inspect(page, width);
           assert.deepEqual(errors, []);
         } finally {
           await context.close();
@@ -179,7 +178,7 @@ test("Midway paints one surface counter per visible group or Task Force in live 
 
     await room.act(room.us, { kind: "organization", action: "split", from: "yorktown-wildcat-1", count: 2 });
     await visit("us", zoomPair);
-    await visit("jp", async (page, mobile, width) => {
+    await visit("jp", async (page, width) => {
       await checkAircraft(page, "2 ships · Japan · Akagi", "akagi", 2);
       await shot(page, "live-jp-visual-" + width);
     });
@@ -196,30 +195,26 @@ test("Midway paints one surface counter per visible group or Task Force in live 
     const hornet = "TF 1 · 3 ships · United States · Hornet";
     const akagi = "TF 1 · 2 ships · Japan · Akagi";
     const tone = "TF 1 · 1 ship · Japan · Tone";
-    await visit("us", async (page, mobile, width) => {
+    await visit("us", async (page, width) => {
       await counter(page, hornet, "hornet", 3, 1);
       await shot(page, "live-us-" + width);
       const button = page.getByRole("button", { name: hornet, exact: true });
       const [card, map] = await Promise.all([button.boundingBox(), page.locator("#map").boundingBox()]);
       const position = { x: card.x - map.x + card.width / 2, y: card.y - map.y + card.height / 2 };
-      if (mobile) {
-        await page.locator("#map").tap({ position });
-      } else {
-        const preview = page.locator("#map-preview");
-        await page.locator("#map").hover({ position });
-        await preview.waitFor({ timeout: 3000 });
-        assert.match(await preview.innerText(), /TF 1/);
-        assert.deepEqual((await preview.locator(".preview-row span").allTextContents()).sort(),
-          ["Enterprise", "Hornet", "Yorktown"]);
-        assert.equal(await preview.evaluate(el => getComputedStyle(el).pointerEvents), "none");
-        if (output) await page.locator(".map-viewport").screenshot({ path: path.join(output, "task-force-preview.png") });
-        await page.locator("#map").click({ position });
-        await page.locator("#stack-picker[open]").waitFor();
-        assert.ok(await preview.isHidden());
-        await page.locator("#stack-close").click();
-        await button.focus();
-        await button.press("Enter");
-      }
+      const preview = page.locator("#map-preview");
+      await page.locator("#map").hover({ position });
+      await preview.waitFor({ timeout: 3000 });
+      assert.match(await preview.innerText(), /TF 1/);
+      assert.deepEqual((await preview.locator(".preview-row span").allTextContents()).sort(),
+        ["Enterprise", "Hornet", "Yorktown"]);
+      assert.equal(await preview.evaluate(el => getComputedStyle(el).pointerEvents), "none");
+      if (output) await page.locator(".map-viewport").screenshot({ path: path.join(output, "task-force-preview.png") });
+      await page.locator("#map").click({ position });
+      await page.locator("#stack-picker[open]").waitFor();
+      assert.ok(await preview.isHidden());
+      await page.locator("#stack-close").click();
+      await button.focus();
+      await button.press("Enter");
       assert.deepEqual((await page.locator("#stack-members button").evaluateAll(rows => rows.map(row => row.dataset.key))).sort(),
         ["enterprise", "hornet", "yorktown"]);
       await page.locator("#stack-close").click();
@@ -234,7 +229,7 @@ test("Midway paints one surface counter per visible group or Task Force in live 
       const { shape, a, b, e, f } = paint[index];
       return { shape, a, b, x: e - width / 2, y: f - height / 2 };
     }
-    await visit("jp", async (page, mobile, width) => {
+    await visit("jp", async (page, width) => {
       const drawn = await checkAircraft(page, akagi, "akagi", 2, 1);
       assert.ok(Math.hypot(drawn.x, drawn.y) < 60);
       await shot(page, "live-jp-" + width);
@@ -252,7 +247,7 @@ test("Midway paints one surface counter per visible group or Task Force in live 
     assert.deepEqual(departed.flights, before.flights);
     assert.deepEqual(departed.bases.tone.pos, before.bases.tone.pos);
     assert.equal(departed.bases.tone.heading, before.bases.tone.heading);
-    await visit("jp", async (page, mobile, width) => {
+    await visit("jp", async (page, width) => {
       assert.deepEqual(await checkAircraft(page, tone, "tone", 1, 1), aircraft.get(width));
       await shot(page, "live-jp-tone-" + width);
     });
@@ -262,7 +257,7 @@ test("Midway paints one surface counter per visible group or Task Force in live 
     const { frames } = await room.replay();
     const index = (id, count) => frames.findIndex(frame => frame.taskForces?.some(force =>
       force.representativeId === id && force.memberIds.length === count));
-    await visit("jp", async (page, mobile, width) => {
+    await visit("jp", async (page, width) => {
       await page.locator("#replay-toggle").click();
       const slider = page.locator("#replay-position");
       await slider.waitFor();

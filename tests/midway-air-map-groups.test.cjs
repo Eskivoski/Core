@@ -71,9 +71,8 @@ test("Air counts follow the chart scale while wave badges and individual selecti
     await room.resume();
 
     async function visit(side, replayIndex) {
-      for (const [width, height] of [[1440, 900], [390, 844]]) {
-        const mobile = width === 390;
-        const context = await browser.newContext({ viewport: { width, height }, hasTouch: mobile, isMobile: mobile, locale: "en-US" });
+      for (const [width, height] of [[1440, 900], [1280, 900]]) {
+        const context = await browser.newContext({ viewport: { width, height }, locale: "en-US" });
         try {
           const { origin } = room.server;
           const errors = [];
@@ -129,7 +128,7 @@ test("Air counts follow the chart scale while wave badges and individual selecti
           const preview = page.locator("#map-preview");
           for (let level = 1; level <= 9; level++) {
             levels.push(await sample(level));
-            if (!mobile && !replay && levels.at(-1).members?.length === 2 &&
+            if (!replay && levels.at(-1).members?.length === 2 &&
                 levels.at(-2)?.members?.length === 3) {
               const { badges } = (await read()).markers.find(m => m.id === ids[0]);
               for (const badge of badges) {
@@ -143,7 +142,7 @@ test("Air counts follow the chart scale while wave badges and individual selecti
             if (level < 9) await page.locator("#zoom-in").press("Enter");
           }
           assert.equal(levels[0].members.length, 3);
-          if (!mobile && !replay) assert.ok(levels.some(level => level.members?.length === 2));
+          if (!replay) assert.ok(levels.some(level => level.members?.length === 2));
           assert.ok((levels[8].members?.length ?? 1) < levels[0].members.length);
           for (let level = 8; level >= 1; level--) {
             await page.locator("#zoom-out").press("Enter");
@@ -151,23 +150,19 @@ test("Air counts follow the chart scale while wave badges and individual selecti
           }
 
           const b = levels[0].bounds;
-          if (mobile) {
-            await page.locator("#map").tap({ position: { x: b.x + b.width / 2, y: b.y + b.height / 2 } });
-          } else {
-            await page.locator("#map").hover({ position: { x: b.x + b.width / 2, y: b.y + b.height / 2 } });
-            await preview.waitFor({ timeout: 3000 });
-            assert.equal(await preview.locator(".preview-row svg.air").count(), 3);
-            assert.equal(new Set(await preview.locator(".preview-row span").allTextContents()).size, 3);
-            assert.equal(await preview.evaluate(el => el.style.getPropertyValue("--ink")), side === "jp" ? "#872e21" : "#123353");
-            if (!replay) assert.match(await preview.innerText(), /Strike wave 3/);
-            if (output) await page.locator(".map-viewport").screenshot({
-              path: path.join(output, [replay ? "replay" : "live", side, "air-preview.png"].join("-"))
-            });
-            await page.mouse.move(0, 0);
-            await preview.waitFor({ state: "hidden", timeout: 1000 });
-            await page.locator("#map-stacks button")
-              .and(page.getByRole("button", { name: /3 units/i })).press("Enter");
-          }
+          await page.locator("#map").hover({ position: { x: b.x + b.width / 2, y: b.y + b.height / 2 } });
+          await preview.waitFor({ timeout: 3000 });
+          assert.equal(await preview.locator(".preview-row svg.air").count(), 3);
+          assert.equal(new Set(await preview.locator(".preview-row span").allTextContents()).size, 3);
+          assert.equal(await preview.evaluate(el => el.style.getPropertyValue("--ink")), side === "jp" ? "#872e21" : "#123353");
+          if (!replay) assert.match(await preview.innerText(), /Strike wave 3/);
+          if (output) await page.locator(".map-viewport").screenshot({
+            path: path.join(output, [replay ? "replay" : "live", side, "air-preview.png"].join("-"))
+          });
+          await page.mouse.move(0, 0);
+          await preview.waitFor({ state: "hidden", timeout: 1000 });
+          await page.locator("#map-stacks button")
+            .and(page.getByRole("button", { name: /3 units/i })).press("Enter");
           await page.locator("#stack-picker[open]").waitFor();
           assert.ok(await preview.isHidden());
           assert.deepEqual(await page.locator("#stack-members button").evaluateAll(buttons =>
@@ -203,8 +198,7 @@ test("Air counts follow the chart scale while wave badges and individual selecti
             });
             assert.deepEqual(target.bitmap, target.layout, "The approach chart uses the current layout");
             assert.ok(target.members?.includes(ids[1]));
-            if (mobile) await page.touchscreen.tap(target.x, target.y);
-            else await page.mouse.click(target.x, target.y);
+            await page.mouse.click(target.x, target.y);
             await page.waitForFunction(() => window.airMapProbe.draft.length === 1);
             const [waypoint] = (await read()).draft;
             assert.ok(Math.hypot(waypoint.x - center.x, waypoint.y - center.y) < 2, JSON.stringify(waypoint));

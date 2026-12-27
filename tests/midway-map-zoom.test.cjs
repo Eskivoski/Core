@@ -179,7 +179,7 @@ async function zoom(page, target) {
   return view;
 }
 
-async function checkZoomControls(page, touch) {
+async function checkZoomControls(page) {
   const map = page.locator("#map");
   await map.scrollIntoViewIfNeeded();
   const box = await map.boundingBox();
@@ -216,7 +216,7 @@ async function checkZoomControls(page, touch) {
   await page.evaluate(label => window.setScaleLabel(label), longLabel);
   assert.deepEqual(await page.evaluate(() => window.readScale()), { ...initialBar, label: longLabel });
   await page.evaluate(() => window.setScaleLabel(undefined));
-  for (const mode of touch ? ["touch"] : ["buttons", "wheel", "mixed"]) {
+  for (const mode of ["buttons", "wheel", "mixed"]) {
     let index = 0, wheel = mode === "wheel";
     for (const direction of [1, -1]) {
       // Include a redundant input at both limits, then reverse immediately.
@@ -234,8 +234,7 @@ async function checkZoomControls(page, touch) {
           await page.waitForFunction(() => window.wheeled);
         } else {
           const button = page.locator(direction > 0 ? "#zoom-in" : "#zoom-out");
-          if (touch) await button.tap();
-          else await button.click();
+          await button.click();
         }
         index = Math.max(0, Math.min(levels.length - 1, index + direction));
         const after = await camera(point);
@@ -244,7 +243,7 @@ async function checkZoomControls(page, touch) {
         else assert(Math.hypot(after.anchor.x - before.anchor.x, after.anchor.y - before.anchor.y) < 1e-8,
           wheel ? "wheel preserves pointer" : "buttons preserve center");
         const bar = await checkScale(index);
-        if (mode === "buttons" || mode === "touch") {
+        if (mode === "buttons") {
           await page.setViewportSize({ width: size.width + 90, height: size.height + 70 });
           await page.waitForFunction(width => window.readScale().canvasWidth !== width, bar.canvasWidth);
           await checkScale(index);
@@ -254,7 +253,7 @@ async function checkZoomControls(page, touch) {
       }
     }
   }
-  await page.locator("#zoom-in")[touch ? "tap" : "click"]();
+  await page.locator("#zoom-in").click();
   const before = await camera();
   for (const modifier of ["ctrlKey", "metaKey"]) {
     assert(await map.evaluate((el, key) => el.dispatchEvent(new WheelEvent("wheel",
@@ -271,7 +270,7 @@ async function checkZoomControls(page, touch) {
     await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
     await cdp.detach();
   }
-  await page.locator("#zoom-reset")[touch ? "tap" : "click"]();
+  await page.locator("#zoom-reset").click();
   assert.deepEqual(await camera(), initial);
 }
 
@@ -290,10 +289,8 @@ test("Midway zoom keeps projected counters and simulation deadlines legible in p
     t.after(() => browser.close());
     const errors = [], metrics = [];
     if (output) fs.mkdirSync(output, { recursive: true });
-    for (const [width, height] of [[320, 740], [390, 844], [1440, 900]]) {
-      const touch = width < 600, near = touch ? 7 : 6;
-      const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch,
-        deviceScaleFactor: touch ? 2 : 1, locale: "es-ES", serviceWorkers: "block" });
+    for (const [width, height] of [[850, 900], [1024, 900], [1440, 900]]) {
+      const context = await browser.newContext({ viewport: { width, height }, locale: "es-ES", serviceWorkers: "block" });
       context.setDefaultTimeout(7500);
       await context.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=")[1], url: server.origin }]);
       context.on("weberror", e => errors.push(e.error().message));
@@ -324,9 +321,10 @@ test("Midway zoom keeps projected counters and simulation deadlines legible in p
           await page.locator("#replay-controls").waitFor();
           await page.locator("#replay-view").selectOption("us");
         }
-        await checkZoomControls(page, touch);
+        await checkZoomControls(page);
         await select(page, "yorktown");
         await checkMissionDeadline();
+        const near = await page.locator("#map").evaluate(canvas => canvas.width < 600 ? 7 : 6);
         for (const target of [2.99, 3.01, near - .01, near + .01]) {
           const view = await zoom(page, target);
           await capture(target.toFixed(2), view);
@@ -349,7 +347,7 @@ test("Midway zoom keeps projected counters and simulation deadlines legible in p
         assert(deck, "the deck remains selectable beside the service counter");
         const canvas = page.locator("#map");
         const position = { x: deck.x + 10, y: deck.y + 10 };
-        if (touch) await canvas.tap({ position }); else await canvas.click({ position });
+        await canvas.click({ position });
         assert.deepEqual((await read(page)).selected, ["yorktown"]);
         assert.match(await button(page, "yorktown").locator(".unit-counter").getAttribute("aria-label"), /Cubierta 10 min 15 s/);
         for (const [id, clock] of [[service, "Rearme 03:30"], [launch, "Salida 02:15"]]) {

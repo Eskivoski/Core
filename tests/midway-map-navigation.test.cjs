@@ -164,7 +164,7 @@ async function languages(page) {
   for (const i of [0, 4]) assert.equal(new Set(names.map(n => n[i])).size, 5);
 }
 
-test("Midway keyboard and touch navigation preserve selection, orders, zoom and replay perspective",
+test("Midway keyboard navigation preserves selection, orders, zoom and replay perspective",
   { skip: !process.env.CHROME_BIN }, async t => {
     const { chromium } = require("playwright");
     const { urls, server, cookie } = await rooms(t);
@@ -172,10 +172,8 @@ test("Midway keyboard and touch navigation preserve selection, orders, zoom and 
     t.after(() => browser.close());
     const errors = [], orders = [], metrics = [], moves = [];
     if (output) fs.mkdirSync(output, { recursive: true });
-    for (const [width, height] of [[320, 740], [390, 844], [1440, 900]]) {
-      const touch = width < 600;
-      const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch,
-        deviceScaleFactor: touch ? 2 : 1, locale: "es-ES", serviceWorkers: "block" });
+    for (const [width, height] of [[850, 900], [1024, 900], [1440, 900]]) {
+      const context = await browser.newContext({ viewport: { width, height }, locale: "es-ES", serviceWorkers: "block" });
       await context.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=")[1], url: server.origin }]);
       context.on("weberror", e => errors.push(e.error().message));
       await context.route("**/*", async route => {
@@ -188,7 +186,7 @@ test("Midway keyboard and touch navigation preserve selection, orders, zoom and 
       });
       const page = await context.newPage();
       const map = page.locator("#map");
-      const activate = locator => touch ? locator.tap() : locator.click();
+      const activate = locator => locator.click();
       const back = page.locator(".map-return");
       const center = page.locator("#map-center");
       for (const phase of ["play", "replay"]) {
@@ -201,7 +199,7 @@ test("Midway keyboard and touch navigation preserve selection, orders, zoom and 
         if (phase === "replay") {
           await page.locator("#replay-toggle").click();
           await page.locator("#replay-view").selectOption("us");
-          if (width === 390) await t.test("the replay heading follows the filtered perspective in five locales",
+          if (width === 1024) await t.test("the replay heading follows the filtered perspective in five locales",
             () => perspectives(page));
         }
         await row(page, "yorktown").press("Enter");
@@ -247,7 +245,7 @@ test("Midway keyboard and touch navigation preserve selection, orders, zoom and 
         await capture("pan");
         await activate(center);
         centered(await read(page), "yorktown", 125, 94);
-        if (width === 320) {
+        if (width === 850) {
           // Approach the top and left edges, then move the atoll fully out of view.
           for (const key of ["ArrowDown", "ArrowDown", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight"]) {
             await map.press(key);
@@ -320,16 +318,14 @@ test("Midway keyboard and touch navigation preserve selection, orders, zoom and 
           assert(!japan.marks.some(s => s.id === "yorktown"));
         }
       }
-      if (!touch) {
-        await page.goto(server.origin + urls.chat);
-        await page.locator("#zoom-in").press("Enter");
-        await page.locator("#chat-toggle").click();
-        await edit(page, "#chat-input");
-        await page.locator("#toggle-map-notes").click();
-        await page.locator("#place-map-note").click();
-        await map.click({ position: { x: 140, y: 210 } });
-        await edit(page, "#note-input");
-      }
+      await page.goto(server.origin + urls.chat);
+      await page.locator("#zoom-in").press("Enter");
+      await page.locator("#chat-toggle").click();
+      await edit(page, "#chat-input");
+      await page.locator("#toggle-map-notes").click();
+      await page.locator("#place-map-note").click();
+      await map.click({ position: { x: 140, y: 210 } });
+      await edit(page, "#note-input");
       await context.close();
     }
     assert.deepEqual(orders, []);

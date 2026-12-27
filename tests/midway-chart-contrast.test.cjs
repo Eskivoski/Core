@@ -183,10 +183,8 @@ test("Midway chart contrast changes only the presentation in play and replay",
     const errors = [], metrics = [];
     if (output) fs.mkdirSync(output, { recursive: true });
 
-    for (const [width, height] of [[390, 844], [1440, 900], [320, 740]]) {
-      const touch = width < 600;
-      const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch,
-        deviceScaleFactor: touch ? 2 : 1, locale: "en-US", serviceWorkers: "block" });
+    for (const [width, height] of [[1280, 900], [1440, 900], [850, 900]]) {
+      const context = await browser.newContext({ viewport: { width, height }, locale: "en-US", serviceWorkers: "block" });
       await context.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=")[1], url: server.origin }]);
       context.on("weberror", e => errors.push(e.error().message));
       await context.route("**/*", async route => {
@@ -199,7 +197,7 @@ test("Midway chart contrast changes only the presentation in play and replay",
         const response = await route.fetch();
         await route.fulfill({ response, body: instrument(await response.text()) });
       });
-      if (width === 320) await context.addInitScript(() => {
+      if (width === 850) await context.addInitScript(() => {
         Object.defineProperty(window, "localStorage", { get() { throw new DOMException("Blocked", "SecurityError"); } });
       });
       const page = await context.newPage();
@@ -221,10 +219,9 @@ test("Midway chart contrast changes only the presentation in play and replay",
         });
       };
       const toggle = async enabled => {
-        if (touch) await button.tap();
-        else await button.press(enabled ? "Space" : "Enter");
+        await button.press(enabled ? "Space" : "Enter");
         assert.equal(await button.getAttribute("aria-pressed"), String(enabled));
-        if (!touch) assert(await button.evaluate(b => b.matches(":focus-visible") && b === document.activeElement));
+        assert(await button.evaluate(b => b.matches(":focus-visible") && b === document.activeElement));
         const { nodes } = await cdp.send("Accessibility.getFullAXTree");
         const name = await button.getAttribute("aria-label");
         const control = nodes.find(n => n.role.value === "button" && n.name.value === name);
@@ -291,7 +288,7 @@ test("Midway chart contrast changes only the presentation in play and replay",
       await select("yorktown");
       const overview = await compare("overview", "us");
       assert(overview.urgent);
-      await zoom(touch ? 7 : 6);
+      await zoom(await page.locator("#map").evaluate(canvas => canvas.width < 600 ? 7 : 6));
       await page.locator("#map-center").press("Enter");
       const detail = await compare("detail", "us");
       assert.deepEqual(detail.selected, ["yorktown"]);
@@ -302,26 +299,26 @@ test("Midway chart contrast changes only the presentation in play and replay",
       await page.mouse.move(0, 0);
       assert.equal((await compare("draft", "us")).draft.length, 1);
       await toggle(true);
-      if (!touch) {
-        await page.keyboard.down("Enter");
-        await page.keyboard.down("Enter");
-        await page.keyboard.up("Enter");
-        assert.equal(await button.getAttribute("aria-pressed"), "false");
-        await toggle(true);
-      }
-      if (width !== 320) assert.deepEqual(await page.evaluate(() => ({ ...localStorage })),
+      await page.keyboard.down("Enter");
+      await page.keyboard.down("Enter");
+      await page.keyboard.up("Enter");
+      assert.equal(await button.getAttribute("aria-pressed"), "false");
+      await toggle(true);
+      if (width !== 850) assert.deepEqual(await page.evaluate(() => ({ ...localStorage })),
         { "midway-language": "en", [key]: "true" });
       await open("jp");
-      assert.equal(await button.getAttribute("aria-pressed"), String(width !== 320));
-      if (width !== 320) await toggle(false);
+      assert.equal(await button.getAttribute("aria-pressed"), String(width !== 850));
+      if (width !== 850) await toggle(false);
       await select("akagi");
       await zoom(4);
       await compare("japan", "jp");
       await open("replay");
       assert.equal(await button.getAttribute("aria-pressed"), "false");
       await page.locator("#replay-toggle").press("Enter");
-      await page.locator("#replay-position").waitFor();
-      await page.locator("#replay-position").press("ArrowRight");
+      const timeline = page.locator("#replay-position");
+      await timeline.waitFor();
+      assert.ok((await timeline.boundingBox()).width >= 80);
+      await timeline.press("ArrowRight");
       await zoom(4);
       for (const side of ["us", "jp", "all"]) {
         await page.locator("#replay-view").selectOption(side);

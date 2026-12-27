@@ -321,8 +321,7 @@ test("The Library modes scale and layer selectable symbols in play and replay",
     const errors = [];
     const orders = [];
     async function openContext(width, height) {
-      const mobile = width === 390;
-      const context = await browser.newContext({ viewport: { width, height }, hasTouch: mobile, isMobile: mobile, locale: "en-US" });
+      const context = await browser.newContext({ viewport: { width, height }, locale: "en-US" });
       context.on("weberror", error => errors.push(error.error().message));
       context.on("request", request => {
         if (new URL(request.url()).pathname.endsWith("/orden")) orders.push(request.method());
@@ -377,7 +376,7 @@ test("The Library modes scale and layer selectable symbols in play and replay",
       return context;
     }
 
-    for (const { id, side, replay } of rooms) for (const [width, height] of [[1440, 900], [390, 844]]) {
+    for (const { id, side, replay } of rooms) for (const [width, height] of [[1440, 900], [1280, 900]]) {
       await t.test([side, replay ? "replay" : "play", width].join(" "), async () => {
         const context = await openContext(width, height);
         t.after(() => context.close());
@@ -398,7 +397,7 @@ test("The Library modes scale and layer selectable symbols in play and replay",
         const map = page.locator("#map");
         async function clickMarker({ width: bitmapWidth, height: bitmapHeight }, bounds) {
           const rect = await map.boundingBox();
-          await map[width === 390 ? "tap" : "click"]({
+          await map.click({
             position: { x: (bounds.x + bounds.width / 2) * rect.width / bitmapWidth,
               y: (bounds.y + bounds.height / 2) * rect.height / bitmapHeight }
           });
