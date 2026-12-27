@@ -211,12 +211,17 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     const aircraftNumbers = new Map();
     const flights = {};
     for (const entry of deployment.groups) {
-      const { id, base: baseId, typeId, count, demoCount, firstLaunchAt, openingSearch, openingPatrol } = entry;
+      const { id, base: baseId, typeId, count, demoCount, firstLaunchAt, openingSearch, openingPatrol, draftName } = entry;
       if (demo && demoCount === undefined) continue;
       const { key: type, shortLabel: title, groupRole: role } = units[typeId];
       const home = bases[baseId];
       const number = nextAircraftNumber(aircraftNumbers, home.side, title);
-      const flight = group(id, type, { title, role, number }, home, demo ? demoCount : count);
+      const name = { title, role, number };
+      if (expandedMap) {
+        const { designation, section = null, qualifier = null } = draftName;
+        Object.assign(name, { designation, section, qualifier });
+      }
+      const flight = group(id, type, name, home, demo ? demoCount : count);
       if (firstLaunchAt !== undefined) flight.firstLaunchAt = firstLaunchAt;
       if (openingSearch && computerSide !== flight.side) {
         const { side, fraction, range } = openingSearch;
@@ -2675,6 +2680,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     for (const location of locations.slice(1)) {
       const id = g.id + "d" + s.serial++;
       s.flights[id] = { ...g, id, name: { ...g.name, number: nextAircraftNumber(s.aircraftNumbers, g.side, g.name.title), diverted: true }, count: location.count, initial: location.count,
+        ...(expandedMap && { lineage: { entryId: g.lineage?.entryId ?? g.id, parentId: g.id } }),
         base: location.landing, home: location.home, elements: [], order: null, state: "service", package: null,
         until: location.until, serviceRemaining: location.serviceRemaining,
         ...(location.ammo !== undefined ? { serviceAmmo: location.ammo } : {}) };

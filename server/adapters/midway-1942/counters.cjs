@@ -69,10 +69,10 @@ function projectCounters(scenario, bases, flights, partNumbers) {
     const counter = project(flight, entryId, reference);
     counter.originId = reference.origin;
     counter.assignmentId = flight.home ?? flight.base;
+    if (flight.lineage && (!serial || manifest.rulesVersion === 5)) counter.parentId = flight.lineage.parentId;
     // Diversions retain their historical reference and effective base.
     // Only the player's organization lineage participates in part numbering.
     if (serial) continue;
-    if (flight.lineage) counter.parentId = flight.lineage.parentId;
     const lineage = lineages.get(entryId) ?? [];
     lineage.push(counter);
     lineages.set(entryId, lineage);
