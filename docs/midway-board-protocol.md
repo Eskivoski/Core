@@ -25,7 +25,7 @@ The server [snapshot and action handlers](../server/server.cjs) remain the autho
 
 | Model | Source and invariant |
 | --- | --- |
-| `roomId`, `scenario`, `definition`, `saveVersion`, `historyVersion` | Select assets, previews and saved rules from this exact room. A bound response must match ID, scenario ID/version/ruleset/rulesVersion, definition digest and both format versions. Reject changed identity or human side. M07-04 owns reader and catalog changes. |
+| `roomId`, `scenario`, `definition`, `saveVersion`, `historyVersion` | Select assets, previews and [saved rules](midway-room-versions.md) from this exact room. A bound response must match ID, scenario ID/version/ruleset/rulesVersion, definition schema and digest, and both format versions. Reject changed identity or human side. |
 | `side`, `phase`, `mode`, `ready`, `joined`, `rivalConnected`, `rivalLeft`, `waitingForResume` | `game.human` is the authenticated seat. Setup, play and end retain the same perspective. Readiness is public for both sides. A disconnected PvP room can require fresh consent. |
 | `clock` | `time` is the server's elapsed game minutes since 04:30. Read `limitMinutes`, `scale`, `speed`, selectable `speeds`, `paused`, `pauseVote` and `pauseReason`. In 4/3 the step is 0.25 game minute. A full uninterrupted game takes `limitMinutes / (scale * speed)` real minutes, 140 at 1× or 120 in demo. A PvP room exposes no live speed choices. Never tick locally. Lease timestamps are separate wall time. |
 | `map`, `zone` | Native NM dimensions and own deployment sector from the loaded definition. Old rooms retain their extent. Use the room configuration for public static content and colors. Never infer units, geometry or performance from a UI version. |
