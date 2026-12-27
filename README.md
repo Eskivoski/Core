@@ -1,5 +1,7 @@
 # Eskivoski Games Core
 
+Use [Coordination](https://github.com/Eskivoski/Coordination) to ask questions, report bugs, and track development tasks.
+
 [Master 5.6.7 (working copy)](https://github.com/Eskivoski/Core/tree/main/docs/master) · [Previous snapshot 5.6.3](https://github.com/Eskivoski/Core/tree/master-v5.6.3/docs/master) · [Playtest](https://github.com/Eskivoski/Core/blob/main/docs/master/PLAYTEST.md)
 
 **[Start the Midway design discussion](docs/master/DISCUSSION.md)** · Copy the review prompt, compare both responses and check the [open decisions](docs/master/DECISIONS.md).
