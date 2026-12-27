@@ -23,7 +23,17 @@ The portable edition consolidates the operative decisions and priorities. The or
 
 **27 December 2026.** [Midway Dec 27 v.06](https://github.com/Eskivoski/Library/blob/405885c00653ccc8b2c5753f54867a533c16e97e/scenarios/midway-1942/Midway%20Dec%2027%20v.06.html) was archived in the Library scenario directory. Compared with v.05, the prototype resolves ship anti-aircraft fire once per attack wave and target and distributes the resulting losses across eligible attackers. Nearby friendly cruisers contribute to the ship target's calculation. The HTML still displays the older `Midway Dec 24-12 v.02` title.
 
-The archived file matches the supplied HTML. SHA-256 `016435721fa182b93c407fc61e75d2870295d5b38ca5b684a4d651f8eb6f0705`. The change was checked in source. Playtest evidence is pending. See the [release matrix](BASELINE.md) for the deployed laboratory build.
+The archived file matches the supplied HTML. SHA-256 `016435721fa182b93c407fc61e75d2870295d5b38ca5b684a4d651f8eb6f0705`. The change was checked in source. **Automated browser playtest passed on 27 December 2026.** In Chrome, two Enterprise SBD groups of 13 attacked Akagi together. A temporary test copy exposed the engine's destination function. Each trial started a game and placed both groups in range with a live sighting at the same simulation time. The test covered the strike phase only.
+
+| Cruiser positions from Akagi | Trials | Aircraft lost | Mean per wave |
+| --- | ---: | ---: | ---: |
+| Tone 8.01 nm, Chikuma 20 nm | 500 | 1,645 | 3.290 |
+| Tone 8 nm, Chikuma 20 nm | 500 | 1,811 | 3.622 |
+| Tone 7 nm, Chikuma 8 nm | 500 | 1,978 | 3.956 |
+
+For each setup, reset the game RNG to seeds 1–500 immediately before the strike. All 1,500 waves matched the expected randomized loss roll for 26 × 0.12 + 0.20 + 0.32 per defending cruiser within 8 nm, inclusive. Both groups completed their attacks. Each wave produced one AA record. Group and element counts agreed, and the second attack deducted no further AA losses. With seed 1 and two cruisers, the groups lost one and four aircraft respectively.
+
+ See the [release matrix](BASELINE.md) for the deployed laboratory build.
 
 ## Public checkpoints
 
