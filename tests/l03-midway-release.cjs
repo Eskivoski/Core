@@ -276,15 +276,18 @@ test("re-pinned data still needs the actual Midway references, room format and c
   const profiles = "Library/units/visual-profiles.json";
   const objectives = base + "objectives.json";
   const wrong = { ...read(dir, objectives), fullMinutes: read(dir, objectives).fullMinutes + 1 };
-  const altered = read(dir, profiles);
-  altered.profiles["us-surface"].face = "#abcdef";
+  const modelColors = read(dir, profiles).schemaVersion === 2;
+  const colorSource = modelColors ? unit : profiles;
+  const altered = read(dir, colorSource);
+  if (modelColors) altered.colors.face = "#abcdef";
+  else altered.profiles["us-surface"].face = "#abcdef";
   for (const [file, value, failure] of [
     [art, null, /Missing Midway resource/],
     [profiles, null, /Missing Midway resource/],
     [unit, null, /Unknown unit ID/],
     [unit, { ...read(dir, unit), silhouette: "units/air/silhouettes/../silhouettes/kate.svg" }, /Unexpected Midway unit/],
     [base + "scenario.json", { ...read(dir, base + "scenario.json"), map: { file: "../map.json" } }, /Unexpected Midway reference/],
-    [profiles, altered, /Unexpected Midway definition/],
+    [colorSource, altered, /Unexpected Midway definition/],
     [objectives, wrong, /Unexpected Midway definition/]
   ]) {
     build(dir, edit(dir, { [file]: value }), out, failure);

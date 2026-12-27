@@ -82,6 +82,8 @@ function install(t) {
   for (const file of ["scenario.json", "map.json", "objectives.json", "deployment/units.json", "deployment/balance.json"]) {
     assets.add("scenarios/" + midway + "/" + file);
   }
+  const colors = "scenarios/" + midway + "/colors.json";
+  if (fs.existsSync(path.join(library, colors))) assets.add(colors);
   for (const name of assets) copy(library, "Library", name);
 
   fs.mkdirSync(privateDir, { mode: 0o700 });

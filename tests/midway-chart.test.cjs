@@ -8,7 +8,7 @@ const { runInNewContext } = require("node:vm");
 const { loadScenario } = require("../server/scenario-content.cjs");
 const { createSimulation } = require("../server/adapters/midway-1942/simulation.cjs");
 const { definitionFor } = require("../server/room-format.cjs");
-const { variant, synthetic, temporary } = require("./scenario-fixture.cjs");
+const { variant, synthetic, temporary, library } = require("./scenario-fixture.cjs");
 
 class Path {
   points = [];
@@ -18,9 +18,11 @@ class Path {
   closePath() {}
 }
 
+const colors = JSON.parse(readFileSync(path.join(library, "scenarios/midway-1942/colors.json")));
 const source = readFileSync(path.join(__dirname, "../interface/web/interface.js"), "utf8") +
   "\n({ MidwayChart, EskivoskiInterface });";
-const { MidwayChart, EskivoskiInterface } = runInNewContext(source, { Path2D: Path });
+const client = { Path2D: Path, MidwayUnitConfiguration: { colors } };
+const { MidwayChart, EskivoskiInterface } = runInNewContext(source, client);
 const dimensions = { width: 275, height: 200 };
 const anchor = { x: 137.5, y: 100 };
 // Synthetic outlines keep this test independent of the installed Library.
@@ -56,7 +58,7 @@ function context(width, height) {
 test("only known Midway fingerprints without a chart inherit the B01 presentation", () => {
   const plain = Object.freeze({ dimensions, anchor });
   const renderer = (sha256, id = "midway-1942") => runInNewContext(source, {
-    Path2D: Path, MidwayIdentity: { scenario: { id }, definition: { schemaVersion: 1, sha256 } }
+    ...client, MidwayIdentity: { scenario: { id }, definition: { schemaVersion: 1, sha256 } }
   }).MidwayChart;
   for (const hash of [
     "cb01841b472b6908579da6bb2a624e66c9fc088a57b21b8ca01beddbc7c0cc31",

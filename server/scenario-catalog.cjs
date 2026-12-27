@@ -36,6 +36,8 @@ function createCatalog({ file, library, singleId = midway, basePath = "" },
     for (const root of [libraryDir, ...previousLibraries]) {
       const directory = file ? path.resolve(path.dirname(file), root) : root;
       const { scenario, adapter } = loadScenarioWithAdapter(directory, id, choose);
+      // Old save definitions predate palettes. Only inherit this route's presentation.
+      if (!scenario.colors && route.current?.scenario.colors) scenario.colors = route.current.scenario.colors;
       const { restore, ...simulation } = adapter.createSimulation(scenario);
       const format = createRoomFormat(scenario, restore);
       const fingerprint = format.metadata.definition.sha256;

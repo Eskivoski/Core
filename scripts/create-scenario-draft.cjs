@@ -57,6 +57,13 @@ function renameIdentity(directory, sourceId, draftId) {
     asset.id = reference.id;
     write(file, asset);
   }
+  for (const resource of ["colors.json", "map-representation.json", "historical-inset.json", "deployment/roles.json"]) {
+    const file = path.join(directory, resource);
+    if (!fs.existsSync(file)) continue;
+    const asset = read(file);
+    if (asset.scenarioId !== sourceId) throw new Error("Unexpected scenario ID in " + resource);
+    write(file, { ...asset, scenarioId: draftId });
+  }
   write(manifestFile, manifest);
 }
 

@@ -13,18 +13,34 @@
   const flightLevels = ["lowFlightLevel", "mediumFlightLevel", "highFlightLevel"];
   let fleetOrder = [], draggedBase = null;
   const bases = () => Object.values(game.bases).filter(b => b.side === game.human);
-  const palette = getComputedStyle(canvas);
-  const factionColor = { us: palette.getPropertyValue("--us").trim(), jp: palette.getPropertyValue("--jp").trim() };
+  const { colors: theme, unitColors = {} } = MidwayUnitConfiguration;
+  const paint = theme.canvas;
+  for (const [key, value] of Object.entries(theme.ui)) {
+    document.documentElement.style.setProperty("--" + key, value);
+  }
+  const factionColor = { us: theme.ui.us, jp: theme.ui.jp };
   const contrastButton = $("map-contrast");
   const contrastKey = "midway-chart-contrast";
   let highContrast, selectionColor, oceanColor, mapInk, landColor;
   function setChartContrast(enabled) {
     highContrast = enabled;
     contrastButton.setAttribute("aria-pressed", String(enabled));
-    selectionColor = enabled ? "#02080e" : palette.getPropertyValue("--selection").trim();
-    oceanColor = enabled ? "#eef7f9" : palette.getPropertyValue("--ocean").trim();
-    mapInk = enabled ? "#102d38" : palette.getPropertyValue("--map-ink").trim();
-    landColor = enabled ? "#563816" : palette.getPropertyValue("--land").trim();
+    selectionColor = enabled ? paint.selectionContrast : theme.ui.selection;
+    oceanColor = enabled ? paint.oceanContrast : theme.ui.ocean;
+    mapInk = enabled ? paint.mapInkContrast : theme.ui["map-ink"];
+    landColor = enabled ? paint.landContrast : theme.ui.land;
+  }
+  function modelColors(unit) {
+    return unitColors[unit.island ? "island" : unit.counter?.silhouetteKey ?? unit.type ?? unit.id];
+  }
+  function mapColor(unit) {
+    const colors = modelColors(unit);
+    if (highContrast && colors?.mapContrast) return colors.mapContrast;
+    return colors?.map ?? (unit.island ? landColor : factionColor[unit.side]);
+  }
+  function panelStyle(unit) {
+    const panel = modelColors(unit)?.panel;
+    return panel ? ' style="--unit-color:' + panel + '"' : "";
   }
   let savedContrast = false;
   try { savedContrast = localStorage.getItem(contrastKey) === "true"; } catch { /* Storage is optional. */ }
@@ -45,7 +61,7 @@
   const routine = new Set(["evStart", "evFuelLoss", "evStrikeReturning", "evLaunch", "evCancelContact", "evCancelIntercept", "evLand", "evDivert", "evNoBase", "evTransferDivertFull", "evTransferDivert", "evCancelTransfer", "evFollowOrdered",
     "evEscortFuel", "evEscortDivert", "evEscortNoRecovery", "evEscortComplete"]);
   let reportFilter = null;
-  const followColor = "#95561a";
+  const followColor = paint.follow;
   const urgentEvents = new Set(["evStrikeHolding", "evUnderIntercept", "evHitClosed", "evShipSunk", "evNoBase", "evCancelContact", "evCancelIntercept", "evCancelTransfer", "evBaseDestroyed"]);
   const urgentMinutes = 12;
   let shownUrgent, dismissedUrgent;
@@ -153,7 +169,9 @@
       ? '<circle cx="' + reconMark.x + '" cy="' + reconMark.y + '" r="' + reconMark.radius + '" fill="none" stroke="currentColor" stroke-width="1.9"/>'
       : "";
     const viewBox = counter && !M.TYPES[type] && type !== "island" ? "-18 -9 36 18" : "-18 -18 36 36";
-    return '<svg class="unit-icon ' + cssClass + '" viewBox="' + viewBox + '" aria-hidden="true" focusable="false">' + drawing + marker + '</svg>';
+    const panel = cssClass.startsWith("silhouette-") && unitColors[type]?.panel;
+    const style = panel ? ' style="color:' + panel + '"' : "";
+    return '<svg class="unit-icon ' + cssClass + '"' + style + ' viewBox="' + viewBox + '" aria-hidden="true" focusable="false">' + drawing + marker + '</svg>';
   }
 
   function aircraftReferenceLabel(type) {
@@ -616,7 +634,7 @@
         unavailable ? tr("disabled") + " · " + timer(b.disabledUntil - stateTime) :
           b.island ? tr("openRunways", M.runwayCount(b)) + (b.installations <= 0 ? " · " + tr("serviceBlocked") : "") : tr(b.kind);
       const show = expanded.has(b.id);
-      fleetMarkup += '<div class="base-row"' + (replay ? "" : ' draggable="true" data-base="' + esc(b.id) + '"') + '><button type="button" class="base-button' + (b.island ? " land-marker" : "") + '" data-faction="' + b.side + '" data-key="' + esc(b.id) + '" aria-pressed="' + selection.has(b.id) +
+      fleetMarkup += '<div class="base-row"' + (replay ? "" : ' draggable="true" data-base="' + esc(b.id) + '"') + '><button type="button" class="base-button' + (b.island ? " land-marker" : "") + '" data-faction="' + b.side + '"' + panelStyle(b) + ' data-key="' + esc(b.id) + '" aria-pressed="' + selection.has(b.id) +
         '"><span class="unit-label">' + counterMarkup(b, shipIcon(b.kind, b.id)) + '<span class="base-name">' +
         esc(unitName(b.name)) + '</span></span><span class="state' + (b.hp <= 0 ? ' danger' : '') + '">' + desc + '</span></button>';
       fleetMarkup += mapReturn(b.id);
@@ -636,7 +654,7 @@
         const state = replay ? tr(g.state === "air" ? "airborne" : g.state === "lost" ? "lostUnit" : g.serviceBlocked ? "serviceBlocked" : g.state === "service" ? "rearming" : "replayOnBase", rearmTimer(g.until - replay.time)) : status(g);
         const wave = replay ? "" : flightWave(g)?.label;
         const waveLabel = wave ? ' <small class="wave-label">' + esc(wave) + '</small>' : "";
-        fleetMarkup += '<button type="button" class="flight-button" data-faction="' + g.side + '" data-key="' + esc(g.id) + '" aria-pressed="' + selection.has(g.id) +
+        fleetMarkup += '<button type="button" class="flight-button" data-faction="' + g.side + '"' + panelStyle(g) + ' data-key="' + esc(g.id) + '" aria-pressed="' + selection.has(g.id) +
           '"><span class="group-name unit-label">' + counterMarkup(g, g.type) + '<span class="flight-name">' + esc(groupName(g.name)) + waveLabel + '</span></span><span class="state' +
           (state === tr("returnCritical") || state === tr("noRecoveryBase") || g.state === "lost" ? " danger" : "") + '">' + g.count + "/" + g.initial + " · " + esc(state) + "</span></button>";
         fleetMarkup += mapReturn(g.id);
@@ -1584,7 +1602,7 @@
     const { width, height } = M.MAP;
     const edge = t.to({ x: 0, y: 0 });
     ctx.save();
-    ctx.strokeStyle = "#a2b9bb";
+    ctx.strokeStyle = paint.grid;
     ctx.lineWidth = 1;
     ctx.strokeRect(edge.x, edge.y, width * t.scale, height * t.scale);
     ctx.beginPath();
@@ -1608,7 +1626,7 @@
 
   function paintBase(b, t, selected, scale) {
     const p = t.to(b.pos);
-    const color = b.island ? landColor : factionColor[b.side];
+    const color = mapColor(b);
     const iconScale = b.island ? Math.max(1.12 * scale, Math.min(2.2, t.scale / 5)) : scale;
     const radius = 18 * iconScale;
     if (b.island) {
@@ -1643,8 +1661,8 @@
   function paintSearchPattern(route, pattern, color) {
     if (!pattern) return;
     route(pattern.center, color);
-    route(pattern.left, "rgba(55,82,92,.66)", true);
-    route(pattern.right, "rgba(55,82,92,.66)", true);
+    route(pattern.left, paint.search, true);
+    route(pattern.right, paint.search, true);
   }
 
   function paintSearchPreview(route) {
@@ -1654,7 +1672,7 @@
     if (!points.length) return;
     for (const g of selectedGroups().filter(g => M.TYPES[g.type].scout)) {
       const plan = M.searchPreview(game, g, { kind: "search", route: points });
-      paintSearchPattern(route, plan, factionColor[g.side]);
+      paintSearchPattern(route, plan, mapColor(g));
     }
   }
 
@@ -1672,7 +1690,7 @@
 
   function paintFlight(g, pos, heading, t, marker, selected, engaged = false, label = selected) {
     const p = t.to(pos);
-    const color = factionColor[g.side];
+    const color = mapColor(g);
     const scale = airIconScale(g.type) * marker;
     let wave;
     if (!replayFrame()) {
@@ -1685,8 +1703,8 @@
       label: label ? unitName(M.TYPES[g.type].label) : "", fontSize: 12,
       paint: (at, extent, markerState) => {
         if (markerState?.selected ?? selected) ring(at, screen, 16 * marker, selectionColor);
-        if (markerState?.engaged ?? engaged) ring(at, screen, 19 * marker, highContrast ? "#a52828" : "#ff716d", [2, 3]);
-        paintIcon(g.type, at, heading ?? 0, color, mapIconScale(g.type, extent, scale), extent ? "#fffaf0" : oceanColor);
+        if (markerState?.engaged ?? engaged) ring(at, screen, 19 * marker, highContrast ? paint.engagedContrast : paint.engaged, [2, 3]);
+        paintIcon(g.type, at, heading ?? 0, color, mapIconScale(g.type, extent, scale), extent ? paint.iconHalo : oceanColor);
       } });
   }
 
@@ -1761,23 +1779,23 @@
     for (let offset = depth; offset > 0; offset -= 5) {
       ctx.beginPath();
       ctx.roundRect(x + offset, y + offset, width, height + footer, detailed ? 10 : 7);
-      ctx.fillStyle = offset === 5 ? "#253138" : "#59666c";
+      ctx.fillStyle = offset === 5 ? paint.stackDark : paint.stackLight;
       ctx.fill();
-      ctx.strokeStyle = "#eef1f2";
+      ctx.strokeStyle = paint.stackEdge;
       ctx.lineWidth = 1;
       ctx.stroke();
     }
     ctx.font = badgeFont;
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = paint.stackInk;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     const left = x + 5 + (width - ctx.measureText(badge).width - 18) / 2;
     const center = y + height + 4 + footer / 2;
     ctx.strokeRect(left, center - 6, 9, 9);
-    ctx.fillStyle = "#253138";
+    ctx.fillStyle = paint.stackDark;
     ctx.fillRect(left + 3, center - 3, 9, 9);
     ctx.strokeRect(left + 3, center - 3, 9, 9);
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = paint.stackInk;
     ctx.fillText(badge, left + 18, center);
     ctx.restore();
   }
@@ -1796,24 +1814,24 @@
     ctx.save();
     ctx.beginPath();
     ctx.roundRect(x, y + 3, width, height, corner);
-    ctx.fillStyle = "#3b3d3f";
+    ctx.fillStyle = paint.shadow;
     ctx.fill();
     ctx.beginPath();
     ctx.roundRect(x, y, width, height, corner);
     ctx.fillStyle = face;
     ctx.fill();
-    const rim = highContrast ? "#46606c" : "#ffffff70";
-    ctx.strokeStyle = sprite.selected ? selectionColor : sprite.engaged ? "#a52828" : rim;
+    const rim = highContrast ? paint.rimContrast : paint.rim;
+    ctx.strokeStyle = sprite.selected ? selectionColor : sprite.engaged ? paint.engagedContrast : rim;
     ctx.lineWidth = sprite.selected || sprite.engaged ? 2 : 1;
     ctx.stroke();
     if (sprite.selected) {
       ctx.beginPath();
       ctx.roundRect(x + 2, y + 2, width - 4, height - 4, corner - 2);
-      ctx.strokeStyle = highContrast ? "#ffffff" : "#ffffffba";
+      ctx.strokeStyle = highContrast ? paint.white : paint.highlight;
       ctx.lineWidth = 1;
       ctx.stroke();
       if (sprite.engaged) {
-        ctx.strokeStyle = "#a52828";
+        ctx.strokeStyle = paint.engagedContrast;
         ctx.lineWidth = 2;
         ctx.setLineDash([2, 3]);
         ctx.stroke();
@@ -1986,11 +2004,11 @@
       ctx.beginPath();
       if (circular) ctx.arc(center, y + height / 2, height / 2 - 1, 0, Math.PI * 2);
       else ctx.roundRect(x + 1, y + 1, width - 2, height - 2, 3);
-      ctx.fillStyle = circular ? "#fffaf0" : "#162329";
-      ctx.strokeStyle = circular ? color : "#fffaf0";
+      ctx.fillStyle = circular ? paint.iconHalo : theme.ui.panel;
+      ctx.strokeStyle = circular ? color : paint.iconHalo;
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = circular ? "#162329" : "#fffaf0";
+      ctx.fillStyle = circular ? theme.ui.panel : paint.iconHalo;
       ctx.fillText(text, center, y + height / 2);
     }
     ctx.restore();
@@ -2023,9 +2041,9 @@
     tile.height = 65;
     const paper = tile.getContext("2d");
     const thickness = paper.createLinearGradient(0, 60, 0, 65);
-    thickness.addColorStop(0, "#ac8960");
-    thickness.addColorStop(.55, "#8c6947");
-    thickness.addColorStop(1, "#624a35");
+    thickness.addColorStop(0, paint.edgeLight);
+    thickness.addColorStop(.55, paint.edgeMiddle);
+    thickness.addColorStop(1, paint.edgeDark);
     paper.beginPath();
     paper.roundRect(0, 3, 68, 62, 4);
     paper.fillStyle = thickness;
@@ -2039,33 +2057,33 @@
     paper.fillRect(0, 0, 68, 62);
     // Soften the highlights where light markings sit on dark aircraft stock.
     const light = paper.createLinearGradient(0, 0, 68, 62);
-    light.addColorStop(0, aircraft ? "#fff8de24" : "#fff8de48");
-    light.addColorStop(.45, "#fff8de00");
-    light.addColorStop(1, "#79502a32");
+    light.addColorStop(0, aircraft ? paint.airLight : paint.surfaceLight);
+    light.addColorStop(.45, paint.clearLight);
+    light.addColorStop(1, paint.stockShadow);
     paper.fillStyle = light;
     paper.fillRect(0, 0, 68, 62);
 
     // Fade the warm cut edges into the face over a few pixels.
     for (const [x, y, dx, dy, shade] of [
-      [0, 0, 6, 0, "#8155263d"], [68, 0, -8, 0, "#81552658"],
-      [0, 0, 0, 6, "#81552636"], [0, 62, 0, -9, "#81552660"]
+      [0, 0, 6, 0, paint.grainLeft], [68, 0, -8, 0, paint.grainRight],
+      [0, 0, 0, 6, paint.grainTop], [0, 62, 0, -9, paint.grainBottom]
     ]) {
       const edge = paper.createLinearGradient(x, y, x + dx, y + dy);
       edge.addColorStop(0, shade);
-      edge.addColorStop(1, "#81552600");
+      edge.addColorStop(1, paint.grainClear);
       paper.fillStyle = edge;
       paper.fillRect(0, 0, 68, 62);
     }
 
     // Seeded grain gives each face the same printed stock and never flickers on redraw.
-    const grainHighlight = aircraft ? "#fff8df14" : "#fff8df28";
+    const grainHighlight = aircraft ? paint.airGrain : paint.surfaceGrain;
     let seed = 193;
     for (let y = 0; y < 62; y++) {
       for (let x = 0; x < 68; x++) {
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
         const tone = seed >>> 28;
         if (tone < 4 || tone >= 12) {
-          paper.fillStyle = tone < 4 ? "#5d381816" : grainHighlight;
+          paper.fillStyle = tone < 4 ? paint.grainShadow : grainHighlight;
           paper.fillRect(x, y, 1, 1);
         }
       }
@@ -2085,7 +2103,7 @@
   function paintContactCounter(sprite, box) {
     const { symbol, enemy } = sprite;
     const { face, ink } = MidwayUnitConfiguration.surfacePalettes?.[enemy] ??
-      { face: "#eee6d4", ink: sprite.color };
+      { face: paint.neutralFace, ink: sprite.color };
     print.clearRect(0, 0, 46, 46);
     if (highContrast) {
       print.fillStyle = face;
@@ -2133,14 +2151,14 @@
 
   function paintChartCounter(sprite, { x, y }, { name, assignment, part, scale, depth, badge, count, footer }) {
     const { unit } = sprite;
-    const { face, ink } = unit.counter?.profile ?? { face: "#eee6d4", ink: sprite.color };
+    const { face, ink } = unit.counter?.profile ?? { face: paint.neutralFace, ink: sprite.color };
     const silhouetteKey = unit.navalVisual?.key ?? unit.counter.silhouetteKey;
     const silhouette = paths[sprite.unit.island ? "island" : silhouetteKey];
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(scale, scale);
     const aircraft = sprite.family === "air";
-    const outline = sprite.selected ? (aircraft ? ink : selectionColor) : sprite.engaged ? "#ff716d" : null;
+    const outline = sprite.selected ? (aircraft ? ink : selectionColor) : sprite.engaged ? paint.engaged : null;
     if (!highContrast && (aircraft || sprite.family === "naval")) {
       const stock = chartCardboardFor(face, aircraft);
       for (let offset = depth; offset >= 0; offset -= 5) ctx.drawImage(stock, offset, offset);
@@ -2155,7 +2173,7 @@
       for (let offset = depth; offset >= 0; offset -= 5) {
         ctx.beginPath();
         ctx.roundRect(offset, offset + 3, 68, 62, 4);
-        ctx.fillStyle = "#342c24";
+        ctx.fillStyle = paint.printedInk;
         ctx.fill();
         if (offset > 0) {
           ctx.beginPath();
@@ -2169,18 +2187,18 @@
       ctx.fillStyle = face;
       ctx.fill();
       const finish = ctx.createLinearGradient(0, 0, 50, 62);
-      finish.addColorStop(0, "#ffffff36");
-      finish.addColorStop(.42, "#ffffff00");
-      finish.addColorStop(1, "#39230e46");
+      finish.addColorStop(0, paint.gloss);
+      finish.addColorStop(.42, paint.glossClear);
+      finish.addColorStop(1, paint.glossShade);
       ctx.fillStyle = finish;
       ctx.fill();
       ctx.lineWidth = outline ? 2 : 1;
-      ctx.strokeStyle = outline ?? "#534330";
+      ctx.strokeStyle = outline ?? paint.outline;
       ctx.stroke();
       ctx.beginPath();
       ctx.roundRect(2, 2, 64, 58, 3);
       ctx.lineWidth = 1;
-      ctx.strokeStyle = "#ffffff65";
+      ctx.strokeStyle = paint.bevel;
       ctx.stroke();
     }
     ctx.fillStyle = ink;
@@ -2221,7 +2239,7 @@
     if (count && !footer) {
       ctx.beginPath();
       ctx.arc(37, 9, 6.45, 0, Math.PI * 2);
-      ctx.fillStyle = "#fffaf0";
+      ctx.fillStyle = paint.iconHalo;
       ctx.fill();
       ctx.strokeStyle = ink;
       ctx.lineWidth = 1.15;
@@ -2279,7 +2297,7 @@
           !sprites.some(sprite => sprite.id === id);
         if (!countdown && !organized) continue;
         const base = sprites.find(sprite => sprite.kind === "own" && sprite.id === unit.base);
-        if (base) sprites.push({ p: base.p, kind: "own", unit, id, type: unit.type, family: "air", color: factionColor[unit.side],
+        if (base) sprites.push({ p: base.p, kind: "own", unit, id, type: unit.type, family: "air", color: mapColor(unit),
           selected: selection.has(id), counterOnly: true, organized, countdown });
       }
     }
@@ -2493,7 +2511,7 @@
     }
     for (const { p, onAnchor, color, selected, engaged, fixed, counterOnly, covered } of ordered) {
       if (onAnchor || fixed || counterOnly || covered) continue;
-      const ink = selected ? selectionColor : engaged ? "#a52828" : color;
+      const ink = selected ? selectionColor : engaged ? paint.engagedContrast : color;
       ctx.beginPath();
       ctx.arc(p.x, p.y, selected || engaged ? 3 : 2, 0, Math.PI * 2);
       ctx.fillStyle = ink;
@@ -2504,7 +2522,7 @@
     for (const { x, y, width, height } of placed) ctx.rect(x, y, width, height);
     ctx.clip("evenodd");
     for (const { p, at, sprite } of guides) {
-      const color = sprite.selected ? selectionColor : sprite.engaged ? "#a52828" : sprite.color;
+      const color = sprite.selected ? selectionColor : sprite.engaged ? paint.engagedContrast : sprite.color;
       line([p, at], screen, color);
     }
     ctx.restore();
@@ -2649,6 +2667,7 @@
 
   function paintMeasure(t, furniture, overlays, route) {
     EskivoskiInterface.paintMeasure(measure, t, {
+      color: paint.measure,
       line: (points, _, color, dashed) => route(points, color, dashed),
       language: getLanguage(), label: amount => tr("mapScale", amount),
       caption(text, p, color, size) {
@@ -2758,7 +2777,7 @@
     const { side, air, title, subtitle, rows } = target.symbol ?
       contactPreview(target, scaleBar) : unitPreview(target);
     if (!rows.length) return hideMapPreview();
-    const palette = MidwayUnitConfiguration.surfacePalettes?.[side] ?? { face: "#eee6d4", ink: factionColor[side] };
+    const palette = MidwayUnitConfiguration.surfacePalettes?.[side] ?? { face: paint.neutralFace, ink: factionColor[side] };
     const { x, y, width, height } = target.bounds;
     const roomAboveOrBelow = Math.max(y, canvas.height - y - height) - 13;
     const roomBeside = Math.max(x, canvas.width - x - width) - 13;
@@ -2809,9 +2828,9 @@
     return () => {
       ctx.save();
       ctx.font = "600 12px system-ui";
-      ctx.fillStyle = "#162329";
+      ctx.fillStyle = theme.ui.panel;
       ctx.fillRect(box.x, box.y, width, height);
-      ctx.fillStyle = "#ecf2ed";
+      ctx.fillStyle = theme.ui.text;
       ctx.textBaseline = "middle";
       ctx.fillText(label, box.x + 6, box.y + height / 2, width - 12);
       ctx.restore();
@@ -2847,7 +2866,7 @@
           } else {
             const scale = (M.TYPES[c.unitType] ? airIconScale(c.unitType) : 1) * marker;
             paintIcon(symbol.icon, at, symbol.icon === "vessel" ? 0 : c.heading, color,
-              mapIconScale(symbol.icon, extent, scale), c.kind === "air" ? "#fffaf0" : oceanColor);
+              mapIconScale(symbol.icon, extent, scale), c.kind === "air" ? paint.iconHalo : oceanColor);
           }
           ctx.restore();
         } });
@@ -3014,7 +3033,7 @@
       ctx.arc(center.x, center.y, zone.outer * t.scale, start, end);
       ctx.arc(center.x, center.y, zone.inner * t.scale, end, start, true);
       ctx.closePath();
-      ctx.fillStyle = game.human === "us" ? "#daeaf8" : "#deefe3";
+      ctx.fillStyle = game.human === "us" ? paint.usZone : paint.jpZone;
       ctx.globalAlpha = chart ? .6 : 1;
       ctx.fill();
       ctx.globalAlpha = 1;
@@ -3022,7 +3041,7 @@
       ctx.strokeStyle = factionColor[game.human];
       ctx.stroke();
       ctx.restore();
-      if (game.human === "us") ring(island.pos, t, M.PATROL_RADIUS, "#6287a7", [3, 4]);
+      if (game.human === "us") ring(island.pos, t, M.PATROL_RADIUS, paint.patrol, [3, 4]);
     });
     paintSearchPreview(route);
     overlays.push(paintCompass);
@@ -3046,7 +3065,7 @@
     if (replay) {
       for (const b of replay.ships) {
         if (replayView !== "all" && b.side !== replayView && !b.island) continue;
-        if (b.hp > 0 && b.route.length) route([b.pos, ...b.route], factionColor[b.side], !selection.has(b.id), b.id);
+        if (b.hp > 0 && b.route.length) route([b.pos, ...b.route], mapColor(b), !selection.has(b.id), b.id);
         if (b.hp > 0 || b.island) paintBase(b.island && replayView === "jp" ? { ...b, hp: replay.midwayIntel.destroyed ? 0 : 100 } : b,
           t, selection.has(b.id) || marked === b.id, marker);
         else if (selection.has(b.id)) paintLoss(t, b.pos, b.lostAt, unitName(b.name), true);
@@ -3097,11 +3116,11 @@
     for (const b of bases()) {
       if (b.island || b.hp <= 0) continue;
       if (!formationShips.has(b.id)) {
-        route([b.pos, ...b.route], factionColor[b.side], !selection.has(b.id), b.id);
-        if (selection.has(b.id)) numberWaypoints(b.route, factionColor[b.side]);
+        route([b.pos, ...b.route], mapColor(b), !selection.has(b.id), b.id);
+        if (selection.has(b.id)) numberWaypoints(b.route, mapColor(b));
       }
       if (selection.has(b.id) && b.hp > 0 && b.kind === "cruiser" && b.side === "jp") {
-        range(b.pos, M.shipVisualRange(b), factionColor[b.side], [4, 6]);
+        range(b.pos, M.shipVisualRange(b), mapColor(b), [4, 6]);
       }
       const preview = deploymentDrag?.unit.id === b.id && deploymentDrag.moved && deploymentDrag.valid;
       paintBase(preview ? { ...b, pos: deploymentDrag.pos } : b, t, selection.has(b.id), marker);
@@ -3111,7 +3130,7 @@
       for (const g of roster().filter(g => g.opening)) {
         const preview = deploymentDrag?.unit.id === g.id && deploymentDrag.moved && deploymentDrag.valid;
         const { pos, aim, heading } = M.patrolStart(preview ? deploymentDrag.preview : g);
-        const color = factionColor[g.side];
+        const color = mapColor(g);
         if (selection.has(g.id)) {
           route([pos, aim], color, true);
         }
@@ -3119,12 +3138,12 @@
       }
       const scout = game.flights[first()];
       if (scout?.firstLaunchAt && scout.order?.kind === "search" && !searchMode()) {
-        paintSearchPattern(route, M.searchPreview(game, scout, scout.order), factionColor[scout.side]);
+        paintSearchPattern(route, M.searchPreview(game, scout, scout.order), mapColor(scout));
       }
     }
     if (game.phase !== "setup" && game.human === "us") {
       for (const id of selection) {
-        if (game.bases[id]?.hp > 0) range(game.bases[id].pos, M.RADAR, "#41668a", [4, 6]);
+        if (game.bases[id]?.hp > 0) range(game.bases[id].pos, M.RADAR, paint.radar, [4, 6]);
       }
     }
     const scouts = followScouts();
@@ -3145,25 +3164,25 @@
         const active = airborne.some(e => e.kind === "search" && !e.returning && e.orbitSince == null);
         const pattern = active ? g.searchPattern :
           g.state !== "air" ? M.searchPreview(game, g, g.order) : null;
-        paintSearchPattern(route, pattern, factionColor[g.side]);
+        paintSearchPattern(route, pattern, mapColor(g));
       }
       if (selected && !searchMode() && g.state !== "air" && !chartedWaveMembers.has(g.id) &&
           (g.order?.kind === "route" || (g.order?.kind === "attack" && g.order.route))) {
         const base = game.bases[g.base];
-        activeRoute(base ? [base.pos, ...g.order.route] : g.order.route, factionColor[g.side], false, base?.id);
-        numberWaypoints(g.order.route, factionColor[g.side]);
+        activeRoute(base ? [base.pos, ...g.order.route] : g.order.route, mapColor(g), false, base?.id);
+        numberWaypoints(g.order.route, mapColor(g));
       }
       if (g.state !== "air" || !airborne.length) continue;
       if (M.TYPES[g.type].scout) {
         const pos = M.getPosition(g);
         const leader = airborne[0];
         if (selected && game.phase === "play") {
-          const color = factionColor[g.side];
+          const color = mapColor(g);
           const pairScale = airborne.length > 1 ? marker * .82 : marker;
           for (const e of airborne) {
-            range(e.pos, M.navalDetectionRadius(g, e), "#496982", [4, 4]);
+            range(e.pos, M.navalDetectionRadius(g, e), paint.detection, [4, 4]);
             if (e.returning && e.landing) {
-              route([e.pos, game.bases[e.landing].pos], "#496982", true);
+              route([e.pos, game.bases[e.landing].pos], paint.detection, true);
             } else if (e.kind === "follow" && !e.returning) {
               range(e.pos, 20 * pairScale / t.scale, followColor, [3, 3]);
               const c = game.intel[g.side][e.target];
@@ -3181,15 +3200,15 @@
         continue;
       }
       for (const e of airborne) {
-        const color = factionColor[g.side];
+        const color = mapColor(g);
         if (selected && !chartedWaveMembers.has(g.id)) {
           if (e.returning && e.landing) {
-            route([e.pos, game.bases[e.landing].pos], "#496982", true);
+            route([e.pos, game.bases[e.landing].pos], paint.detection, true);
           } else if (e.kind !== "search" && e.route.length) {
             activeRoute([e.pos, ...e.route], color, e.returning, g.id);
             if (!e.returning && (e.kind === "route" || e.kind === "attack")) numberWaypoints(e.route, color);
           } else if (e.kind !== "search" && e.last) {
-            route([e.pos, e.last], "#765436", true);
+            route([e.pos, e.last], paint.lastCourse, true);
           }
         }
         paintFlight(g, e.pos, e.heading, t, marker, selected, Boolean(e.engagement), selected && airborne.length === 1);
@@ -3229,7 +3248,7 @@
         } else {
           const plans = M.coursePlan(game, game.human, [...selection], draft);
           for (const plan of plans ?? []) {
-            route([plan.pos, ...plan.route], M.validCourses(plans) ? selectionColor : "#a13d2f", true, plan.id);
+            route([plan.pos, ...plan.route], M.validCourses(plans) ? selectionColor : paint.invalid, true, plan.id);
           }
         }
       }
@@ -3250,7 +3269,7 @@
       overlays.push(() => {
         ctx.save();
         ctx.globalAlpha = .75;
-        paintIcon(unit.type ?? shipIcon(unit.kind, unit.id), p, unit.opening?.heading ?? unit.heading ?? 0, "#a13d2f", scale);
+        paintIcon(unit.type ?? shipIcon(unit.kind, unit.id), p, unit.opening?.heading ?? unit.heading ?? 0, paint.invalid, scale);
         ctx.restore();
       });
     }
@@ -4666,12 +4685,12 @@
           ctx.textBaseline = "middle";
           ctx.beginPath();
           ctx.arc(p.x, p.y, active ? markerRadius : markerRadius - 2, 0, Math.PI * 2);
-          ctx.fillStyle = active ? "#8edfc8" : "#f3c381";
-          ctx.strokeStyle = "#162329";
+          ctx.fillStyle = active ? theme.ui.teal : theme.ui.gold;
+          ctx.strokeStyle = theme.ui.panel;
           ctx.lineWidth = active ? 2 : 1;
           ctx.fill();
           ctx.stroke();
-          ctx.fillStyle = "#162329";
+          ctx.fillStyle = theme.ui.panel;
           ctx.fillText(label, p.x, p.y, 15);
           ctx.restore();
         }

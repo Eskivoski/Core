@@ -56,7 +56,7 @@ test("the name box follows the painted pixels and halo on narrow and desktop can
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.addScriptTag({ path: path.join(__dirname, "../interface/web/interface.js") });
-  const results = await page.evaluate(({ width, height, anchor, chart }) => {
+  const results = await page.evaluate(({ width, height, anchor, chart, colors }) => {
     const dimensions = { width, height };
     const samples = [];
     for (const [w, h, zoom, label] of [[304, 256, 1, "Midway"], [304, 256, 2, "Isla del Sur"],
@@ -65,7 +65,7 @@ test("the name box follows the painted pixels and halo on narrow and desktop can
       const ctx = canvas.getContext("2d");
       const viewport = EskivoskiInterface.createMapViewport(canvas, dimensions);
       if (zoom > 1) viewport.zoomWithButton(zoom, () => {}, () => {});
-      const layer = MidwayChart.create("sample", { dimensions, anchor, chart: { ...chart, label } });
+      const layer = MidwayChart.create("sample", { dimensions, anchor, chart: { ...chart, label } }, colors);
       // Mirror only the actual name calls onto a transparent canvas to
       // measure the rasterized glyphs independently of the layout code.
       const mask = canvas.cloneNode().getContext("2d");
@@ -93,7 +93,8 @@ test("the name box follows the painted pixels and halo on narrow and desktop can
       samples.push({ w, h, zoom, label, box, ink: [left, top, right, bottom] });
     }
     return samples;
-  }, candidate.map);
+  }, { ...candidate.map, colors: JSON.parse(fs.readFileSync(path.join(__dirname,
+    "../../Library/scenarios/midway-1942/colors.json"))) });
   for (const sample of results) {
     const { box, ink } = sample;
     t.diagnostic(JSON.stringify(sample));

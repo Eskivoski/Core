@@ -136,7 +136,7 @@ test("an edited draft reports resolved roster, side, assignment, rules, balance,
   assert.equal(report.result, "changed");
   for (const [location, category, after] of [
     ["/definition/manifest/modes", "rules", ["demo", "pvp"]],
-    ["/definition/manifest/version", "metadata", 2],
+    ["/definition/manifest/version", "metadata", report.before.version + 1],
     ["/definition/manifest/reviewNote/plan~1~0", "unclassified", "Review the opening positions"],
     ["/definition/objectives/fullMinutes", "objectives", 435],
     ["/definition/balance/surface/initialHull", "balance", 105],
@@ -190,7 +190,9 @@ test("catalog silhouette and palette edits are visible under the same type and s
   fs.writeFileSync(path.join(after, "units/air/silhouettes/wildcat.svg"), `<svg><path d="${art}"/></svg>`);
   const profilesFile = path.join(after, "units/visual-profiles.json");
   if (fs.existsSync(profilesFile)) {
-    edit(profilesFile, profiles => { profiles.profiles["us-naval-air"].face = "#123456"; });
+    if (JSON.parse(fs.readFileSync(profilesFile)).schemaVersion === 2) {
+      edit(path.join(after, "units/air/wildcat.json"), unit => { unit.colors.face = "#123456"; });
+    } else edit(profilesFile, profiles => { profiles.profiles["us-naval-air"].face = "#123456"; });
   }
   const report = compare(source, midway, after, midway);
   assert.equal(report.result, "changed");
@@ -397,7 +399,9 @@ test("air presentation uses resolved labels, profiles and geometry and retains u
   fs.writeFileSync(svg, original.replace("0 -15 Z", "0 -14 Z"));
   assert.match(compareAir(source, other, { json: false }).stdout, /paths".*Use --json for full values/);
   fs.writeFileSync(svg, original);
-  edit(path.join(other, "units/visual-profiles.json"), data => { data.profiles["raf-blue"].ink = "#123456"; });
+  if (JSON.parse(fs.readFileSync(path.join(other, "units/visual-profiles.json"))).schemaVersion === 2) {
+    edit(path.join(other, "units/air/hurricane.json"), unit => { unit.colors.ink = "#123456"; });
+  } else edit(path.join(other, "units/visual-profiles.json"), data => { data.profiles["raf-blue"].ink = "#123456"; });
   assert.deepEqual(compareAir(source, other).changes, [{ category: "representation",
     path: "/definition/counters/raf-504/profile/ink", before: "#fff9e8", after: "#123456" }]);
   edit(path.join(other, "units/air/hurricane.json"), data => { data.label = "Review tile"; });

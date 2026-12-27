@@ -12,6 +12,63 @@ const navalPriorityPath = "units/naval-visual-priorities.json";
 const counterColor = /^#[0-9a-f]{6}$/i;
 const counterLabel = /^[^\s\p{C}](?:[^\p{C}]{0,22}[^\s\p{C}])?$/u;
 
+// Allow only the slots consumed by the clients and literal color values.
+// No arbitrary CSS properties, URLs or expressions enter the page.
+function resolveColors(data, manifest) {
+  function fields(record, names) {
+    assert.ok(record && Object.getPrototypeOf(record) === Object.prototype, "Invalid color group");
+    const keys = names.split(/\s+/);
+    assert.ok(Object.keys(record).length === keys.length && keys.every(key => Object.hasOwn(record, key)),
+      "Invalid color slots: " + names);
+  }
+  function palette(record, names) {
+    fields(record, names);
+    for (const [key, color] of Object.entries(record)) {
+      assert.ok(typeof color === "string" && (/^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(color) ||
+        /^rgba\((?:\s*(?:25[0-5]|2[0-4]\d|1?\d?\d),){3}\s*(?:0?\.\d+|0|1)\)$/.test(color)),
+        "Invalid scenario color: " + key);
+    }
+  }
+  assert.equal(data?.schemaVersion, 1, "Unsupported scenario colors");
+  assert.equal(data.scenarioId, manifest.id, "Scenario colors ID does not match manifest");
+  if (manifest.ruleset === "air.sector") {
+    fields(data, "schemaVersion scenarioId ui contrast");
+    palette(data.ui, `ink muted paper card accent line focus sea land shoal coast cartography grid selected header inverse
+    stripes hover primary-hover header-focus error band result counter-shadow counter-light counter-shade
+    choice`);
+    palette(data.contrast, `sea land coast ink muted paper card line accent selected cartography focus`);
+  } else {
+    fields(data, "schemaVersion scenarioId ui canvas standard strong contacts");
+    palette(data.ui, `bg panel ocean map-ink border text muted teal gold red us jp land us-panel jp-panel selection
+    panel-selection button button-active primary-ink primary-hover log-rule flight-rule scrollbar icon
+    icon-detail report-result report-loss filter-active bright stale urgent-note follow-line follow-text
+    land-panel zoom-button alert-border alert-accent alert-bg alert-text coverage-bg coverage-rule
+    counter-shadow counter-edge counter-drop counter-light counter-shade preview-shadow print-light
+    print-shade print-top print-bottom print-edge print-drop drawer-shadow popup-shadow dialog-bg backdrop
+    emphasis drop-indicator warning-bg countdown-bg`);
+    palette(data.canvas, `measure selectionContrast oceanContrast mapInkContrast landContrast follow grid search engagedContrast
+    engaged iconHalo stackDark stackLight stackEdge stackInk shadow rimContrast rim white highlight
+    edgeLight edgeMiddle edgeDark airLight surfaceLight clearLight stockShadow grainLeft grainRight grainTop
+    grainBottom grainClear airGrain surfaceGrain grainShadow neutralFace printedInk gloss glossClear
+    glossShade outline bevel usZone jpZone patrol radar detection lastCourse invalid`);
+    fields(data.contacts, "us jp");
+    for (const contact of Object.values(data.contacts)) palette(contact, "face ink");
+    for (const chart of [data.standard, data.strong]) {
+      fields(chart, "ocean grid frame coordinate name reef lagoon land");
+      const { reef, lagoon, land, ...base } = chart;
+      palette(base, "ocean grid frame coordinate name");
+      for (const surface of [reef, lagoon, land]) palette(surface, "fill stroke");
+    }
+  }
+  return data;
+}
+
+function counterPalette(id, colors) {
+  assert.match(colors?.face, counterColor, "Invalid counter face color: " + id);
+  assert.match(colors.ink, counterColor, "Invalid counter ink color: " + id);
+  return { id, face: colors.face, ink: colors.ink };
+}
+
 function loadHistoricalInset(data, id, readImage) {
   const keys = ["schemaVersion", "scenarioId", "chartNumber", "chartYear", "battleYear", "boundaryYear", "sourceUrl"];
   assert.ok(data && Object.getPrototypeOf(data) === Object.prototype &&
@@ -155,17 +212,18 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
     }
   }
 
-  // Profiles live beside the unit directories and have their own schema.
-  const visual = fs.existsSync(path.join(root, profilePath)) ? parse(profilePath) : null;
+  // Schema 1 shipped literal palettes. Schema 2 only names the source
+  // model for an explicit historical override. Normal pieces use their own file.
+  const visual = optional(profilePath);
   const profiles = new Map();
   const defaults = new Map();
+  const localColors = visual?.schemaVersion === 2;
   if (visual) {
-    assert.equal(visual.schemaVersion, 1, "Unsupported visual profile schema");
-    for (const [profileId, { face, ink }] of Object.entries(visual.profiles)) {
+    assert.ok(localColors || visual.schemaVersion === 1, "Unsupported visual profile schema");
+    for (const [profileId, value] of Object.entries(visual.profiles)) {
       assert.match(profileId, identifier);
-      assert.match(face, counterColor, "Invalid counter face color: " + profileId);
-      assert.match(ink, counterColor, "Invalid counter ink color: " + profileId);
-      profiles.set(profileId, { id: profileId, face, ink });
+      if (localColors) assert.match(value, identifier, "Invalid visual profile source");
+      profiles.set(profileId, localColors ? value : counterPalette(profileId, value));
     }
     for (const [affiliation, profileId] of Object.entries(visual.defaults)) {
       assert.match(affiliation, identifier);
@@ -192,8 +250,10 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
         assert.ok(!entry.base, "An aircraft group takes its assignment from its base: " + entry.id);
         assert.match(formation, counterLabel, "Invalid historical formation: " + entry.id);
       }
+      const source = entry.historical.profileId === undefined ? entry.typeId : profiles.get(profileId);
+      const profile = localColors ? counterPalette(profileId, registry.get(source)?.colors) : profiles.get(profileId);
       counters.set(entry.id, { typeId: entry.typeId, key: registry.get(entry.typeId).key,
-        origin: entry.base, affiliation, designation, formation, profile: profiles.get(profileId) });
+        origin: entry.base, affiliation, designation, formation, profile });
     }
   }
   const usedTypes = new Set(elements.values());
@@ -207,13 +267,28 @@ function loadScenarioWithAdapter(library, id, selectAdapter) {
   }
 
   const artwork = content.loadArtwork([...usedTypes].map(typeId => registry.get(typeId)), read);
+  const unitColors = {};
   const units = Object.fromEntries([...usedTypes].map(typeId => {
-    const { silhouette, id: libraryId, schemaVersion, ...unit } = registry.get(typeId);
+    const { silhouette, id: libraryId, schemaVersion, colors, ...unit } = registry.get(typeId);
+    if (localColors && manifest.ruleset === "aeronaval.midway") {
+      const { map, panel, mapContrast } = colors ?? {};
+      assert.match(map, counterColor, "Invalid unit map color: " + typeId);
+      assert.match(panel, counterColor, "Invalid unit panel color: " + typeId);
+      if (mapContrast !== undefined) assert.match(mapContrast, counterColor, "Invalid contrast color: " + typeId);
+      const symbol = unit.kind === "island" ? "island" : unit.key;
+      unitColors[symbol] = { map, panel, ...(mapContrast && { mapContrast }) };
+    }
     return [libraryId, { ...unit, ...overrides[typeId] }];
   }));
   const roles = resolveRoles(optional("units/roles.json"),
     optional(scenarioDirectory + "deployment/roles.json"), id, instances, registry);
   const scenario = { manifest, deployment, balance, map, objectives, units, artwork, elements, counters, roles };
+  const colors = optional(scenarioDirectory + "colors.json");
+  if (localColors && ["aeronaval.midway", "air.sector"].includes(manifest.ruleset)) {
+    assert.ok(colors, "Missing scenario colors.json for " + id);
+  }
+  if (colors !== undefined) scenario.colors = resolveColors(colors, manifest);
+  if (Object.keys(unitColors).length) scenario.unitColors = unitColors;
   if (Array.isArray(deployment.surface)) {
     scenario.navalVisuals = resolveNavalVisuals(optional(navalPriorityPath), deployment.surface, registry);
   }
