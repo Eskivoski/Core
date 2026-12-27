@@ -136,7 +136,16 @@ test("C01 ignores presentation layers and preserves the resolved counter profile
       (data.aircraft || data.groups)[0].historical.profileId = "us-army-air";
     });
     const changed = readModel(library, id);
-    assert.notEqual(changed.groups[0].face, original.groups[0].face);
+    assert.notEqual(changed.baseDefinitionSha256, original.baseDefinitionSha256);
+    const palettes = id === midway && resolve(library, id).scenario.colors?.counterPalettes;
+    if (palettes) {
+      // The counter theme overrides the resolved profile without changing its identity.
+      const { face, ink } = palettes[original.groups[0].side + "Air"];
+      for (const model of [original, changed]) {
+        assert.equal(model.groups[0].face, face);
+        assert.equal(model.groups[0].ink, ink);
+      }
+    } else assert.notEqual(changed.groups[0].face, original.groups[0].face);
     assert.deepEqual(changed.capabilities, original.capabilities);
   }
 });
