@@ -7,6 +7,7 @@ const { loadScenarioWithAdapter, freezeData } = require("./scenario-content.cjs"
 const { selectAdapter } = require("./scenario-adapters.cjs");
 const { createRoomFormat, unversioned } = require("./room-format.cjs");
 const organization = require("./rooms/midway-organization.cjs");
+const { assetDirectory, loadReferenceAssets } = require("./midway-v07-assets.cjs");
 
 const midway = "midway-1942";
 const reserved = new Set(["api", "partida", "demo", "login", "web"]);
@@ -14,7 +15,7 @@ const reserved = new Set(["api", "partida", "demo", "login", "web"]);
 // Only operator-supplied paths enter the loader. A route selects the current
 // release for creation. Existing rooms are indexed by their T03 fingerprint.
 function createCatalog({ file, library, singleId = midway, basePath = "" },
-  { enableTestCircuit, enableHistoricalPilot } = {}) {
+  { enableTestCircuit, enableHistoricalPilot, enableMidwayV07Assets } = {}) {
   const choose = identity => selectAdapter(identity, { enableTestCircuit, enableHistoricalPilot });
   const entries = file ? JSON.parse(fs.readFileSync(file, "utf8")) : [{ id: singleId, launchBase: "./" }];
   assert.ok(Array.isArray(entries) && entries.length, "Empty scenario catalog");
@@ -52,7 +53,13 @@ function createCatalog({ file, library, singleId = midway, basePath = "" },
       assert.ok(!revisions.has(fingerprint), "Duplicate scenario definition");
       const context = Object.freeze({ route, scenario, format, ...simulation });
       revisions.set(fingerprint, context);
-      route.current ??= context;
+      if (!route.current) {
+        route.current = context;
+        if (id === midway && enableMidwayV07Assets) {
+          route.referenceAssets = loadReferenceAssets(name =>
+            fs.readFileSync(path.join(directory, assetDirectory, name)));
+        }
+      }
       if (!legacy && id === midway && adapter.supportsLegacy?.(scenario)) legacy = context;
     }
     Object.freeze(route);
