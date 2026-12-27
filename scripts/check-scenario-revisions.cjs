@@ -6,7 +6,6 @@ const { parseArgs } = require("node:util");
 const { DefaultDeserializer } = require("node:v8");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
 const { unversioned } = require("../server/room-format.cjs");
-const { supportsLegacy } = require("../server/adapters/midway-1942/recovery.cjs");
 
 const usage = "node scripts/check-scenario-revisions.cjs CATALOG_FILE SAVES_DIR " +
   "[--current SHA256] [--ic004 SHA256] [--require SHA256 ...]";
@@ -78,11 +77,11 @@ function checkCatalog({ file, library }, report) {
     const catalog = createCatalog({ file, library });
     let legacy = null;
     for (const row of report.roots) {
-      const context = catalog.context({ definition: { sha256: row.sha256 } });
-      if (context?.route.id !== row.scenario || (context.route.current === context) !== (row.slot === "libraryDir")) {
+      const info = catalog.definitionInfo(row.sha256);
+      if (info?.id !== row.scenario || info.current !== (row.slot === "libraryDir")) {
         throw new Error();
       }
-      if (!legacy && context.route === catalog.main && supportsLegacy(context.scenario)) legacy = row.sha256;
+      if (info.legacy) legacy = row.sha256;
     }
     report.current = catalog.main.current.format.metadata.definition.sha256;
     report.ic004 = legacy;
@@ -126,7 +125,7 @@ function inspect(file, name, catalog, ic004) {
     return result;
   } catch {
     if (legacy && !ic004) return { ...result, error: "missing-ic004" };
-    if (!legacy && result.required && !catalog.context(room)) return { ...result, error: "missing-definition" };
+    if (!legacy && result.required && !catalog.definitionInfo(saved)) return { ...result, error: "missing-definition" };
     return { ...result, error: "incompatible" };
   }
 }
@@ -143,7 +142,7 @@ function check(config) {
     if (config.current && config.current !== report.current) report.errors.push("unexpected-current");
     if (config.ic004 && config.ic004 !== report.ic004) report.errors.push("unexpected-ic004");
     for (const sha256 of config.required) {
-      if (!catalog.context({ definition: { sha256 } })) report.errors.push("missing-required-" + sha256);
+      if (!catalog.definitionInfo(sha256)) report.errors.push("missing-required-" + sha256);
     }
   }
 

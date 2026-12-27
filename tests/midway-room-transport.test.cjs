@@ -13,7 +13,8 @@ function client() {
   const parts = script.split("(function mountLegacyBoard()");
   assert.equal(parts.length, 2);
   const timers = [], replies = [], requests = [], snapshots = [], messages = [], closed = [];
-  const identity = { scenario: { id: midway }, definition: { sha256: "fixture" }, saveVersion: 4, historyVersion: 1 };
+  const identity = { scenario: { id: midway, version: 4, ruleset: "aeronaval.midway", rulesVersion: 3 },
+    definition: { schemaVersion: 1, sha256: "fixture" }, saveVersion: 1, historyVersion: 1 };
   const roomId = "a".repeat(24);
   const create = runInNewContext(parts[0] + "\ncreateMidwayRoomTransport", {
     crypto: { randomUUID }, AbortSignal,
@@ -76,12 +77,29 @@ test("Replay transport requires the finished seat's exact room identity", async 
   await poll(500, end);
   const replay = { ...end, frames: [{ time: 0 }, { time: 420 }] };
   delete replay.game;
-  replies.push(replay, { ...replay, definition: { sha256: "different" } });
+  replies.push(replay, { ...replay, definition: { ...replay.definition, sha256: "different" } });
   assert.deepEqual((await transport.loadReplay()).frames, replay.frames);
   assert.equal(requests.at(-1).url, transport.api + "/repeticion?scenarioId=" + midway);
   await assert.rejects(transport.loadReplay(), /Incompatible room/);
   assert.equal(closed.length, 1);
   assert.equal(transport.leaving, true);
+});
+
+test("A matching digest alone cannot authorize a different replay reader", async () => {
+  for (const change of [
+    r => r.definition.schemaVersion++, r => r.scenario.version++, r => r.scenario.rulesVersion++,
+    r => r.scenario.ruleset = "air.sector", r => r.saveVersion++, r => r.historyVersion++
+  ]) {
+    const { transport, state, replies, closed } = client();
+    const end = { ...state(1), game: { human: "us", phase: "end" } };
+    await transport.enterBoard(end);
+    const replay = structuredClone({ ...end, frames: [] });
+    delete replay.game;
+    change(replay);
+    replies.push(replay);
+    await assert.rejects(transport.loadReplay(), /Incompatible room/);
+    assert.equal(closed.length, 1);
+  }
 });
 
 test("A PvP seat reconnects and retries lost chat and ready responses without duplicate effects",

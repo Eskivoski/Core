@@ -106,6 +106,7 @@ const createMidwayRoomTransport = ({ basePath, roomId, boundRoomId, identity, co
             payload.scenario.version !== identity.scenario.version ||
             payload.scenario.ruleset !== identity.scenario.ruleset ||
             payload.scenario.rulesVersion !== identity.scenario.rulesVersion ||
+            payload.definition?.schemaVersion !== identity.definition.schemaVersion ||
             payload.definition?.sha256 !== identity.definition.sha256 ||
             payload.saveVersion !== identity.saveVersion || payload.historyVersion !== identity.historyVersion))) {
         if (room) leavePrivateView();

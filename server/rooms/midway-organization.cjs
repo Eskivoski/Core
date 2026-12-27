@@ -76,7 +76,7 @@ function configure(env, { host, origin, basePath, proxyIp, canonicalIp, publicDe
   };
 }
 
-const versions = { saveVersion: 2, historyVersion: 2 };
+const versions = Object.freeze({ saveVersion: 2, historyVersion: 2 });
 const formats = new WeakMap();
 
 function initialize(context, room, capture, remoteSolo) {
@@ -148,5 +148,5 @@ function changedHome(room) {
   return previous.length !== Object.keys(flights).length || previous.some(g => g.home !== flights[g.id]?.home);
 }
 
-module.exports = { configure, localPilot, localRequest, recover, submit, changedHome, available: organization.available,
+module.exports = { configure, localPilot, localRequest, versions, recover, submit, changedHome, available: organization.available,
   partNumbers: organization.partNumbers, partNumbersAt: organization.partNumbersAt };

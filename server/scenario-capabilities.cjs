@@ -1,6 +1,7 @@
 "use strict";
 
 const organization = require("./adapters/midway-1942/organization.cjs");
+const { supportsRules } = require("./adapters/midway-1942/content.cjs");
 const { floatplaneBase } = require("../engine/modules/aeronaval/flight-operations.js");
 const { projectClassifications } = require("./adapters/midway-1942/counters.cjs");
 
@@ -62,7 +63,7 @@ function readCapabilities(context) {
   const { scenario, modes } = context;
   const { ruleset, rulesVersion } = scenario.manifest;
   const variants = [];
-  if (ruleset === "aeronaval.midway" && [1, 2, 3].includes(rulesVersion)) {
+  if (supportsRules(scenario.manifest)) {
     const full = modes.filter(mode => mode === "ai" || mode === "pvp");
     if (full.length) variants.push(aeronaval(context, false, full));
     if (modes.includes("demo")) variants.push(aeronaval(context, true, ["demo"]));
