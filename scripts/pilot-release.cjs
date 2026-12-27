@@ -11,14 +11,43 @@ const names = ["Core", "Website", "Library"];
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 const write = (file, bytes) => fs.writeFileSync(file, bytes, { flag: "wx", mode: 0o600 });
 const fail = message => { throw new Error(message); };
+const libraryInventory = "scenarios/midway-1942/content-inventory.json";
+const libraryScope = /^(scenarios\/midway-1942|units)\//;
+const v06 = "scenarios/midway-1942/Midway Dec 27 v.06.html";
+
+// Exact paths for manifestless historical Library pins. Current pins classify
+// and hash the full Midway and unit scope in the Library inventory.
+const legacyLibrary = new Set([
+  v06,
+  ...["Midway-Draft-v.15.html", "Midway-Draft-v.16.html", "Midway-Draft-v.17.html",
+    "Midway-Escala-385mn-y-Operaciones-Aeronavales-v05.html", "README.md",
+    "cartography/README.md", "cartography/geo.js", "cartography/index.html",
+    "colors.json", "deployment/balance.json", "deployment/roles.json", "deployment/units.json",
+    "historical-inset.json", "historical-inset.svg", "map-representation.json", "map.json",
+    "objectives.json", "scenario.json", "units.md"].map(file => "scenarios/midway-1942/" + file),
+  ...["README.md", "air/README.md", "common/README.md", "land/README.md", "naval/README.md",
+    "land/midway.json", "land/silhouettes/island.svg", "naval/silhouettes/carrier.svg",
+    "naval-visual-priorities.json", "roles.json", "visual-profiles.json"].map(file => "units/" + file),
+  ...Object.entries({
+    air: ["avenger", "buffalo", "d4y", "do17", "e13a", "fortress", "hurricane", "kate-scout",
+      "kate", "marauder", "pby", "sbd-scout", "sbd", "tbd", "val", "vindicator", "wildcat", "zero"],
+    naval: ["akagi", "chikuma", "enterprise", "hiryu", "hornet", "kaga", "soryu", "tone", "yorktown"]
+  }).flatMap(([group, ids]) => ids.flatMap(id =>
+    ["units/" + group + "/" + id + ".json", "units/" + group + "/silhouettes/" + id + ".svg"]))
+]);
+
+const masterImages = new Set(Object.entries({
+  contacts: ["jp-390", "us-390"],
+  controls: ["desktop-measured", "desktop-overview", "mobile-overview", "mobile-unit"],
+  deployment: ["desktop-drag", "desktop-members", "mobile-setup", "mobile-stack"],
+  groups: ["sightings", "task-force", "wave"],
+  waves: ["blocked", "demo", "load", "mobile-route", "mobile", "roles", "route", "selection", "unescorted", "us"]
+}).flatMap(([group, ids]) => ids.map(id => "docs/master/images/" + group + "/" + id + ".png")));
 
 // Reject unfamiliar tracked material for review instead of silently omitting
 // parts of a tree. In particular, keep runtime JSON out of source directories.
 const sources = {
   Core: [
-    /^docs\/master\/images\/contacts\/(jp|us)-390\.png$/,
-    /^docs\/master\/images\/controls\/(desktop-measured|desktop-overview|mobile-overview|mobile-unit)\.png$/,
-    /^docs\/master\/images\/deployment\/(desktop-drag|desktop-members|mobile-setup|mobile-stack)\.png$/,
     /^scripts\/midway-runtime-files\.json$/,
     /^(docs|engine|interface|scripts|server|tests)\/.+\.(md|cjs|js|html|css|svg|ico)$/,
     /^interface\/(historical-air|circuit)\/assets\.json$/,
@@ -31,14 +60,14 @@ const sources = {
     /^(scripts|tests)\/.+\.(cjs|mjs)$/
   ],
   Library: [
-    /^(scenarios|units)\/.+\.(md|svg|js|html)$/,
-    /^units\/(visual-profiles|(air|land|naval)\/[\w-]+)\.json$/,
-    /^scenarios\/(midway-1942|battle-of-britain-1940)\/(scenario|objectives|map|map-representation|colors|historical-inset|deployment\/(balance|units))\.json$/
+    /^scenarios\/.+\.(md|svg|js|html)$/,
+    /^scenarios\/battle-of-britain-1940\/(scenario|objectives|map|map-representation|colors|historical-inset|deployment\/(balance|units))\.json$/
   ]
 };
 
 // Each exception names a reviewed Library blob, not a directory.
 const libraryPathExceptions = new Set([
+  "scenarios/Battle of Britain v.2/Battle over Britan v.01.html",
   "scenarios/Battle of Britain v.2/Battle-over-Britain-test-3.html",
   "scenarios/Battle of Britain v.2/Dia-del-Aguila-Jugable-v22.html",
   "scenarios/Battle of Britain v.2/La-Batalla-de-Inglaterra-v.24.html",
@@ -48,23 +77,45 @@ const libraryPathExceptions = new Set([
   "scenarios/Battle of Britain v.2/La-Batalla-de-Inglaterra-v.31.html",
   "scenarios/desert-war/assets/La-Guerra-del-Desierto-mapa-v3-ETOPO1.png"
 ]);
-const libraryCatalogs = new Set([
-  "units/roles.json",
-  "units/naval-visual-priorities.json",
-  "scenarios/midway-1942/deployment/roles.json"
-]);
-
-function checkPath(name, relative) {
-  if (name === "Library" && (libraryPathExceptions.has(relative) || libraryCatalogs.has(relative))) return;
+function checkPath(name, relative, indexedLibrary) {
+  if (name === "Library" && (relative === v06 || libraryPathExceptions.has(relative))) return;
   for (const part of relative.split("/")) {
     if (!/^[\w-][\w.-]*$/.test(part) || part.endsWith(".") ||
         /^(con|prn|aux|nul|com\d|lpt\d|node_modules|private|secrets?|credentials?|tmp|output|saves)(\.|$)/i.test(part)) {
       fail("Unsafe source path in " + name);
     }
   }
-  if (relative !== "README.md" && !sources[name].some(pattern => pattern.test(relative))) {
-    fail("Unreviewed source path: " + name + "/" + relative);
+  let allowed = relative === "README.md" || sources[name].some(pattern => pattern.test(relative));
+  if (name === "Library" && libraryScope.test(relative)) allowed = indexedLibrary || legacyLibrary.has(relative);
+  if (name === "Core" && relative.startsWith("docs/master/images/")) allowed = masterImages.has(relative);
+  if (!allowed) fail("Unreviewed source path: " + name + "/" + relative);
+}
+
+function readLibraryInventory(root, files) {
+  const prefix = "Library/";
+  const key = prefix + libraryInventory;
+  if (!Object.hasOwn(files, key)) return null;
+  const paths = Object.keys(files).filter(file => file.startsWith(prefix))
+    .map(file => file.slice(prefix.length)).filter(file => libraryScope.test(file) && file !== libraryInventory);
+  const bytes = regular(path.join(root, key));
+  if (sha256(bytes) !== files[key]) fail("Content changed: " + key);
+  const { schema, owner, files: entries } = JSON.parse(bytes);
+  if (schema !== 1 || owner !== "Eskivoski/Library" || !entries ||
+      typeof entries !== "object" || Array.isArray(entries)) fail("Invalid Library content inventory");
+  for (const file of paths) {
+    if (!Object.hasOwn(entries, file)) fail("Unreviewed source path: " + prefix + file);
+    const { use, sha256: expected } = entries[file] ?? {};
+    if (!["midway-runtime", "other-runtime", "source-only"].includes(use) ||
+        expected !== files[prefix + file] ||
+        ((file === v06 || file.includes("/cartography/")) && use !== "source-only")) {
+      fail("Invalid Library inventory entry: " + prefix + file);
+    }
   }
+  const listed = new Set(paths);
+  for (const file of Object.keys(entries)) {
+    if (!listed.has(file)) fail("Missing Library inventory file: " + prefix + file);
+  }
+  return paths.filter(file => entries[file].use === "midway-runtime").map(file => prefix + file);
 }
 
 function git(cwd, args, input) {
@@ -85,10 +136,11 @@ function exportTree(root, name, cwd, revision, files) {
     const match = /^100644 blob ([0-9a-f]{40})\t(.+)$/.exec(line);
     if (!match) fail("Expected regular non-executable files in " + name);
     const [, oid, relative] = match;
-    checkPath(name, relative);
     return { oid, relative };
   });
   if (!entries.length) fail("Empty source tree for " + name);
+  const indexedLibrary = name === "Library" && entries.some(({ relative }) => relative === libraryInventory);
+  for (const { relative } of entries) checkPath(name, relative, indexedLibrary);
 
   // Raw blobs bypass checkout filters, export attributes and host line endings.
   const input = entries.map(({ oid }) => oid + "\n").join("");
@@ -194,12 +246,14 @@ function verifySource(root, expected) {
         !versions.every(value => Number.isSafeInteger(value) && value > 0)) fail("Invalid room metadata for " + id);
   }
 
+  const indexedLibrary = Object.hasOwn(files, "Library/" + libraryInventory);
   for (const key of Object.keys(files)) {
     const name = key.split("/")[0];
     if (!names.includes(name)) fail("Invalid manifest path");
-    checkPath(name, key.slice(name.length + 1));
+    checkPath(name, key.slice(name.length + 1), indexedLibrary);
   }
   verifyTree(root, files);
+  readLibraryInventory(root, files);
   return manifest;
 }
 
@@ -262,6 +316,7 @@ function exportCandidate(options) {
       const key = name.toLowerCase();
       repositories[name] = exportTree(root, name, options[key], options[key + "-sha"], files);
     }
+    readLibraryInventory(root, files);
     const scenarios = scenarioMetadata(root, files);
     const bytes = JSON.stringify({ schema: 1, repositories, scenarios, files }, null, 2) + "\n";
     write(path.join(root, "manifest.json"), bytes);
@@ -285,7 +340,7 @@ function main([command, ...args]) {
   return command === "verify" ? verify(path.resolve(values.dir), values.sha256) : exportCandidate(values);
 }
 
-module.exports = { verifySource, readManifest, verifyTree, regular, newDestination, sha256, write };
+module.exports = { verifySource, readManifest, verifyTree, readLibraryInventory, regular, newDestination, sha256, write };
 
 if (require.main === module) {
   try {

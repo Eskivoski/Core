@@ -87,6 +87,32 @@ The tests compare each blob with Git, check two exports of each reference
 and inject changes in disposable copies. Their reference digests apply
 only to the six fixed commits above.
 
+For M07-05, point all three `V05_*_GIT` variables at the actual candidate
+checkouts and set `V05_CHECK_CANDIDATE=1` before invoking the same suite.
+The extra case pins the three checkout heads, builds two full sources and
+two dedicated Midway runtimes, verifies all four manifests, and compares
+runtime paths and digests with their classified Library inputs. The Git
+stores must still contain the historical test pins. The test creates
+unreviewed paths and a stale inventory in a disposable Git store.
+
+The full pilot is a source archive for all three repositories. It preserves
+other scenarios, tools, reference HTML and documentation illustrations.
+The Library content inventory covers the complete Midway scenario and unit
+directories. Every listed hash must match a raw exported Git blob. An
+additional or missing path fails validation. Earlier Library pins without
+that inventory use exact legacy paths. Core accepts only explicitly reviewed
+paths under `docs/master/images/`. Coordination owns the complete v.07 HTML
+and v.08 palette reference outside the pilot archive.
+
+Give the verified source and its manifest digest to
+[`midway-release.cjs build`](l03-midway-release.md) to create the Midway
+runtime. Core and Website use their existing release inventories. Library's
+declared Midway resources must match the runtime selector, which resolves
+the scenario, its units, palette and artwork. The source manifest records
+the owner repository and each raw input hash. The runtime manifest records
+the origin manifest digest, the existing room identity and each packaged
+file's hash.
+
 | Reference | Source files | Manifest SHA-256 |
 | --- | ---: | --- |
 | Sixth | 310 | `cd6c175b7095b0ea0b9a21337ab46b2441b195135eb30ce152a3fbefccf28df5` |

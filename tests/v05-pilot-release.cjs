@@ -37,17 +37,21 @@ function git(cwd, ...args) {
 }
 
 function run(args, failure) {
-  const result = spawnSync(process.execPath, [tool, ...args], { encoding: "utf8" });
+  return invoke(tool, args, failure);
+}
+
+function invoke(script, args, failure) {
+  const result = spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
   assert.ifError(result.error);
   assert.equal(result.status, failure ? 1 : 0, result.stderr);
   if (failure) return assert.match(result.stderr, failure);
   return JSON.parse(result.stdout);
 }
 
-function build(root, pins, failure, core = source("Core")) {
+function build(root, pins, failure, stores = {}) {
   const inputs = Object.entries(pins).flatMap(([name, sha]) => {
     const option = "--" + name.toLowerCase();
-    return [option, name === "Core" ? core : source(name), option + "-sha", sha];
+    return [option, stores[name] ?? source(name), option + "-sha", sha];
   });
   return run(["export", ...inputs, "--out", root], failure);
 }
@@ -165,7 +169,7 @@ test("only reviewed Git blobs enter the export, even with local changes and a re
   const snapshot = () => git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.test",
     "commit-tree", git(repo, "write-tree"), "-m", "Master screenshots");
   const docs = path.join(parent, "docs-export");
-  build(docs, { ...seven, Core: snapshot() }, null, repo);
+  build(docs, { ...seven, Core: snapshot() }, null, { Core: repo });
   assert.deepEqual(fs.readdirSync(path.join(docs, "Core", shots, "contacts")).sort(),
     ["jp-390.png", "us-390.png"]);
   assert.deepEqual(fs.readdirSync(path.join(docs, "Core", shots, "controls")).sort(),
@@ -173,11 +177,13 @@ test("only reviewed Git blobs enter the export, even with local changes and a re
   assert.deepEqual(fs.readdirSync(path.join(docs, "Core", shots, "deployment")).sort(),
     ["desktop-drag.png", "desktop-members.png", "mobile-setup.png", "mobile-stack.png"]);
   const reviewed = git(repo, "write-tree");
-  for (const dir of ["contacts", "controls", "deployment"]) {
-    const extra = shots + "/" + dir + "/extra.png";
+  for (const sibling of ["contacts/extra.png", "controls/extra.png", "deployment/extra.png",
+    "waves/extra.html"]) {
+    const extra = shots + "/" + sibling;
+    fs.mkdirSync(path.dirname(path.join(repo, extra)), { recursive: true });
     fs.writeFileSync(path.join(repo, extra), "unreviewed");
     git(repo, "add", "-f", extra);
-    build(out, { ...seven, Core: snapshot() }, /Unreviewed source path/, repo);
+    build(out, { ...seven, Core: snapshot() }, /Unreviewed source path/, { Core: repo });
     git(repo, "read-tree", reviewed);
   }
   git(repo, "read-tree", seven.Core);
@@ -189,14 +195,89 @@ test("only reviewed Git blobs enter the export, even with local changes and a re
   const other = git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.test",
     "commit-tree", tree, "-m", "Unapproved runtime file");
   git(repo, "replace", seven.Core, other);
-  build(path.join(repo, "out"), seven, /Destination inside Git storage/, repo);
-  build(out, { ...seven, Core: other }, /Unreviewed source path/, repo);
+  build(path.join(repo, "out"), seven, /Destination inside Git storage/, { Core: repo });
+  build(out, { ...seven, Core: other }, /Unreviewed source path/, { Core: repo });
   assert.ok(!fs.existsSync(out));
   const nested = path.join(repo, "subdirectory");
   fs.mkdirSync(nested);
-  const result = build(out, seven, null, nested);
+  const result = build(out, seven, null, { Core: nested });
   assert.equal(result.manifestSha256, "51dc11dd290f4a4b01d2cbc4ef509cdd52ba948c6ac34f27a5e3e68b87fb9bd0");
   assert.ok(!fs.existsSync(path.join(out, "Core/.env")));
   assert.ok(!fs.existsSync(path.join(out, "Core/access.json")));
   assert.ok(!fs.existsSync(path.join(out, "Core/.git")));
 });
+
+test("candidate checkouts produce separate reproducible source and Midway runtime packages",
+  { skip: !process.env.V05_CHECK_CANDIDATE }, t => {
+    const parent = scratch(t);
+    const pins = Object.fromEntries(Object.keys(seven).map(name => [name, git(source(name), "rev-parse", "HEAD")]));
+    const manifest = root => JSON.parse(fs.readFileSync(path.join(root, "manifest.json")));
+    const candidate = path.join(parent, "candidate");
+    const second = path.join(parent, "second candidate");
+    const runtime = path.join(parent, "runtime");
+    const runtimeCopy = path.join(parent, "second runtime");
+    const release = path.join(__dirname, "../scripts/midway-release.cjs");
+    const input = build(candidate, pins);
+    assert.deepEqual(build(second, pins), input);
+    for (const root of [candidate, second]) assert.deepEqual(check(root, input.manifestSha256), input);
+    const sources = manifest(candidate);
+    assert.deepEqual(manifest(second), sources);
+
+    const result = invoke(release, ["build", "--source", candidate, "--sha256", input.manifestSha256, "--out", runtime]);
+    assert.deepEqual(invoke(release, ["build", "--source", second, "--sha256", input.manifestSha256, "--out", runtimeCopy]), result);
+    for (const root of [runtime, runtimeCopy]) {
+      assert.deepEqual(invoke(release, ["verify", "--dir", root, "--sha256", result.manifestSha256]), result);
+    }
+    const packaged = manifest(runtime);
+    assert.deepEqual(packaged, manifest(runtimeCopy));
+    const midway = "Library/scenarios/midway-1942/";
+    const { files: inventory } = JSON.parse(fs.readFileSync(path.join(candidate, midway, "content-inventory.json")));
+    for (const [file, { use, sha256 }] of Object.entries(inventory)) {
+      const key = "Library/" + file;
+      assert.equal(sources.files[key], sha256, key);
+      assert.equal(packaged.files[key], use === "midway-runtime" ? sha256 : undefined, key);
+    }
+    for (const [key, sha256] of Object.entries(packaged.files)) {
+      const origin = key === "Website/pilot-settings.js" ? "Website/midway-settings.js" : key;
+      assert.equal(sources.files[origin], sha256, key);
+      assert.doesNotMatch(key, /(^|\/)(docs|scripts|tests|cartography)\/|\.md$/);
+    }
+    for (const key of [midway + "Midway Dec 27 v.06.html", midway + "cartography/index.html",
+      midway + "cartography/geo.js", "Core/docs/master/images/waves/us.png",
+      "Library/scenarios/Battle of Britain v.2/Battle over Britan v.01.html",
+      "Library/scenarios/battle-of-britain-1940/scenario.json"]) {
+      assert.ok(sources.files[key], key);
+      assert.ok(!packaged.files[key], key);
+    }
+    assert.equal(packaged.files[midway + "colors.json"], sources.files[midway + "colors.json"]);
+    assert.deepEqual(Object.keys(sources.scenarios), ["midway-1942", "t05a-circuit", "battle-of-britain-1940"]);
+    assert.deepEqual(packaged.scenario, sources.scenarios["midway-1942"]);
+    assert.equal(packaged.scenario.scenario.version, 4);
+    assert.equal(packaged.scenario.scenario.rulesVersion, 3);
+    assert.equal(packaged.scenario.definition.sha256, "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279");
+    const { createCatalog } = require(path.join(runtime, "Core/server/scenario-catalog.cjs"));
+    assert.deepEqual(createCatalog({ library: path.join(runtime, "Library") }).main.current.format.metadata, packaged.scenario);
+    t.diagnostic("Source " + input.manifestSha256 + " (" + input.fileCount + " files), runtime " +
+      result.manifestSha256 + " (" + result.fileCount + " files)");
+
+    const repo = path.join(parent, "unreviewed");
+    git(parent, "init", "-q", "--object-format=sha1", repo);
+    const objects = git(source("Library"), "rev-parse", "--path-format=absolute", "--git-path", "objects");
+    fs.writeFileSync(path.join(repo, ".git/objects/info/alternates"), objects + "\n");
+    const out = path.join(parent, "rejected");
+    for (const [file, failure] of [
+      ["scenarios/midway-1942/cartography/extra.html", /Unreviewed source path: .*extra\.html/],
+      ["units/air/new-type.json", /Unreviewed source path: .*new-type\.json/],
+      ["scenarios/midway-1942/colors.json", /Invalid Library inventory entry: .*colors\.json/]
+    ]) {
+      git(repo, "read-tree", pins.Library);
+      const changed = path.join(repo, file);
+      fs.mkdirSync(path.dirname(changed), { recursive: true });
+      fs.writeFileSync(changed, "{}\n");
+      git(repo, "add", "-f", file);
+      const Library = git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.test",
+        "commit-tree", git(repo, "write-tree"), "-m", "Unreviewed source change");
+      build(out, { ...pins, Library }, failure, { Library: repo });
+      assert.ok(!fs.existsSync(out));
+    }
+  });
