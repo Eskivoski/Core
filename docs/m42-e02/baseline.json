@@ -1,0 +1,49 @@
+{
+  "source": "../master/BASELINE.md",
+  "archiveBranch": "archive/m42-e01-5.6.4",
+  "developmentBranch": "edition/m42-e02",
+  "developmentBase": {
+    "Core": "8614c2c5d6ab08c8558cce9d0c6274841b4e4126",
+    "Library": "c0cb026538b1a98df7b2f97f14c5c42c451cce0c",
+    "Website": "e1cbfe687b015c8551eced4cfb84e36603c8b890"
+  },
+  "documentedLaboratoryRelease": {
+    "master": "5.6.4",
+    "documentationTag": null,
+    "edition": "M42-E01",
+    "runtimeTag": null,
+    "verifiedAt": "2026-12-25T11:02:30Z",
+    "repositories": {
+      "Core": "a247091225a0a91a981eae2221b6936add09048a",
+      "Website": "e1cbfe687b015c8551eced4cfb84e36603c8b890",
+      "Library": "c0cb026538b1a98df7b2f97f14c5c42c451cce0c"
+    },
+    "scenario": {
+      "id": "midway-1942",
+      "version": 4,
+      "ruleset": "aeronaval.midway",
+      "rulesVersion": 3
+    },
+    "definitionSha256": "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279",
+    "runtimeManifestSha256": "8c98d1a8e8bf5ccdaf991b06a5b36087a4ef80f1a6f74e183486f4f87fee3ce7",
+    "runtimeFiles": 122,
+    "bundleSha256": "c5bb4d9b50c031b9bbc4aa185739ee279df81932250b4fe6db96d861119bad2a",
+    "humanAcceptance": "open",
+    "humanRuns": {
+      "demo": [
+        "us pending",
+        "jp pending"
+      ],
+      "ai": [
+        "us pending",
+        "jp pending"
+      ],
+      "pvp": [
+        "two humans pending"
+      ]
+    },
+    "automatedSoloRuns": 0,
+    "matchingPvpReplayFrames": 422,
+    "mergedNotDeployed": null
+  }
+}
