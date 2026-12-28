@@ -18,5 +18,5 @@ assert.equal(createHash("sha256").update(bytes).digest("hex"),
 const source = bytes.toString("utf8").split("<script>")[3].split("</script>")[0];
 // Expose the prototype's own unmodified calculations in the isolated test only.
 const flight = source.replace("return { FIGHTER_AMMO,",
-  "return { flightPlan, distanceTrip, attackTrip, interceptTrip, FIGHTER_AMMO,");
+  "return { element, waveAA, flightPlan, distanceTrip, attackTrip, interceptTrip, FIGHTER_AMMO,");
 module.exports = runInNewContext(flight + "\nMidway", { structuredClone, INTERNAL_REPLAY: true });
