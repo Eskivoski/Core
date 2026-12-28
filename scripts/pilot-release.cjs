@@ -68,6 +68,7 @@ const sources = {
 // Each exception names a reviewed Library blob, not a directory.
 const libraryPathExceptions = new Set([
   "scenarios/Battle of Britain v.2/Battle over Britan v.01.html",
+  "scenarios/Battle of Britain v.2/Battle over Britain Dec 28 v.02.html",
   "scenarios/Battle of Britain v.2/Battle-over-Britain-test-3.html",
   "scenarios/Battle of Britain v.2/Dia-del-Aguila-Jugable-v22.html",
   "scenarios/Battle of Britain v.2/La-Batalla-de-Inglaterra-v.24.html",

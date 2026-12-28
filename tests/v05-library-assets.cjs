@@ -14,6 +14,7 @@ const website = "13f1ee9958a258fe7ff40489847effd6a082f21e";
 const previous = "6ab9810c555171619bfdcbc914edb0526456d0c6";
 const current = "00ed36102d7815570edfbf25724b50d47bd74ef4";
 const html = "scenarios/Battle of Britain v.2/Dia-del-Aguila-Jugable-v22.html";
+const december = "scenarios/Battle of Britain v.2/Battle over Britain Dec 28 v.02.html";
 const map = "scenarios/desert-war/assets/La-Guerra-del-Desierto-mapa-v3-ETOPO1";
 const assets = [html, map + ".png", map + ".svg"];
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -86,9 +87,9 @@ test("export and verification reject near misses while existing SVG paths remain
   const objects = git("-C", source("LIBRARY"), "rev-parse", "--path-format=absolute", "--git-path", "objects");
   fs.writeFileSync(path.join(repo, ".git/objects/info/alternates"), objects + "\n");
   const blob = git("rev-parse", previous + ":README.md");
-  function withFile(relative) {
+  function withFile(relative, mode = "100644") {
     git("read-tree", previous);
-    git("update-index", "--add", "--cacheinfo", "100644", blob, relative);
+    git("update-index", "--add", "--cacheinfo", mode, blob, relative);
     return git("-c", "user.name=Test", "-c", "user.email=test@example.test",
       "commit-tree", git("write-tree"), "-m", "Exercise Library path policy");
   }
@@ -100,6 +101,8 @@ test("export and verification reject near misses while existing SVG paths remain
   const original = manifest(root);
   assert.ok(original.files["Library/" + sibling]);
   for (const relative of [html.replace("v22", "v23"), html.replace(" v.2", " v.3"), html + ".js",
+    december.replace("v.02", "v.03"), december.replace("Dec", "dec"), december + ".js",
+    december.replace(" v.2/", " v.3/"),
     map + "-copy.png", map + ".jpg", map.replace("assets", "other") + ".png"]) {
     const out = path.join(parent, "rejected");
     const rejection = /Unsafe source path in Library|Unreviewed source path: Library/;
@@ -110,5 +113,10 @@ test("export and verification reject near misses while existing SVG paths remain
     const bytes = JSON.stringify({ ...original, files });
     fs.writeFileSync(path.join(root, "manifest.json"), bytes);
     verify(root, sha256(bytes), rejection);
+  }
+  for (const mode of ["100755", "120000"]) {
+    const out = path.join(parent, "rejected");
+    build(out, withFile(december, mode), repo, /Expected regular non-executable files in Library/);
+    assert.ok(!fs.existsSync(out));
   }
 });
