@@ -66,9 +66,9 @@ function validateProfiles(data, { deployment, units }) {
   }
 }
 
-function loadCandidateProfiles(library) {
+function loadCandidateProfiles(library, scenario = loadScenario(library, scenarioId)) {
   const data = JSON.parse(fs.readFileSync(path.join(library, profilePath), "utf8"));
-  validateProfiles(data, loadScenario(library, scenarioId));
+  validateProfiles(data, scenario);
   return data;
 }
 

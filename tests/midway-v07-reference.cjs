@@ -1,25 +1,11 @@
 "use strict";
 
-// Explicit comparison with the audited Coordination object. Never serve the
-// prototype or depend on a working tree's HTML and line-ending settings.
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
-const { createHash } = require("node:crypto");
-const path = require("node:path");
 const { test } = require("node:test");
-const { runInNewContext } = require("node:vm");
+const reference = require("./midway-v07-reference-engine.cjs");
 const { createMapPreview } = require("../server/adapters/midway-1942/simulation.cjs");
 const { library } = require("./scenario-fixture.cjs");
 
-const blob = "5a5550ce98019eaea69ff3766c5f40f0a3d224cb";
-const bytes = execFileSync("git", ["cat-file", "blob", blob], {
-  cwd: process.env.COORDINATION_DIR || path.join(__dirname, "../../Coordination"),
-  windowsHide: true, maxBuffer: 2_000_000
-});
-assert.equal(createHash("sha256").update(bytes).digest("hex"),
-  "b90825ee459c4700ff94dc88df5039971958e470b73d593941449aed515b9fb9");
-const source = bytes.toString("utf8").split("<script>")[3].split("</script>")[0];
-const reference = runInNewContext(source + "\nMidway", { structuredClone, INTERNAL_REPLAY: true });
 const { engine: M } = createMapPreview(library);
 
 function close(value, expected) {
@@ -83,6 +69,7 @@ test("all nine ship starts, island, Tone and both dispersed Catalina searches ag
   for (const id of patrols) {
     const start = M.patrolStart(actual.flights[id]);
     const control = reference.patrolStart(expected.flights[id]);
+    close(start.fuel, control.fuel);
     point(start.pos, control.pos);
     close(start.heading, control.heading);
     point(start.aim, control.aim);

@@ -41,7 +41,7 @@ function createSimulation(scenario) {
   return { ...simulation, restore: createRecovery(scenario, simulation.engine) };
 }
 
-// Offline map and roster preview. The catalog still selects scenario.json and has
+// Offline map, roster and flight preview. The catalog still selects scenario.json and has
 // neither a 6/5 reader nor a 6/5 writer. Keep the resolved inputs fingerprinted.
 function createMapPreview(library) {
   function validateIdentity(manifest) {
@@ -54,6 +54,10 @@ function createMapPreview(library) {
     () => ({ content: { ...content, validateIdentity } }), "v07/scenario.json");
   content.validateLayout(scenario);
   validatePreviewGeometry(scenario);
+  // The validator and input are source-only. Bind the profiles to the actual
+  // preview roster and include them in its digest before freezing the data.
+  const { loadCandidateProfiles } = require("../../../scripts/validate-midway-v07-profiles.cjs");
+  scenario.balance.flightProfiles = loadCandidateProfiles(library, scenario).flightProfiles;
   freezeData(scenario);
   const simulation = buildSimulation(scenario);
   const { TYPES, MAP, ZONES } = simulation.engine;
@@ -108,6 +112,7 @@ function validatePreviewGeometry({ map, deployment }) {
 
 function buildSimulation(scenario) {
   const { units, deployment, balance, map, objectives } = scenario;
+  const { rulesVersion } = scenario.manifest;
   assert.equal(deployment.schemaVersion, 1, "Unsupported Midway deployment schema");
   assert.equal(balance.schemaVersion, 1, "Unsupported Midway balance schema");
 
@@ -148,6 +153,10 @@ function buildSimulation(scenario) {
     assert.ok(Number.isFinite(defense) && defense >= 0 && defense <= 1, "Invalid defense for " + id);
     const { scout, recovery, carrierOperations, shoreCarrierTransfer } = capabilities;
     const publicType = { label, role, speed, sea, air, fuel, service, scout, recovery, carrierOperations, shoreCarrierTransfer };
+    if (rulesVersion === 5) {
+      const { cruiseKnots, maxKnots, fuelNm } = balance.flightProfiles[id];
+      Object.assign(publicType, { cruise: cruiseKnots, speed: maxKnots, fuel: fuelNm });
+    }
     const coefficients = { defense };
     for (const [field, value] of Object.entries({ fighter, strike, land })) {
       if (!capabilities[field] && value === undefined) continue;
@@ -168,7 +177,6 @@ function buildSimulation(scenario) {
     ? { type: units[openingPatrol.typeId].key, elapsed: deployment.openingPatrolMinutes }
     : { type: null, elapsed: 0 };
   assert.ok(Number.isFinite(patrol.elapsed) && patrol.elapsed >= 0, "Invalid opening patrol time");
-  const { rulesVersion } = scenario.manifest;
   if (rulesVersion === 5) patrol.radius = deployment.openingPatrolRadius;
   const { airCombat } = balance;
   if (rulesVersion === 3 || rulesVersion === 5) {
