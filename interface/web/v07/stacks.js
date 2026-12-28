@@ -116,8 +116,10 @@ export function createStacks({ byId, paint, select, title, icon, symbolId, tr })
     root.append(badge, list);
     layer.append(root);
     const view = { root, badge, list };
-    badge.onpointerenter = event => {
-      if (event.pointerType === "mouse" && !active?.list.contains(document.activeElement)) open(view);
+    // Replacing a badge under a parked mouse fires pointerenter after an
+    // epoch reset. Only actual mouse movement should start a new hover.
+    badge.onpointermove = event => {
+      if (event.pointerType === "mouse" && !event.buttons && !active?.list.contains(document.activeElement)) open(view);
     };
     badge.onclick = event => {
       open(view, true);

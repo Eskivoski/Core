@@ -291,9 +291,32 @@ test("isolated v.07 stack gestures on detached private seats", async t => {
     assert.ok(await page.isHidden(list));
     await page.click(badge);
     await page.keyboard.press("Tab");
+    assert.ok(await focus(page, list + " button"));
+    assert.ok(await page.locator(badge).evaluate(b => b.matches(":hover")));
     await page.evaluate(() => show({ ...seat, epoch: "next" }));
     assert.ok(await page.isHidden(list));
     assert.equal(await page.textContent("#selection-detail"), "");
+    // Keep the mouse parked over the recreated badge through layout and polls.
+    for (let frame = 0; frame < 6; frame++) {
+      await page.evaluate(async poll => {
+        if (poll) show(structuredClone(seat));
+        await new Promise(resolve => requestAnimationFrame(() => resolve()));
+      }, frame % 2);
+      assert.ok(await page.isHidden(list));
+      assert.equal(await page.getAttribute(badge, "aria-expanded"), "false");
+      assert.ok(await focus(page, "#map"));
+    }
+    await page.mouse.move(1, 1);
+    await page.hover(badge);
+    await checkList(page);
+    await page.click(badge);
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Escape");
+    assert.ok(await page.isHidden(list));
+    assert.ok(await focus(page, badge));
+    await page.click(badge);
+    await page.click(row(ids[0]));
+    assert.equal(await page.textContent("#selection-detail"), ships[0].name);
   });
 
   await t.test("naval chain, pan, zoom and old hit areas", async t => {
