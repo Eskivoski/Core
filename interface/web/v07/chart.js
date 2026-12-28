@@ -392,23 +392,51 @@ function stackGuides(ctx, stacks, active, ui) {
   }
 }
 
-function hoverLabel(ctx, sprite, t, title, ui, active) {
-  const { p, radius } = sprite;
+function previewBox({ p, radius }, t, w, groups, active) {
+  const h = 20, gap = 4;
+  const badges = groups.map(s => around(s.center, 13));
+  const blocked = active ? [active.box, ...badges] : badges;
+  const marks = [around(p, radius)];
+  if (active?.stack.naval) marks.push(around(active.stack.anchor, half));
+  const right = p.x + radius + gap, left = p.x - radius - gap - w;
+  const preferred = right + w <= t.width - gap ? right : left;
+  const clampX = x => Math.max(gap, Math.min(t.width - w - gap, x));
+  const clampY = y => Math.max(gap, Math.min(t.height - h - gap, y));
+  const xs = [preferred, right, left, p.x - w / 2], ys = [p.y + 3];
+  // A list can be flush with a badge. Moving clear of one must also
+  // clear the other, including when the candidate hits a viewport edge.
+  for (const box of [...marks, ...blocked]) {
+    xs.push(box.x - w - gap, box.x + box.w + gap);
+    ys.push(box.y - h - gap, box.y + box.h + gap);
+  }
+  const columns = new Set(xs.map(clampX));
+  let best, score = Infinity;
+  for (const y of new Set(ys.map(clampY))) {
+    for (const x of columns) {
+      const box = { x, y, w, h };
+      if (blocked.some(b => covers(box, b))) continue;
+      const cost = Math.hypot(x - preferred, y - p.y - 3) +
+        (marks.some(b => covers(box, b)) ? t.width + t.height : 0);
+      if (cost < score) { best = box; score = cost; }
+    }
+  }
+  return best;
+}
+
+function hoverLabel(ctx, sprite, t, title, ui, groups, active) {
   const label = title(sprite.unit);
   ctx.save();
   ctx.font = "600 12px system-ui";
   const width = Math.min(t.width - 8, ctx.measureText(label).width + 12);
-  const right = p.x + radius + 4;
-  const x = Math.max(4, right + width <= t.width - 4 ? right : p.x - radius - width - 4);
-  let y = Math.max(4, Math.min(t.height - 24, p.y + 3));
-  if (active && covers(active.box, { x, y, w: width, h: 20 })) {
-    y = active.box.y > active.stack.center.y ? active.box.y - 24 : active.box.y + active.box.h + 4;
+  const box = previewBox(sprite, t, width, groups, active);
+  if (box) {
+    const { x, y, w, h } = box;
+    ctx.fillStyle = ui.panel;
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = ui.text;
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, x + 6, y + h / 2, w - 12);
   }
-  ctx.fillStyle = ui.panel;
-  ctx.fillRect(x, y, width, 20);
-  ctx.fillStyle = ui.text;
-  ctx.textBaseline = "middle";
-  ctx.fillText(label, x + 6, y + 10, width - 12);
   ctx.restore();
 }
 
@@ -502,7 +530,7 @@ export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
     interactive && hovering && hitAt(faces, hovering);
   if (preview && !preview.stack) {
     if (active && !preview.ship) symbol(ctx, assets, preview);
-    hoverLabel(ctx, preview, t, title, ui, active);
+    hoverLabel(ctx, preview, t, title, ui, groups, active);
   }
   if (drag && !drag.valid) ring(ctx, t.to(drag.cmd.pos), 12, "#a13d2f", [3, 2]);
   if (measure) {

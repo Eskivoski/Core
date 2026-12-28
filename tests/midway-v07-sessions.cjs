@@ -133,7 +133,7 @@ test("installed local Website and v.07 isolate seats, consent, reconnection and 
     // polling without consuming a revision or sending a deployment intent.
     const orders = [];
     const observe = request => {
-      if (request.url().endsWith("/orden")) orders.push(request.method());
+      if (new URL(request.url()).pathname.endsWith("/orden")) orders.push(request);
     };
     guest.on("request", observe);
     const stack = away.locator('[data-stack-kind="naval"] .unit-stack-count');
@@ -143,7 +143,6 @@ test("installed local Website and v.07 isolate seats, consent, reconnection and 
     await guest.waitForResponse(r => r.url().includes(id + "/estado") && r.status() === 200);
     assert.equal(await away.locator("#selection-detail").textContent(), "Yorktown");
     assert.ok(await stack.evaluate(b => b === document.activeElement));
-    guest.off("request", observe);
     assert.deepEqual(orders, []);
     await card.click();
     await home.locator("#start").waitFor();
@@ -155,6 +154,13 @@ test("installed local Website and v.07 isolate seats, consent, reconnection and 
     const [guestOrder] = await Promise.all([
       guest.waitForRequest(req => req.url().includes(id + "/orden")), clickOrder(guest, "#start")
     ]);
+    guest.off("request", observe);
+    // Positive control for the same observer, including the scenario query.
+    assert.equal(orders.length, 1);
+    assert.equal(orders[0], guestOrder);
+    assert.equal(guestOrder.method(), "POST");
+    assert.equal(new URL(guestOrder.url()).searchParams.get("scenarioId"), scenarioId);
+    assert.equal(guestOrder.postDataJSON().cmd.kind, "ready");
     const guestControl = await guestOrder.headerValue("x-midway-control");
     const proposal = await clickOrder(host, "#pause");
     assert.equal(proposal.pauseVote, "jp");

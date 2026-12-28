@@ -111,7 +111,7 @@ test("the first Japanese interception agrees across both server projections in E
 // Trace the actual canvas in chart CSS pixels, not private renderer state.
 function record() {
   const canvas = document.getElementById("map"), ctx = canvas.getContext("2d");
-  const { strokeRect, roundRect, arc, fillText, stroke } = ctx;
+  const { strokeRect, roundRect, arc, fillText, fillRect, stroke } = ctx;
   ctx.strokeRect = function(x, y, w, h) {
     window.drawn = { frame: { x, y, w, h }, cards: [], rings: [], text: [], borders: [] };
     strokeRect.apply(this, arguments);
@@ -129,8 +129,15 @@ function record() {
     window.drawn?.borders.push({ color: this.strokeStyle, dash: this.getLineDash(), width: this.lineWidth });
     stroke.apply(this, arguments);
   };
-  ctx.fillText = function(text) {
+  ctx.fillRect = function(x, y, w, h) {
+    if (this.fillStyle === "#162329" && h === 20) drawn.preview = { x, y, w, h };
+    fillRect.apply(this, arguments);
+  };
+  ctx.fillText = function(text, x, y) {
     drawn.text.push(text);
+    if (drawn.preview && this.fillStyle === "#ecf2ed") {
+      Object.assign(drawn.preview, { text, textX: x, textY: y, width: this.measureText(text).width });
+    }
     fillText.apply(this, arguments);
   };
 }
@@ -186,6 +193,27 @@ async function checkList(page) {
     return box.left >= map.left && box.top >= map.top && box.right <= map.right && box.bottom <= map.bottom &&
       el.scrollWidth === el.clientWidth;
   }));
+}
+
+async function checkPreview(page, name) {
+  const { preview, bounds, obstacles } = await page.evaluate(() => {
+    const map = document.getElementById("map");
+    const bounds = map.getBoundingClientRect();
+    const obstacles = [...document.querySelectorAll(".unit-stack-count, .unit-stack-list:not([hidden])")].map(el => {
+      const box = el.getBoundingClientRect();
+      return { x: box.x - bounds.x, y: box.y - bounds.y, w: box.width, h: box.height };
+    });
+    return { preview: drawn.preview, bounds: { w: bounds.width, h: bounds.height }, obstacles };
+  });
+  assert.equal(preview.text, name);
+  const { x, y, w, h, textX, textY, width } = preview;
+  assert.ok(x >= 0 && y >= 0 && x + w <= bounds.w && y + h <= bounds.h);
+  assert.ok(textX >= x && textX + width <= x + w && textY === y + h / 2);
+  assert.ok(obstacles.length >= 2);
+  for (const box of obstacles) {
+    assert.ok(x + w <= box.x || box.x + box.w <= x || y + h <= box.y || box.y + box.h <= y,
+      JSON.stringify({ preview, box }));
+  }
 }
 
 test("isolated v.07 stack gestures on detached private seats", async t => {
@@ -257,6 +285,12 @@ test("isolated v.07 stack gestures on detached private seats", async t => {
     });
     assert.ok(await focus(page, row(id)));
     await capture(page, "stack-" + side + "-390");
+    await checkPreview(page, model.bases[id].name);
+    for (const ship of ships) {
+      await page.focus(row(ship.id));
+      await checkPreview(page, ship.name);
+    }
+    await page.focus(row(id));
     await page.keyboard.press("Escape");
     assert.ok(await focus(page, badge));
     assert.ok(await page.isHidden(list));
@@ -272,6 +306,7 @@ test("isolated v.07 stack gestures on detached private seats", async t => {
     await page.hover(badge);
     await page.hover(row(ids[0]));
     assert.ok((await trace(page)).text.includes(ships[0].name));
+    await checkPreview(page, ships[0].name);
     await page.mouse.move(1, 1);
     assert.ok(await page.isHidden(list));
     for (const ship of ships) {
@@ -417,6 +452,7 @@ test("isolated v.07 stack gestures on detached private seats", async t => {
       await page.focus(row(pby));
       const rings = (await trace(page)).rings.filter(r => r.color === "#111820" && Math.abs(r.r - .83 * .82 * 14) < .01);
       assert.equal(rings.length, 3);
+      await checkPreview(page, await page.textContent(row(pby)));
       await capture(page, replay ? "pairs-replay" : "pairs-play");
       await page.keyboard.press("Escape");
       await enemy.locator(badge).click();
