@@ -1,4 +1,5 @@
 import { distance, inside } from "./camera.js";
+import { flightMarks, symbolId } from "./chart.js";
 
 // Screen feedback only. The room validates the drop independently.
 export function inSector(model, point) {
@@ -10,7 +11,7 @@ export function inSector(model, point) {
     Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) <= half + 1e-7;
 }
 
-export function createDeployment({ byId, tr, listen, model, time, port, paint, notes }) {
+export function createDeployment({ byId, tr, listen, model, time, port, paint, notes, assets }) {
   const actions = byId("map-actions"), status = byId("map-status");
   const patrols = new Map();
   let selected, draft, pending, notice, search;
@@ -24,8 +25,8 @@ export function createDeployment({ byId, tr, listen, model, time, port, paint, n
   function position(unit) {
     if (!unit) return;
     if (model().phase === "setup" && unit.opening) return patrols.get(unit.id)?.pos;
-    return unit.lostPosition ?? unit.pos ?? unit.elements?.find(e => e.status === "air")?.pos ??
-      model().bases[unit.base]?.pos;
+    const mark = unit.type && flightMarks(unit, assets.symbols[symbolId(unit)]?.scout, false)[0];
+    return unit.lostPosition ?? mark?.pos ?? unit.pos ?? model().bases[unit.base]?.pos;
   }
   function controls() {
     const keys = [];

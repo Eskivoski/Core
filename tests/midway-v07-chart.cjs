@@ -86,7 +86,7 @@ async function mount(page, context, model) {
     read("interface/web/engine.js")].join("\n");
   await page.addInitScript({ content: "(() => {\n" + source +
     "\nif (Midway.tick || Midway.create || Midway.order) throw Error('Simulation exposed');" +
-    "\nwindow.previewSeat = Midway.previewBoard; })()" });
+    "\nwindow.MidwayUnitConfiguration = MidwayUnitConfiguration; window.previewSeat = Midway.previewBoard; })()" });
   await page.goto("/index.html");
   await page.evaluate(recordCanvas);
   await page.evaluate(async model => {
@@ -100,7 +100,9 @@ async function mount(page, context, model) {
         return { status: window.rejectIntent ? "conflict" : "accepted", accepted: cmd.ids };
       }
     };
-    window.view = await (await import("./board.js")).createBoard("./midway-v07-assets/", { chartPort });
+    window.view = await (await import("./board.js")).createBoard("./midway-v07-assets/", {
+      chartPort, definition: window.MidwayUnitConfiguration
+    });
     view.boardSnapshot(model);
     window.unchanged = () => before === JSON.stringify(model);
   }, model);
@@ -297,6 +299,15 @@ async function setupTest(page, model, ship, context, state) {
     await action(page, "route");
     const route = [{ x: 90, y: 80 }, { x: map.width, y: map.height }];
     await gesture(page, to(route[0]), undefined, { exact: true });
+    // Guide interaction must not cancel the first point or send the order.
+    await page.click("#toggle-aircraft-guide");
+    await page.click('[data-guide-type="kate"]');
+    await page.click('[data-guide-type="kateScout"]');
+    assert.match(await page.textContent("#aircraft-card-title"), /Reconocimiento/);
+    await page.keyboard.press("Escape");
+    assert.ok(await page.isHidden("#aircraft-card"));
+    await page.click("#toggle-aircraft-guide");
+    assert.equal(await count(page), 1);
     await gesture(page, to({ x: 100, y: 110 }));
     await action(page, "undo");
     await gesture(page, to(route[1]), undefined, { exact: true });

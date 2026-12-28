@@ -3,12 +3,12 @@ import { hitAt, paintChart } from "./chart.js";
 import { createDeployment } from "./deployment.js";
 import { createNotes } from "./notes.js";
 
-export function createChart({ byId, listen, model, selected, select, time, tr, assets, port }) {
+export function createChart({ byId, listen, model, selected, select, time, tr, assets, profile, port }) {
   const canvas = byId("map"), camera = createCamera(canvas);
   let sprites = [], pointer, measure, drag, focus;
   const shared = { byId, listen, model, time, tr, paint };
   const notes = createNotes({ ...shared, ui: assets.palette.ui });
-  const setup = createDeployment({ ...shared, notes, port });
+  const setup = createDeployment({ ...shared, notes, port, assets });
 
   function cancelPointer() {
     if (!pointer) return;
@@ -25,7 +25,7 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     const t = camera.projection();
     canvas.classList.toggle("aiming", setup.aiming);
     sprites = paintChart(canvas, t, seat, assets, selected,
-      { measure, drag, patrols: setup.patrols, search: setup.search }, tr);
+      { measure, drag, patrols: setup.patrols, search: setup.search, profile }, tr);
     notes.draw(canvas.getContext("2d"), t);
   }
   function sync(unit) {

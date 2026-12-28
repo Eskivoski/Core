@@ -125,46 +125,125 @@ function atoll(ctx, assets, scale) {
   ctx.restore();
 }
 
+const shipCardSize = 36;
+const half = shipCardSize / 2;
+
+export function symbolId(unit) {
+  // An opaque contact ID never identifies a silhouette. Only use what the
+  // seat has actually observed, falling back to the reported ship class.
+  if (unit.kind === "naval" && unit.unitType && unit.label) {
+    const key = unit.label.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+    if (["akagi", "kaga", "soryu", "hiryu", "tone", "chikuma", "enterprise", "hornet", "yorktown"].includes(key)) {
+      return "ww2-pacific." + key;
+    }
+  }
+  const key = unit.type || unit.unitType || (unit.kind === "naval" || unit.kind === "air" ? "" : unit.id);
+  return unit.counter?.typeId ?? "ww2-pacific." + key.replace(/Scout$/, "-scout");
+}
+
+export function resolveIcon(assets, id) {
+  if (id === "ww2-pacific.carrier" || id === "ww2-pacific.cruiser") return { shape: id.split(".")[1] };
+  return assets.symbols[id];
+}
+
+export function shipLabel(unit) {
+  if (unit.island || unit.side === "jp") return [unit.name, ""];
+  return [unit.counter?.designation || unit.name, unit.counter?.formation || ""];
+}
+
+function shipCard(ctx, sprite, { counters, ui }) {
+  const [code, footer] = sprite.card ?? shipLabel(sprite.unit);
+  if (sprite.stale) ctx.setLineDash([3, 2]);
+  ctx.fillStyle = counters.surface.face;
+  ctx.beginPath();
+  ctx.roundRect(-half, -half, shipCardSize, shipCardSize, 4);
+  ctx.fill();
+  ctx.strokeStyle = sprite.selected ? ui.selection : sprite.color;
+  ctx.lineWidth = sprite.selected ? 2 : 1;
+  ctx.stroke();
+  ctx.fillStyle = counters.surface.ink;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "750 8.5px system-ui";
+  ctx.fillText(code, 0, -11, shipCardSize - 5);
+  if (footer) {
+    ctx.font = "700 7.5px system-ui";
+    ctx.fillText(footer, 0, 11, shipCardSize - 5);
+  } else ctx.translate(0, 4);
+}
+
 function symbol(ctx, assets, sprite) {
-  const { unit, p, color, scale, ship, heading, compact } = sprite;
+  const { unit, p, color, scale, ship, heading, selected, engaged, marker } = sprite;
   const { counters, ui } = assets.palette;
+  const icon = resolveIcon(assets, symbolId(unit));
   ctx.save();
   ctx.translate(p.x, p.y);
+  if (sprite.stale) ctx.globalAlpha *= .75;
   ctx.strokeStyle = ctx.fillStyle = color;
   if (unit.island) {
     atoll(ctx, assets, scale);
+  } else if (icon) {
+    if (ship) shipCard(ctx, sprite, assets.palette);
+    ctx.setLineDash([]);
+    ctx.rotate(heading ?? 0);
+    ctx.scale(scale, scale);
+    const path = new Path2D(assets.geometry[icon.shape].path);
+    ctx.strokeStyle = ship ? counters.surface.face : ui.ocean;
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 1.5 / scale;
+    ctx.stroke(path);
+    ctx.fill(path);
+    const detail = assets.geometry[icon.shape].detail;
+    if (detail) ctx.stroke(new Path2D(detail));
   } else {
-    // M07-18 replaces these preview faces. Use a silhouette where the face
-    // would overwrite its neighbour. Never shift the geographic hit point.
-    if (ship && !compact) {
-      ctx.fillStyle = counters.surface.face;
-      ctx.beginPath();
-      ctx.roundRect(-18, -18, 36, 36, 4);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = counters.surface.ink;
-      ctx.font = "bold 8px Segoe UI";
-      ctx.textAlign = "center";
-      ctx.fillText(unit.counter?.designation || "", 0, -9, 33);
-      ctx.fillText(unit.counter?.formation || "", 0, 15, 33);
-    }
-    const icon = assets.symbols[unit.counter?.typeId || "ww2-pacific." + unit.id];
-    if (icon) {
-      const path = new Path2D(assets.geometry[icon.shape].path);
-      ctx.rotate(heading ?? 0);
-      ctx.scale(scale, scale);
-      if (!ship || compact) {
-        ctx.strokeStyle = ui.ocean;
-        ctx.lineWidth = 1.5 / scale;
-        ctx.stroke(path);
-      }
-      ctx.fill(path);
-    } else {
-      ctx.setLineDash(unit.live ? [] : [3, 3]);
-      ctx.strokeRect(-8, -8, 16, 16);
-    }
+    ctx.beginPath();
+    ctx.arc(0, 0, assets.missingImage.unknown.dotRadius, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
+  if (selected && !ship) ring(ctx, p, marker ? 16 * marker : sprite.radius + 1, ui.selection);
+  if (!ship && (!icon || sprite.stale)) ring(ctx, p, sprite.radius, color, sprite.stale ? [3, 3] : []);
+  if (engaged) ring(ctx, p, 19 * marker, "#ff716d", [2, 3]);
+  if (icon?.scout) {
+    // The recognition mark stays upright and clear of the rotating wing.
+    const { x, radius } = assets.scoutMark;
+    const offset = Math.max(x * scale, (17 * scale + radius + 2) / Math.SQRT2);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(p.x + offset, p.y - offset, radius, 0, Math.PI * 2);
+    ctx.fillStyle = ui.ocean;
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function airScale(type) {
+  if (["zero", "wildcat", "buffalo"].includes(type)) return .8;
+  if (["fortress", "marauder", "pby"].includes(type)) return .96;
+  if (["kate", "kateScout", "tbd", "avenger"].includes(type)) return .88;
+  return .86;
+}
+
+// The seat supplies elements in play and airborne samples in a replay frame.
+// Keep the original position centroid. Only the direction uses aircraft counts.
+export function flightMarks(unit, scout, selected) {
+  const air = unit.airborne ?? unit.elements.filter(e => e.status === "air");
+  const engaged = e => e.engaged || e.engagement;
+  const free = air.filter(e => !engaged(e));
+  if (!scout || selected || free.length < 2) return air;
+  let x = 0, y = 0, dx = 0, dy = 0;
+  for (const e of free) {
+    x += e.pos.x;
+    y += e.pos.y;
+    dx += e.count * Math.cos(e.heading);
+    dy += e.count * Math.sin(e.heading);
+  }
+  // Opposite, equally strong vectors have no resultant direction.
+  const heading = Math.hypot(dx, dy) < 1e-9 ? free[0].heading : Math.atan2(dy, dx);
+  return [{ pos: { x: x / free.length, y: y / free.length }, heading }, ...air.filter(engaged)];
 }
 
 const covers = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -187,8 +266,10 @@ function labels(ctx, t, sprites, reserved, ui, tr) {
   const taken = [...reserved, ...sprites.map(s => around(s.p, s.radius))];
   for (const sprite of sprites.slice().reverse()) {
     const { p, radius, unit, ship, color, scale } = sprite;
-    if (!(ship || unit.island) || !unit.name || !inside(p, t)) continue;
-    if (ship && !sprite.compact && unit.counter?.designation === unit.name) continue;
+    if (!(ship || unit.island || sprite.caption) || !unit.name || !inside(p, t)) continue;
+    if (ship && shipLabel(unit)[0] === unit.name &&
+        !sprites.some(other => other !== sprite && covers(around(other.p, other.radius),
+          { x: p.x - half, y: p.y - half, w: shipCardSize, h: 12 }))) continue;
     function place(text, size, candidates) {
       ctx.font = "600 " + size + "px system-ui";
       const w = Math.ceil(ctx.measureText(text).width) + 6, h = size + 6;
@@ -202,7 +283,7 @@ function labels(ctx, t, sprites, reserved, ui, tr) {
       }
     }
     const gap = radius + 1;
-    sprite.label = place(unit.name, unit.island ? 14 : 13, (w, h) => {
+    sprite.label = place(sprite.caption ?? unit.name, sprite.caption ? 11 : unit.island ? 14 : 13, (w, h) => {
       const right = p.x + gap, left = p.x - gap - w;
       const above = p.y - gap - h, below = p.y + gap;
       const middle = Math.max(2, Math.min(t.width - w - 2, p.x - w / 2));
@@ -223,7 +304,7 @@ export function hitAt(sprites, cursor) {
   let nearest, best = Infinity;
   for (const s of sprites) {
     const d = distance(s.p, cursor);
-    if (s.ship && !s.compact ? Math.max(Math.abs(s.p.x - cursor.x), Math.abs(s.p.y - cursor.y)) <= 18 :
+    if (s.ship ? Math.max(Math.abs(s.p.x - cursor.x), Math.abs(s.p.y - cursor.y)) <= half :
         d <= s.radius) {
       if (d <= best) { best = d; nearest = s; }
     }
@@ -269,33 +350,37 @@ export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
     const pos = drag?.valid && drag.cmd.id === unit.id ? drag.cmd.pos : unit.pos;
     const size = unit.island ? Math.max(1.12 * marker, Math.min(2.2, scale / 5)) : 1;
     sprites.push({ unit, pos, p: t.to(pos), color: unit.island ? ui.land : ui[unit.side],
-      ship: !unit.island, scale: unit.island ? size : .82, radius: 18 * size });
-  }
-  const ships = sprites.filter(s => s.ship);
-  for (const s of ships) {
-    if (ships.some(o => o !== s && covers(around(o.p, 18), around(s.p, 18)))) {
-      s.compact = true;
-      s.scale = .52;
-      s.radius = 10;
-    }
+      ship: !unit.island, scale: unit.island ? size : .88, radius: half * size });
   }
   for (const unit of Object.values(flights)) {
     const opening = drag?.valid && drag.cmd.id === unit.id ? drag.preview : patrols.get(unit.id);
-    if (opening && selected.has(unit.id)) line(ctx, [opening.pos, opening.aim].map(t.to), ui[side], [4, 4]);
-    for (const e of opening ? [opening] : unit.elements.filter(e => e.status === "air")) {
-      sprites.push({ unit, pos: e.pos, p: t.to(e.pos), heading: e.heading, color: ui[side],
-        scale: opening ? .96 * marker * .75 : .48, radius: opening ? 17 * marker : 12 });
+    const active = selected.has(unit.id);
+    if (opening && active) line(ctx, [opening.pos, opening.aim].map(t.to), ui[side], [4, 4]);
+    const scout = assets.symbols[symbolId(unit)]?.scout;
+    const marks = opening ? [opening] : flightMarks(unit, scout, active);
+    const size = scout && active && marks.length > 1 ? marker * .82 : marker;
+    for (const e of marks) {
+      const pos = e.mapPos ?? e.pos;
+      sprites.push({ unit, pos, p: t.to(pos), heading: e.heading, color: ui[unit.side],
+        caption: active && marks.length === 1 ? overlay.profile(unit.type)?.label ?? unit.name.title : null,
+        elementId: e.id ?? unit.id, engaged: e.engaged || e.engagement, marker: size,
+        scale: airScale(unit.type) * size * .75, radius: 14 * size });
     }
   }
   for (const unit of contacts) {
     if (!unit.pos || unit.sunk || unit.eliminated) continue;
-    sprites.push({ unit, pos: unit.pos, p: t.to(unit.pos), color: ui[side === "jp" ? "us" : "jp"],
-      radius: 10, scale: .48 });
+    const ship = unit.kind === "naval" && Boolean(unit.unitType);
+    const enemy = side === "jp" ? "us" : "jp";
+    sprites.push({ unit, pos: unit.pos, p: t.to(unit.pos), ship, stale: !unit.live,
+      color: unit.live ? ui[enemy] : enemy === "us" ? "#638ab0" : "#619276",
+      card: ship ? [unit.label || tr(unit.unitType), ""] : null,
+      heading: ship ? 0 : unit.heading, radius: ship ? half : (unit.unitType ? 15 : 7) * marker,
+      scale: ship ? .88 : airScale(unit.unitType) * marker * .75 });
   }
   sprites.sort((a, b) => Number(selected.has(a.unit.id)) - Number(selected.has(b.unit.id)));
   for (const s of sprites) {
+    s.selected = selected.has(s.unit.id);
     symbol(ctx, assets, s);
-    if (selected.has(s.unit.id)) ring(ctx, s.p, s.radius + 1, ui.selection);
   }
   labels(ctx, t, sprites, reserved, ui, tr);
   if (drag && !drag.valid) ring(ctx, t.to(drag.cmd.pos), 12, "#a13d2f", [3, 2]);
