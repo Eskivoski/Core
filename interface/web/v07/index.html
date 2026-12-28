@@ -94,20 +94,44 @@
         </div>
       </div>
       <div class="chart-body">
-        <div class="map-viewport"><canvas id="map" role="img" data-label="mapAria"></canvas></div>
+        <div class="map-viewport">
+          <canvas id="map" tabindex="0" role="img" data-label="mapAria"></canvas>
+          <form id="note-editor" class="box" hidden>
+            <label for="note-input" data-text="mapNoteText"></label>
+            <textarea id="note-input" rows="3" autocomplete="off" required></textarea>
+            <div class="controls">
+              <button type="submit" class="primary" data-text="mapNoteSave"></button>
+              <button type="button" id="note-cancel" data-text="mapNoteCancel"></button>
+            </div>
+          </form>
+          <article id="note-card" class="box" aria-labelledby="note-card-title" tabindex="0" hidden>
+            <strong id="note-card-title"></strong>
+            <p id="note-card-location" data-text="mapNoteOffscreen" hidden></p>
+            <p id="note-text" dir="auto"></p>
+            <div class="controls">
+              <button id="edit-map-note" data-text="mapNoteEdit"></button>
+              <button id="delete-map-note" data-text="mapNoteDelete"></button>
+            </div>
+          </article>
+        </div>
         <aside class="aircraft-guide" data-label="mapTools">
           <div class="map-tool-buttons">
             <button id="toggle-aircraft-guide" data-label="aircraftGuide" aria-controls="aircraft-guide-list" aria-expanded="false"></button>
             <button id="toggle-map-notes" data-label="mapNotes" aria-controls="map-notes" aria-expanded="false">▤</button>
           </div>
           <ul id="aircraft-guide-list" hidden></ul>
-          <section id="map-notes" hidden><button data-text="mapNotePlace" aria-disabled="true"></button></section>
+          <section id="map-notes" data-label="mapNotes" hidden>
+            <button id="place-map-note" aria-pressed="false" data-text="mapNotePlace"></button>
+            <div id="note-list"></div>
+          </section>
           <section id="unit-actions" class="box" data-label="orders">
             <div class="selection-heading">
               <h2 id="selection-title" data-text="ordersPane"></h2>
               <button id="close-selection" data-label="closeSelection" hidden>×</button>
             </div>
             <p id="selection-detail" class="small"></p>
+            <div id="map-actions" class="controls"></div>
+            <p id="map-status" class="small" role="status" hidden></p>
             <div id="actions" class="controls"></div>
           </section>
         </aside>

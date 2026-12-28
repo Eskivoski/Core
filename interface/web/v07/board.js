@@ -1,5 +1,5 @@
 import { languages, labels } from "./labels.js";
-import { paintChart } from "./chart.js";
+import { createChart } from "./map-events.js";
 
 const byId = id => document.getElementById(id);
 const all = selector => document.querySelectorAll(selector);
@@ -31,7 +31,7 @@ function tone(key) {
 
 // Only the isolated host supplies the asset route. Importing the module alone
 // neither requests reference media nor opens a room.
-export async function createBoard(assetBase) {
+export async function createBoard(assetBase, { chartPort } = {}) {
   const root = new URL(assetBase, location.href);
   if (root.origin !== location.origin) throw new Error("Expected same-origin board assets");
   const response = await fetch(new URL("manifest.json", root));
@@ -44,14 +44,17 @@ export async function createBoard(assetBase) {
   const listen = (element, event, handler) =>
     element.addEventListener(event, handler, { signal: lifetime.signal });
   const click = (id, handler) => listen(byId(id), "click", handler);
-  let model, filter, center, zoom = 1;
-  const tr = key => labels[key]?.[languages.indexOf(byId("language").value)] ?? key;
+  let model, filter;
+  const tr = key => {
+    const index = languages.indexOf(byId("language").value);
+    if (key === "setupHint" && chartPort?.command) return labels.chartSetup[index];
+    if (key === "navigation") return labels.navigation[index] + " " + labels.chartControls[index];
+    return labels[key]?.[index] ?? key;
+  };
   const ownBases = () => Object.values(model.bases).filter(b => b.side === model.side);
   const flights = () => Object.values(model.flights);
   const entries = () => [...ownBases(), ...flights(), ...model.contacts];
   const current = () => entries().filter(unit => selected.has(unit.id));
-  const position = unit => unit?.pos || unit?.elements?.find(e => e.status === "air")?.pos ||
-    model.bases[unit?.base]?.pos;
 
   function icon(type) {
     const symbol = assets.symbols[type];
@@ -118,17 +121,26 @@ export async function createBoard(assetBase) {
     byId("chat-preview").textContent = list.lastElementChild?.textContent ?? tr("chatEmpty");
   }
 
-  function paint() {
-    if (model) paintChart(byId("map"), model, assets, zoom, center, selected);
-  }
+  const chart = createChart({
+    byId, listen, model: () => model, selected, time, tr, assets, port: chartPort,
+    select(unit, shift) {
+      const contact = model.contacts.includes(unit);
+      const multi = model.phase !== "setup" && !contact && (shift || byId("multi").checked);
+      if (!multi) selected.clear();
+      if (multi && selected.has(unit.id)) selected.delete(unit.id);
+      else selected.add(unit.id);
+      if (unit.base) expanded.add(unit.base);
+      byId(contact ? "tab-contacts" : "tab-units").click();
+      roster();
+    }
+  });
 
   function selection() {
     const units = current();
     byId("selection-detail").textContent = units.map(title).join(" · ");
     byId("close-selection").hidden = !units.length;
-    byId("center-map-unit").setAttribute("aria-disabled", !position(units[0]));
     for (const row of all("[data-unit]")) row.setAttribute("aria-pressed", selected.has(row.dataset.unit));
-    paint();
+    chart.sync(units.find(unit => unit.id === selected.values().next().value));
   }
 
   function unitButton(unit, kind, detail) {
@@ -194,7 +206,7 @@ export async function createBoard(assetBase) {
     click(id, () => toolbar.scrollBy(direction * toolbar.clientWidth * .8, 0));
   }
   listen(toolbar, "focusin", event => event.target.scrollIntoView({ block: "nearest", inline: "nearest" }));
-  const resize = new ResizeObserver(() => { overflow(); paint(); });
+  const resize = new ResizeObserver(() => { overflow(); chart.paint(); });
   resize.observe(byId("map"));
   resize.observe(document.querySelector(".strip"));
 
@@ -233,6 +245,7 @@ export async function createBoard(assetBase) {
     dialog.showModal();
   });
   for (const button of all("button[aria-expanded]")) {
+    if (button.id === "toggle-map-notes") continue;
     listen(button, "click", () => {
       const panel = byId(button.getAttribute("aria-controls"));
       panel.hidden = !panel.hidden;
@@ -252,19 +265,12 @@ export async function createBoard(assetBase) {
   const clear = () => { selected.clear(); selection(); };
   click("close-selection", clear);
   listen(byId("multi"), "change", clear);
-  click("center-map-unit", () => {
-    const point = position(current()[0]);
-    if (point) { center = point; paint(); }
-  });
-  click("zoom-in", () => { zoom = Math.min(8, zoom * 1.25); paint(); });
-  click("zoom-out", () => { zoom = Math.max(1, zoom / 1.25); paint(); });
-  click("zoom-reset", () => { zoom = 1; center = null; paint(); });
 
   function reset() {
     selected.clear();
     expanded.clear();
-    filter = center = null;
-    zoom = 1;
+    filter = null;
+    chart.reset();
     dialog.close();
     byId("multi").checked = false;
     for (const button of all("button[aria-expanded=true]:not(.base-toggle)")) button.click();
