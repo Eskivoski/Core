@@ -96,7 +96,7 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
       const hit = face?.stack ? face.stack.members.find(s => s.selected) : face;
       pointer.hit = face?.unit?.id;
       pointer.aiming = orders.aiming;
-      if (setup.canDrag(hit)) {
+      if (!orders.editing && setup.canDrag(hit)) {
         const point = t.from(start);
         pointer.unit = hit.unit;
         pointer.offset = { x: hit.pos.x - point.x, y: hit.pos.y - point.y };

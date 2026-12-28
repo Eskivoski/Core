@@ -116,12 +116,13 @@ export function createDeployment({ byId, tr, listen, model, time, port, paint, n
     if (pending !== cmd) return;
     pending = null;
     const accepted = result?.status === "accepted" && (!cmd.ids || result.accepted?.includes(cmd.ids[0]));
-    if (model().phase === "setup") notice = accepted ? "chartAccepted" : "chartRejected";
+    if (model().phase === "setup") notice = accepted ? "chartAccepted" :
+      !result || result.status === "unknown" ? "unknownOrder" : "chartRejected";
     refresh();
   }
   listen(actions, "click", event => {
     const key = event.target.dataset.mapAction;
-    if (!key) return;
+    if (!key || actions.hidden || event.detail > 1) return;
     if (key === "restoreDeployment") return send(model(), { kind: key });
     if (!selected) return;
     if (key === "mapNotePlace") return notes.editAt(position(selected));

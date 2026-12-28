@@ -50,7 +50,7 @@ export const labels = {
   minimumFuel: ["Lowest fuel {0}", "Combustible mínimo {0}", "Geringster Treibstoffvorrat {0}", "最低剩余续航 {0}", "Menor autonomia restante · {0}"],
   cannotOrder: ["This order is unavailable for the selected units or contact.", "La orden no se puede aplicar a las fichas seleccionadas o a ese contacto.", "Der Befehl ist für die gewählten Einheiten oder den Kontakt nicht verfügbar.", "所选单位或目标无法执行此命令。", "Esta ordem não está disponível para as unidades ou o contato selecionado."],
   orderedOne: ["Order issued to {0}.", "Orden dada a {0}.", "Befehl an {0} erteilt.", "已向 {0} 下达命令。", "Ordem enviada a {0}."],
-  orderPartial: ["Order issued to · {0}. No new order for · {1}.", "Recibieron la orden · {0}. Sin orden nueva · {1}.", "Befehl erteilt an · {0}. Kein neuer Befehl für · {1}.", "已下达命令：{0}。未收到新命令：{1}。", "Receberam a ordem · {0}. Sem nova ordem · {1}."],
+  orderPartial: ["Order issued to {0}. No new order for {1}.", "{0} recibieron la orden. {1} siguen sin orden nueva.", "Befehl erteilt an · {0}. Kein neuer Befehl für · {1}.", "已下达命令：{0}。未收到新命令：{1}。", "Receberam a ordem · {0}. Sem nova ordem · {1}."],
   courseRisk: ["Changing course will affect {0}. Confirm to proceed.", "Cambiar el rumbo afectará a {0}. Confirma la orden para continuar.", "Die Kursänderung betrifft {0}. Bestätige den Befehl, um fortzufahren.", "改变航向将影响 {0}。请确认是否继续。", "Mudar o rumo afetará {0}. Confirme para prosseguir."],
   riskDivert: ["divert to {0}", "desvío a {0}", "weicht nach {0} aus", "改降至 {0}", "desviar para {0}"],
   riskNoBase: ["no base in reach", "sin base alcanzable", "keine Basis in Reichweite", "无基地在航程内", "nenhuma base ao alcance"],

@@ -60,7 +60,8 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
   const ownBases = () => Object.values(model.bases).filter(b => b.side === model.side);
   const flights = () => Object.values(model.flights);
   const entries = () => [...ownBases(), ...flights(), ...tracks.contacts];
-  const current = () => [...selected].map(id => entries().find(unit => unit.id === id)).filter(Boolean);
+  const current = () => [...selected].map(id =>
+    model.flights[id] ?? model.bases[id] ?? tracks.contacts.find(c => c.id === id)).filter(Boolean);
 
   function icon(type) {
     const symbol = resolveIcon(assets, type);

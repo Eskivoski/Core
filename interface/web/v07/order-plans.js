@@ -78,11 +78,10 @@ export const targets = {
 };
 
 export const waveOf = g => g.package ?? g.order?.escortPackage;
-const atSea = id => id !== "midway" && id.startsWith("c-");
 
 export function targetUnit(seat, id) {
   if (!id) return;
-  if (!atSea(id)) return seat.bases[id] ?? seat.flights[id];
+  if (seat.bases[id] || seat.flights[id]) return seat.bases[id] ?? seat.flights[id];
   return seat.contacts.find(c => c.id === id && !c.sunk && !c.eliminated);
 }
 

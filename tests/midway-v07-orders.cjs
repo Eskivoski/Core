@@ -73,6 +73,21 @@ for (const side of ["us", "jp"]) {
       assert.equal(setup.scenario.rulesVersion, 3);
       assert.deepEqual(setup.game.bases[base].pos, pos);
       await clickOrder(page, action("restoreDeployment"));
+      const patrol = us ? "midway-pby-1" : "tone-e13a-2";
+      await select(patrol);
+      if (us) {
+        await el(action("heading")).click();
+        const [heading] = await Promise.all([page.waitForResponse(r => sent(r.request())), plot(p(115, 10))]);
+        assert.equal(heading.status(), 200);
+        assert.equal(heading.request().postDataJSON().cmd.field, "heading");
+      } else {
+        await el(action("route")).click();
+        const point = p(110, 110);
+        await plot(point);
+        const plan = await clickOrder(page, action("confirm"));
+        assert.deepEqual(plan.game.flights[patrol].order.route, [point]);
+        await clickOrder(page, action("cancel"));
+      }
       await select(fighter);
       assert.equal(await el(key("organization")).count(), 0);
       assert.equal((await order("flightLevel:1")).game.flights[fighter].flightLevel, 1);
@@ -84,6 +99,15 @@ for (const side of ["us", "jp"]) {
       await plot(p(30, 20));
       await click("undo");
       await plot(route[1]);
+      for (const language of ["es", "de", "zh-CN", "pt-BR", "en"]) {
+        await el("#language").selectOption(language);
+        assert.equal(await el(".aircraft-guide").evaluate(panel => panel.scrollWidth > panel.clientWidth + 1), false);
+        assert.equal(await el(key("confirm")).isEnabled(), true);
+      }
+      if (process.env.M07_BOARD_OUTPUT) {
+        await el("#unit-actions").evaluate(panel => panel.scrollIntoView({ block: "nearest" }));
+        await page.screenshot({ path: path.join(process.env.M07_BOARD_OUTPUT, "orders-" + side + ".png") });
+      }
       const text = await el("#actions").innerText();
       assert.match(text, /Estimated arrival/);
       assert.match(text, /Fuel used/);
@@ -97,13 +121,13 @@ for (const side of ["us", "jp"]) {
         first = await response.json();
         await route.abort("failed");
       };
-      const path = url => url.pathname.endsWith("/orden");
-      await page.route(path, lose);
+      const orderUrl = url => url.pathname.endsWith("/orden");
+      await page.route(orderUrl, lose);
       const [retried] = await Promise.all([
         page.waitForResponse(r => sent(r.request()) && r.ok()),
         el(key("confirm")).evaluate(b => { b.click(); b.click(); })
       ]);
-      await page.unroute(path, lose);
+      await page.unroute(orderUrl, lose);
       const received = await retried.json();
       assert.equal(requests.length, prior + 2);
       assert.deepEqual(requests[prior], requests[prior + 1]);
@@ -288,7 +312,18 @@ for (const side of ["us", "jp"]) {
       const route = [p(132, 85), p(122, 91)];
       await select(fighter);
       await click("intercept");
-      await el(unit(air.id)).click();
+      const map = el("#map");
+      // Pick the actual sighting face on the unzoomed chart, then check the
+      // opaque handle in the server receipt. No renderer test hooks.
+      const at = async point => {
+        const pos = await map.evaluate((canvas, { point, width, height }) => {
+          const w = canvas.clientWidth, h = canvas.clientHeight;
+          const scale = Math.min((w - 24) / (width + 16), (h - 16) / (height + 14));
+          return { x: w / 2 + (point.x - width / 2) * scale, y: h / 2 + (point.y - height / 2) * scale };
+        }, { point, ...paused.board.map });
+        await map.click({ position: pos });
+      };
+      await at(air.pos);
       assert.equal((await order("confirm")).game.flights[fighter].order.target, air.id);
       await order("cancel");
       await click("escort");
@@ -336,6 +371,8 @@ for (const side of ["us", "jp"]) {
       const scout = us ? "enterprise-sbdscout-1" : "akagi-katescout-1";
       await select(scout);
       await click("route");
+      await at(p(150, 100));
+      await click("undo");
       const search = await confirm(route);
       assert.equal(search.game.flights[scout].order.kind, "search");
       assert.deepEqual(search.game.flights[scout].order.route, route);
@@ -357,4 +394,92 @@ for (const side of ["us", "jp"]) {
       assert.equal(denied.status, 422);
       assert.equal(denied.body.game.flights[strike].order, null);
     }, seedContacts));
+}
+
+// Short-range encounters use controlled starting positions so no clock
+// acceleration, random encounter or real account is needed.
+function seedVisualRange({ env, root, preload }) {
+  enable(false)({ env });
+  fs.appendFileSync(preload, `
+    const catalog = require(${JSON.stringify(path.join(root, "Core/server/scenario-catalog.cjs"))});
+    const create = catalog.createCatalog;
+    catalog.createCatalog = (...args) => {
+      const result = create(...args);
+      const rules = result.main.current.engine, start = rules.start;
+      rules.start = s => {
+        const started = start(s);
+        const us = s.human === "us";
+        const base = s.bases[us ? "enterprise" : "akagi"];
+        const fighter = s.flights[us ? "enterprise-wildcat-1" : "akagi-zero-1"];
+        const scout = s.flights[us ? "enterprise-sbdscout-1" : "akagi-katescout-1"];
+        const airborne = (g, pos, fuel) => {
+          g.state = "air";
+          g.order = { kind: "route", route: [pos] };
+          g.elements = [{ id: g.id + "-" + ++g.sorties, group: g.id, count: g.count, pos, status: "air",
+            kind: "route", route: [pos], heading: 0, level: 0, levelTarget: 0, ammo: 10, fuel }];
+        };
+        const position = { x: base.pos.x + (us ? -15 : 15), y: base.pos.y };
+        airborne(fighter, position, us ? 9.8 : 8.8);
+        const fix = us ? { x: 120, y: 120 } : s.bases.tone.pos;
+        airborne(scout, fix, 100);
+        const ship = us ? "kaga" : "hornet";
+        const sighting = (id, kind, pos, unitType) => {
+          s.intel[s.human][id] = { id, kind, pos, unitType, seen: 0, live: true,
+            heading: 0, velocity: { x: 0, y: 0 }, source: "visual" };
+        };
+        sighting(ship, "naval", fix, "carrier");
+        sighting("air-fix", "air", position, us ? "kateScout" : "pby");
+        return started;
+      };
+      return result;
+    };
+  `);
+}
+
+for (const side of ["us", "jp"]) {
+  const us = side === "us", base = us ? "enterprise" : "akagi";
+  test(side + " installed visual tracking, scout suggestion and changed recovery risk", { timeout: 45000 },
+    () => rehearsal(async ({ player, login }) => {
+      const page = await signedHost(player, login);
+      await create(page, "ai", side, ".5");
+      const { el, select, click, order, plot } = editor(page);
+      const requests = [];
+      page.on("request", r => { if (sent(r)) requests.push(r); });
+      await clickOrder(page, "#start");
+      const paused = await clickOrder(page, "#pause");
+      assert.equal(paused.game.time, 0);
+      const ship = Object.values(paused.game.intel[side]).find(c => c.kind === "naval");
+      await select(base);
+      await click("route");
+      const course = p(us ? 250 : 19, us ? 50 : 71);
+      await plot(course);
+      assert.match(await el(".order-detail").innerText(), /no base in reach/);
+      const before = requests.length;
+      await click("confirm");
+      await click("undo");
+      await plot(course);
+      await click("confirm");
+      assert.equal(requests.length, before);
+      assert.match(await el(key("confirm")).innerText(), /Accept risk/);
+      assert.deepEqual((await order("confirm")).game.bases[base].route, [course]);
+      await select(us ? "enterprise-wildcat-1" : "akagi-zero-1");
+      await el('[data-key^="scout:"]').click();
+      await click("back");
+      await click("keepOrders");
+      assert.equal(await el('[data-key^="scout:"]').count(), 0);
+      assert.equal(requests.length, before + 1);
+      await select(us ? "enterprise-sbdscout-1" : "akagi-katescout-1");
+      await click("follow");
+      await el(unit(ship.id)).click();
+      const tracked = await order("confirm");
+      assert.equal(tracked.game.flights[tracked.accepted[0]].order.target, ship.id);
+      if (!us) {
+        await select("tone");
+        await click("shadow");
+        await el(unit(ship.id)).click();
+        const cruiser = await order("confirm");
+        assert.equal(cruiser.game.bases.tone.followTarget, ship.id);
+        assert.equal((await order("stop")).game.bases.tone.followTarget, null);
+      }
+    }, seedVisualRange));
 }

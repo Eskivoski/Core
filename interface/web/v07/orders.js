@@ -44,7 +44,7 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
   count.append(countText, quantity);
   panel.append(detail, form, count, buttons, forecast);
 
-  let draft, pending, notice, signature, controls, paths, searches, lastSelection;
+  let draft, pending, notice, signature, controls, paths, searches, lastSelection, setupEdit;
   const ignored = new Set();
   const ids = () => current().map(u => u.id);
   const available = () => port?.command && port.preview && !model().replay && !model().waitingForResume &&
@@ -71,7 +71,7 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     const forces = !groups[0]?.type ? navalSelection(seat, ids()).forces.map(f => [f.number, f.memberIds]) : null;
     return JSON.stringify([seat.epoch, seat.revision, seat.phase, members, forces, offers,
       groups.map(g => [g.id, g.counter?.part, g.base, g.package, g.order?.escortPackage,
-        g.count, g.hp > 0, g.order?.coordination])]);
+        g.count, g.hp > 0, g.order?.coordination, g.type === "kate" && g.state === "air"])]);
   }
   function end(key) {
     draft = null;
@@ -155,6 +155,7 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     } else {
       draft.target = unit.id;
       draft.live = unit.live;
+      if (draft.mode === "escort") draft.escortWave = unit.order?.kind === "attack" ? unit.package : null;
       notice = null;
     }
     update();
@@ -224,45 +225,100 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     return true;
   }
 
-  function sync() {
-    const seat = model(), units = current(), first = units[0];
-    const selection = JSON.stringify(ids());
-    if (selection !== lastSelection) {
-      if (draft) end();
-      else notice = null;
-      lastSelection = selection;
-      form.reset();
+  function organizationMenu({ info, first, choices, button }) {
+    const { choice, review } = draft;
+    info.push(first.id + " × " + first.count);
+    if (review) {
+      info.push(tr(organizationKeys[review.action]) + (review.count ? " × " + review.count : ""));
+      const id = review.assignmentId ?? review.to;
+      if (id) info.push(label(id) + " · " + id);
+      if (review.assignmentId) info.push(tr("organizationTransferTiming"));
+      button("organizationConfirm", confirm);
+      button("organizationEdit", () => { draft.review = null; update(); });
+    } else {
+      for (const offer of choices) {
+        const { action, assignmentId, to } = offer;
+        const id = assignmentId ?? to;
+        const suffix = id ? " · " + label(id) + " · " + id : "";
+        button(action + (id ? ":" + id : ""), () => {
+          draft.choice = offer;
+          quantity.value = 1;
+          update();
+        }, tr(organizationKeys[action]) + suffix, choice?.action === action && choice.to === to &&
+          choice.assignmentId === assignmentId);
+      }
+      if (choice) {
+        countText.textContent = tr("organizationQuantity", first.count - 1);
+        quantity.max = first.count - 1;
+        button("organizationReview", () => {
+          if (choice.amount && !quantity.reportValidity()) return;
+          const { amount, ...fields } = choice;
+          draft.review = { kind: "organization", from: first.id, ...fields,
+            ...(amount && { count: quantity.valueAsNumber }) };
+          update();
+        });
+      }
     }
-    if (draft && (!available() || draft.stamp !== stamp())) end("onlineStateChanged");
-    if (draft?.target) {
-      const chosen = targetUnit(seat, draft.target);
-      if (!validTarget(chosen) || draft.live && !chosen.live) end("contactExpired");
+    button("back", back);
+  }
+
+  function editOrder({ info, units, course, cmd, button }) {
+    const seat = model(), { mode, route, target: objective } = draft;
+    const { missions } = seat.capabilities;
+    const single = units.length === 1;
+    const groups = units.filter(g => g.type && g.count);
+    const any = role => groups.some(g => profile(g.type)?.[role]);
+    const immediate = (key, cmd) => button(key, () => send(cmd));
+    info.push(tr(draft.stop ? "stop" : actions[mode] ?? mode));
+    if (draft.loadout) {
+      for (const [key, payload] of [["kateTorpedo", "torpedo"], ["kateBombs", "bombs"]]) {
+        button(key, () => { draft.payload = payload; update(); }, tr(key), draft.payload === payload);
+      }
+      button("kateConfirm", confirm, tr("organizationConfirm"), null, !draft.payload);
+    } else if (mode === "navalDissolve") {
+      for (const stop of [false, true]) immediate(stop ? "navalStopShips" : "navalKeepCourse", { ...cmd, stop });
+    } else {
+      if (mode === "navalWithdrawal" && !route.length) immediate("navalWithdrawAuto", cmd);
+      if (mode === "route" && missions && units.length > 1 && any("strike")) {
+        button("requireStrike", () => { draft.requiresStrike = !draft.requiresStrike; update(); },
+          tr("routeRequiresStrike"), !!draft.requiresStrike);
+      }
+      if (route.length && !objective) button("undo", () => {
+        route.pop();
+        draft.risk = notice = null;
+        update();
+      });
+      if (targets[mode] && !objective && (mode !== "attackRoute" || route.length)) {
+        info.push(tr(targets[mode] === "mapAttack" && seat.side === "us" ? "navalTarget" : targets[mode]));
+        if (seat.side === "jp" && seat.bases.midway.hp > 0 && ["attack", "attackRoute", "retarget"].includes(mode)) {
+          button("midway", () => target(seat.bases.midway), seat.bases.midway.name);
+        }
+      } else if (canPlot()) {
+        info.push(tr(mode === "search" ? "mapSearchRoute" : mode === "withdrawalRoute" ? "mapAirWaveWithdrawal" :
+          mode === "navalWithdrawal" ? "navalWithdrawalHelp" : draft.force ? "navalMeetingRoute" :
+            mode === "route" && missions && !single ? "mapAirWaveRoute" : "mapRoute"));
+      }
+      if (objective) {
+        const unit = targetUnit(seat, objective);
+        if (draft.escortWave != null) info.push(tr("escortWaveLabel", draft.escortWave));
+        info.push([label(objective), unit.live === false && tr("lastPosition"), unit.pos && pointLabel(unit.pos)]
+          .filter(Boolean).join(" · "));
+      }
+      if (course?.risk.length) info.push(tr("courseRisk", course.risk.map(r =>
+        name(r.name) + " (" + (r.destination ? tr("riskDivert", r.destination) : tr("riskNoBase")) + ")").join(", ")));
+      if (objective || !targets[mode] && (route.length || draft.stop)) {
+        button("confirm", confirm, tr(draft.risk ? "confirmRisk" : objective || draft.stop ? "organizationConfirm" : "confirm"));
+      }
     }
-    paths = [];
-    searches = [];
-    const editingSetup = setup.draft;
-    const writable = !!available();
-    panel.hidden = !writable || !first || first.side !== seat.side || !!pending || setup.pending;
-    status.hidden = !writable || !notice && !pending;
-    status.textContent = status.hidden ? "" : pending ? tr("organizationWaiting") : notice();
-    if (panel.hidden) return;
+    button("back", back);
+  }
+
+  function orderMenu({ info, seat, units, first, force, choices, button, rows }) {
     const air = !!first.type;
     const groups = air ? units.filter(g => g.count) : [];
     const single = units.length === 1;
     const { missions, flightProfile } = seat.capabilities;
     const play = seat.phase === "play";
-    const rows = [], info = [], reports = [];
-    const handlers = new Map();
-    function button(key, action, text = tr(key), pressed, disabled = false) {
-      const b = node("button", text);
-      b.type = "button";
-      b.dataset.key = key;
-      if (pressed != null) b.setAttribute("aria-pressed", pressed);
-      if (["confirm", "kateConfirm", "organizationConfirm"].includes(key)) b.className = "primary";
-      b.disabled = disabled;
-      handlers.set(key, action);
-      rows.push(b);
-    }
     function heading(key) { rows.push(node("strong", tr(key), "small")); }
     const choice = (key, extra, text) => button(key, () => begin(key, extra), text);
     const selected = ids();
@@ -270,181 +326,80 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     const options = groups.map(option);
     const any = role => groups.some(g => profile(g.type)?.[role]);
     const kate = missions && groups.some((g, i) => g.type === "kate" && g.state !== "air" && options[i].route);
-    const force = navalSelection(seat, selected);
-    const { mode, route, target: objective } = draft ?? {};
-    const cmd = draft && orderCommand(draft);
-    const course = mode === "course" ? port.preview(cmd) : null;
-    const choices = single && air ? organizationChoices(seat, first) : [];
-    count.hidden = !draft?.choice?.amount || !!draft?.review;
-    form.hidden = !editingSetup && !canPlot();
-    if (!form.hidden) {
-      const { width, height } = seat.map;
-      coordinates[0].max = width;
-      coordinates[1].max = height;
-      form.title = tr("chartCoordinateHint", width, height);
-      add.textContent = tr(editingSetup && editingSetup.field !== "route" ? "applyCoordinates" : "waypointAdd");
-    }
-    if (editingSetup) {
-      if (editingSetup.route.length) info.push(routeLabel(editingSetup.route));
-    } else if (mode === "organization") {
-      const { choice, review } = draft;
-      info.push(first.id + " × " + first.count);
-      if (review) {
-        info.push(tr(organizationKeys[review.action]) + (review.count ? " × " + review.count : ""));
-        const id = review.assignmentId ?? review.to;
-        if (id) info.push(label(id) + " · " + id);
-        if (review.assignmentId) info.push(tr("organizationTransferTiming"));
-        button("organizationConfirm", confirm);
-        button("organizationEdit", () => { draft.review = null; update(); });
-      } else {
-        for (const offer of choices) {
-          const { action, assignmentId, to } = offer;
-          const id = assignmentId ?? to;
-          const suffix = id ? " · " + label(id) + " · " + id : "";
-          button(action + (id ? ":" + id : ""), () => {
-            draft.choice = offer;
-            quantity.value = 1;
-            update();
-          }, tr(organizationKeys[action]) + suffix, choice?.action === action && choice.to === to &&
-            choice.assignmentId === assignmentId);
-        }
-        if (choice) {
-          countText.textContent = tr("organizationQuantity", first.count - 1);
-          quantity.max = first.count - 1;
-          button("organizationReview", () => {
-            if (choice.amount && !quantity.reportValidity()) return;
-            const { amount, ...fields } = choice;
-            draft.review = { kind: "organization", from: first.id, ...fields,
-              ...(amount && { count: quantity.valueAsNumber }) };
-            update();
-          });
-        }
-      }
-      button("back", back);
-    } else if (draft) {
-      info.push(tr(actions[mode] ?? mode));
-      if (draft.loadout) {
-        for (const [key, payload] of [["kateTorpedo", "torpedo"], ["kateBombs", "bombs"]]) {
-          button(key, () => { draft.payload = payload; update(); }, tr(key), draft.payload === payload);
-        }
-        button("kateConfirm", confirm, tr("organizationConfirm"), null, !draft.payload);
-      } else if (mode === "navalDissolve") {
-        for (const stop of [false, true]) immediate(stop ? "navalStopShips" : "navalKeepCourse", { ...cmd, stop });
-      } else {
-        if (mode === "navalWithdrawal" && !route.length) immediate("navalWithdrawAuto", cmd);
-        if (mode === "route" && missions && units.length > 1 && any("strike")) {
-          button("requireStrike", () => { draft.requiresStrike = !draft.requiresStrike; update(); },
-            tr("routeRequiresStrike"), !!draft.requiresStrike);
-        }
-        if (route.length && !objective) button("undo", () => {
-          route.pop();
-          draft.risk = notice = null;
-          update();
+    if (choices.length) choice("organization", {}, tr("organizeUnit"));
+    if (play && !air && !first.island && units.every(u => u.hp > 0)) {
+      button("route", () => begin("course"), tr(force.forces.length ? "navalIndividualCourse" : "route"));
+      if (units.some(u => u.route.length || u.followTarget)) {
+        button("stop", () => {
+          begin("course", { stop: true });
+          confirm();
         });
-        if (targets[mode] && !objective && (mode !== "attackRoute" || route.length)) {
-          info.push(tr(targets[mode] === "mapAttack" && seat.side === "us" ? "navalTarget" : targets[mode]));
-          if (seat.side === "jp" && seat.bases.midway.hp > 0 && ["attack", "attackRoute", "retarget"].includes(mode)) {
-            button("midway", () => target(seat.bases.midway), seat.bases.midway.name);
-          }
-        } else if (canPlot()) {
-          info.push(tr(mode === "search" ? "mapSearchRoute" : mode === "withdrawalRoute" ? "mapAirWaveWithdrawal" :
-            mode === "navalWithdrawal" ? "navalWithdrawalHelp" : draft.force ? "navalMeetingRoute" :
-              mode === "route" && missions && !single ? "mapAirWaveRoute" : "mapRoute"));
-        }
-        if (objective) {
-          const unit = targetUnit(seat, objective);
-          info.push([label(objective), unit.live === false && tr("lastPosition"), unit.pos && pointLabel(unit.pos)]
-            .filter(Boolean).join(" · "));
-        }
-        if (course?.risk.length) info.push(tr("courseRisk", course.risk.map(r =>
-          name(r.name) + " (" + (r.destination ? tr("riskDivert", r.destination) : tr("riskNoBase")) + ")").join(", ")));
-        if (objective || !targets[mode] && (route.length || draft.stop)) {
-          button("confirm", confirm, tr(draft.risk ? "confirmRisk" : objective || draft.stop ? "organizationConfirm" : "confirm"));
-        }
       }
-      button("back", back);
-    } else {
-      if (choices.length) choice("organization", {}, tr("organizeUnit"));
-      if (play && !air && !first.island && units.every(u => u.hp > 0)) {
-        button("route", () => begin("course"), tr(force.forces.length ? "navalIndividualCourse" : "route"));
-        if (units.some(u => u.route.length || u.followTarget)) {
-          button("stop", () => {
-            begin("course", { stop: true });
-            confirm();
-          });
-        }
-        if (single && first.kind === "cruiser" && seat.side === "jp" &&
-            seat.contacts.some(c => c.live && c.kind === "naval")) choice("shadow");
-        for (const key of force.actions) {
-          const number = force.forces[0]?.number;
-          choice(key, { force: { kind: "taskForce", action: forceActions[key],
-            ...(number && { number }), ...(force.free.length && { ids: force.free }) } });
-        }
-      }
-      if (play && groups.length) {
-        const scout = any("scout");
-        const blocked = options.every(o => o.route === false);
-        button("route", () => begin(scout ? "search" : "route", { kate: !scout && kate }),
-          tr(scout ? "search" : "route"), null, blocked);
-        if (blocked) info.push(tr("needEnemyContact"));
-        if (groups.some(g => profile(g.type)?.scout && g.state === "air")) choice("follow");
-        if (any("fighter")) {
-          immediate("patrol", { kind: "order", ids: selected, order: { kind: "patrol" } });
-          choice("intercept");
-          choice("escort");
-          if (single) {
-            const scouts = seat.contacts.filter(c => options[0].scouts?.includes(c.id) && !ignored.has(first.id + ":" + c.id));
-            for (const c of scouts) button("scout:" + c.id, () => begin("intercept", { target: c.id, live: true }),
-              tr("interceptScout", title(c)));
-            if (scouts.length) button("keepOrders", () => {
-              for (const c of scouts) ignored.add(first.id + ":" + c.id);
-              update();
-            }, tr("maintainOrders"));
-          }
-        }
-        if (any("strike")) {
-          choice("attack");
-          if (missions) choice("attackRoute");
-        }
-        const wave = waveOf(first);
-        if (wave != null && units.every(u => waveOf(u) === wave)) {
-          const member = groups.find((g, i) => options[i].wave);
-          if (member) choice("retarget", { wave, member: member.id, members: waveIds(wave, true) }, tr("retargetWave"));
-          const members = waveIds(wave, false);
-          if (members.length) {
-            button("returnWave", () => send({ kind: "returnWave", wave }, members.map(id => seat.flights[id])));
-            if (missions) choice("withdrawalRoute", { wave, members });
-          }
-        }
-        if (groups.some(g => g.state === "air")) immediate("return",
-          { kind: "order", ids: selected, order: { kind: "return" } });
-        if (options.some(o => o.transfers?.length)) choice("transfer");
-        if (groups.some(g => g.state !== "air" && g.order)) immediate("cancel", { kind: "cancel", ids: selected });
-        if (single && missions && options[0].priority) immediate("launchPriority", { kind: "launchPriority", id: first.id });
-      }
-      if (groups.length && flightProfile) {
-        heading("flightAltitude");
-        levels.forEach((key, level) => button("flightLevel:" + level,
-          () => send({ kind: "flightProfile", ids: selected, level }), tr(key), groups.every(g => g.flightLevel === level)));
-        heading("flightPower");
-        for (const maxSpeed of [false, true]) {
-          button("flightSpeed:" + (maxSpeed ? "maximum" : "cruise"),
-            () => send({ kind: "flightProfile", ids: selected, maxSpeed }),
-            tr(maxSpeed ? "flightMaximum" : "flightCruise"), groups.every(g => g.maxSpeed === maxSpeed));
-        }
+      if (single && first.kind === "cruiser" && seat.side === "jp" &&
+          seat.contacts.some(c => c.live && c.kind === "naval")) choice("shadow");
+      for (const key of force.actions) {
+        const number = force.forces[0]?.number;
+        choice(key, { force: { kind: "taskForce", action: forceActions[key],
+          ...(number && { number }), ...(force.free.length && { ids: force.free }) } });
       }
     }
+    if (play && groups.length) {
+      const scout = any("scout");
+      const blocked = options.every(o => o.route === false);
+      button("route", () => begin(scout ? "search" : "route", { kate: !scout && kate }),
+        tr(scout ? "search" : "route"), null, blocked);
+      if (blocked) info.push(tr("needEnemyContact"));
+      if (groups.some(g => profile(g.type)?.scout && g.state === "air")) choice("follow");
+      if (any("fighter")) {
+        immediate("patrol", { kind: "order", ids: selected, order: { kind: "patrol" } });
+        choice("intercept");
+        choice("escort");
+        if (single) {
+          const scouts = seat.contacts.filter(c => options[0].scouts?.includes(c.id) && !ignored.has(first.id + ":" + c.id));
+          for (const c of scouts) button("scout:" + c.id, () => begin("intercept", { target: c.id, live: true }),
+            tr("interceptScout", title(c)));
+          if (scouts.length) button("keepOrders", () => {
+            for (const c of scouts) ignored.add(first.id + ":" + c.id);
+            update();
+          }, tr("maintainOrders"));
+        }
+      }
+      if (any("strike")) {
+        choice("attack");
+        if (missions) choice("attackRoute");
+      }
+      const wave = waveOf(first);
+      if (wave != null && units.every(u => waveOf(u) === wave)) {
+        const member = groups.find((g, i) => options[i].wave);
+        if (member) choice("retarget", { wave, member: member.id, members: waveIds(wave, true) }, tr("retargetWave"));
+        const members = waveIds(wave, false);
+        if (members.length) {
+          button("returnWave", () => send({ kind: "returnWave", wave }, members.map(id => seat.flights[id])));
+          if (missions) choice("withdrawalRoute", { wave, members });
+        }
+      }
+      if (groups.some(g => g.state === "air")) immediate("return",
+        { kind: "order", ids: selected, order: { kind: "return" } });
+      if (options.some(o => o.transfers?.length)) choice("transfer");
+      if (groups.some(g => g.state !== "air" && g.order)) immediate("cancel", { kind: "cancel", ids: selected });
+      if (single && missions && options[0].priority) immediate("launchPriority", { kind: "launchPriority", id: first.id });
+    }
+    if (groups.length && flightProfile) {
+      heading("flightAltitude");
+      levels.forEach((key, level) => button("flightLevel:" + level,
+        () => send({ kind: "flightProfile", ids: selected, level }), tr(key), groups.every(g => g.flightLevel === level)));
+      heading("flightPower");
+      for (const maxSpeed of [false, true]) {
+        button("flightSpeed:" + (maxSpeed ? "maximum" : "cruise"),
+          () => send({ kind: "flightProfile", ids: selected, maxSpeed }),
+          tr(maxSpeed ? "flightMaximum" : "flightCruise"), groups.every(g => g.maxSpeed === maxSpeed));
+      }
+    }
+  }
 
-    for (const f of force.forces) {
-      info.push(tr("navalForceMembers", f.number, f.memberIds.map(label).join(", ")));
-      if (f.representativeId) info.push(tr("representative", label(f.representativeId)));
-    }
-    if (route?.length) info.push(routeLabel(route));
-    if (course?.courses.length > 1) {
-      for (const b of course.courses) reports.push(label(b.id) + " · " + routeLabel(b.route));
-    }
+  function forecasts({ seat, course, reports, cmd, single }) {
+    const { mode, route, target: objective } = draft ?? {};
     for (const unit of participants()) {
-      if (!play) continue;
       const preview = course?.courses.find(b => b.id === unit.id)?.route ?? route;
       const target = targetUnit(seat, objective);
       const points = preview ? [setup.position(unit), ...preview] : [];
@@ -455,14 +410,25 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
         for (const path of legs) paths.push({ points: path });
         if (single && legs[0]?.length > 1) reports.push(routeLabel(legs[0].slice(1)));
       }
-      if (!unit.type || !unit.count) continue;
+      if (!unit.type) {
+        const legs = course?.courses.find(b => b.id === unit.id)?.route ?? unit.route;
+        const knots = course ? Math.min(...current().map(b => b.speed)) : unit.routeSpeed ?? unit.speed;
+        if ((!draft || course) && legs?.length && knots > 0) {
+          const miles = legs.reduce((d, p, i) => d + distance(i ? legs[i - 1] : unit.pos, p), 0);
+          const minutes = (!course && unit.routeTimes?.length) ? unit.routeTimes.at(-1) : 60 * miles / knots;
+          reports.push(title(unit) + " · " + tr("flightEta", tr("minutes", Math.ceil(minutes))));
+        }
+        if (!draft && unit.followTarget) reports.push(tr("shadow") + " · " + label(unit.followTarget));
+        continue;
+      }
+      if (!unit.count) continue;
       const fuel = unit.elements.filter(e => e.status === "air").map(e => e.fuel);
       const amount = value => profile(unit.type)?.cruise == null ?
         tr("minutes", +value.toFixed(1)) : tr("aircraftCardMiles", +value.toFixed(1));
       const row = single && !draft?.members ? [] : [title(unit)];
       if (fuel.length && fuel.every(Number.isFinite)) row.push(tr("minimumFuel", amount(Math.min(...fuel))));
       if (unit.launchPriority) row.push(tr("launchPrioritized"));
-      const payload = unit.order?.payload ?? unit.payload;
+      const payload = (unit.type === "kate" && unit.state !== "air" && draft?.payload) || unit.order?.payload || unit.payload;
       if (payload) row.push(tr(payload === "torpedo" ? "flightTorpedo" : "flightBombs"));
       const order = cmd?.order ?? unit.order;
       if (!draft && unit.order?.target) row.push(label(unit.order.target));
@@ -486,6 +452,81 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
       if (row.length) reports.push(row.join(" · "));
     }
 
+  }
+
+  function sync() {
+    const seat = model(), units = current(), first = units[0];
+    const selection = JSON.stringify(ids());
+    if (selection !== lastSelection || setupEdit !== setup.draft) {
+      setupEdit = setup.draft;
+      if (draft) end();
+      else notice = null;
+      lastSelection = selection;
+      form.reset();
+    }
+    if (draft && (!available() || draft.stamp !== stamp())) end("onlineStateChanged");
+    if (draft?.target) {
+      const chosen = targetUnit(seat, draft.target);
+      const escortWave = chosen?.order?.kind === "attack" ? chosen.package : null;
+      if (draft.mode === "escort" && draft.escortWave !== escortWave) end("onlineStateChanged");
+      else if (!validTarget(chosen) || draft.live && !chosen.live) end("contactExpired");
+    }
+    paths = [];
+    searches = [];
+    const editingSetup = setup.draft;
+    const writable = !!available();
+    byId("map-actions").hidden = !!draft || !!pending;
+    panel.hidden = !writable || !first || first.side !== seat.side || !!pending || setup.pending;
+    status.hidden = !writable || !notice && !pending;
+    status.textContent = status.hidden ? "" : pending ? tr("organizationWaiting") : notice();
+    if (panel.hidden) return;
+    const single = units.length === 1;
+    const rows = [], info = [], reports = [];
+    const handlers = new Map();
+    function button(key, action, text = tr(key), pressed, disabled = false) {
+      const b = node("button", text);
+      b.type = "button";
+      b.dataset.key = key;
+      if (pressed != null) b.setAttribute("aria-pressed", pressed);
+      if (["confirm", "kateConfirm", "organizationConfirm"].includes(key)) b.className = "primary";
+      b.disabled = disabled;
+      handlers.set(key, action);
+      rows.push(b);
+    }
+    const force = navalSelection(seat, ids());
+    const { mode, route, target: objective } = draft ?? {};
+    const cmd = draft && orderCommand(draft);
+    const course = mode === "course" ? port.preview(cmd) : null;
+    const choices = single && first.type ? organizationChoices(seat, first) : [];
+    count.hidden = !draft?.choice?.amount || !!draft?.review;
+    form.hidden = !editingSetup && !canPlot();
+    if (!form.hidden) {
+      const { width, height } = seat.map;
+      coordinates[0].max = width;
+      coordinates[1].max = height;
+      form.title = tr("chartCoordinateHint", width, height);
+      add.textContent = tr(editingSetup && editingSetup.field !== "route" ? "applyCoordinates" : "waypointAdd");
+    }
+    if (editingSetup) {
+      if (editingSetup.route.length) info.push(routeLabel(editingSetup.route));
+    } else if (mode === "organization") {
+      organizationMenu({ info, first, choices, button });
+    } else if (draft) {
+      editOrder({ info, units, course, cmd, button });
+    } else {
+      orderMenu({ info, seat, units, first, force, choices, button, rows });
+    }
+
+    for (const f of force.forces) {
+      info.push(tr("navalForceMembers", f.number, f.memberIds.map(label).join(", ")));
+      if (f.representativeId) info.push(tr("representative", label(f.representativeId)));
+    }
+    if (route?.length) info.push(routeLabel(route));
+    if (course?.courses.length > 1) {
+      for (const b of course.courses) reports.push(label(b.id) + " · " + routeLabel(b.route));
+    }
+    if (seat.phase === "play") forecasts({ seat, course, reports, cmd, single });
+
     // Polls can change an ETA without interrupting keyboard input, focus or
     // the click in progress. Never retain a handler from a previous snapshot.
     controls = handlers;
@@ -508,6 +549,7 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
   return {
     sync, point, target, cancel: back,
     get aiming() { return aiming(); },
+    get editing() { return !!draft || !!pending; },
     overlay(cursor) {
       if (!cursor || !canPlot() || !inside(cursor, model().map) || draft.route.length >= 32) return { paths, searches };
       const route = [...draft.route, cursor];
@@ -520,7 +562,7 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
         ...(courses ? courses.find(c => c.id === unit.id).route : route)] })) };
     },
     reset() {
-      pending = lastSelection = signature = controls = null;
+      pending = lastSelection = signature = controls = setupEdit = null;
       paths = searches = [];
       ignored.clear();
       end();
