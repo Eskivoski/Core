@@ -189,6 +189,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
 
   // BEGIN SERVER SIMULATION
   const sharedAA = configuration.rulesVersion === 5;
+  const splitRaids = configuration.rulesVersion === 5;
+  const recentNavalReport = (s, c) => c?.kind === "naval" && s.time - c.seen <= 16;
   const placementPoint = (side, fraction, radius) => sectorPoint(side, fraction, radius * placementScale);
 
   function surfaceStart({ side, fixed, start, demo }, isDemo) {
@@ -970,6 +972,16 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     return flightBudget(run, Math.max(crossing.eta, start + changeDuration(descent)));
   }
 
+  function canPlanStrike(s, g, track) {
+    if (track?.live) return true;
+  // BEGIN SERVER SIMULATION
+    // Both computer seats can plan from the last report. Release still
+    // requires a live fix, and a holding wave can only redirect to one.
+    if (splitRaids && g.side === s.computerSide && recentNavalReport(s, track)) return true;
+  // END SERVER SIMULATION
+    return false;
+  }
+
   function trackedTrip(s, g, e, order, plan, delay, routeEnd, routeMiles, torpedo, formation) {
     let track = order.target === "midway" ? { id: "midway", pos: s.bases.midway.pos, live: true }
       : contactFor(s, g.side, order.target);
@@ -983,9 +995,9 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       track = { pos: formation.pos, velocity: formation.anchor.unit.motion };
       trip = contactTrip(plan, e.pos, projectedTrack(track, delay), ESCORT_RADIUS);
     } else {
-      if (!track?.live) return null;
+      if (!canPlanStrike(s, g, track)) return null;
       const peers = formation ?? formationPeers(s, g).map(({ group, unit }) => {
-        const launchIn = unit ? 0 : launchDelay(s, group);
+        const launchIn = unit ? 0 : launchDelay(s, group, group.order);
         return planAfter(flightPlan(group, unit, s.time + launchIn), Math.max(0, delay - launchIn));
       });
       const route = flightBudget(formationPlan(plan, peers), routeMiles, true);
@@ -1076,7 +1088,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       g.elements.filter(e => e.status === "air" && !e.engagement && !e.returning);
     if (!units.length && (search || g.state === "air")) return null;
     const departed = search ? g.state === "air" : units.length > 0;
-    const delay = departed ? 0 : launchDelay(s, g);
+    const delay = departed ? 0 : launchDelay(s, g, order);
     if (!Number.isFinite(delay)) return null;
     const flights = units.length ? units : [{ pos: predictFlightBase(s.bases[g.base], delay), fuel: TYPES[g.type].fuel }];
     const wave = order === g.order && order.kind === "route" && s.airWaves?.get(waveKey(g.side, g.package));
@@ -1560,12 +1572,22 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   }
   // END SERVER SIMULATION
 
-  function launchDelay(s, g) {
+  function preparationMinutes(s, g, order) {
+  // BEGIN SERVER SIMULATION
+    if (splitRaids && s.computerSide === "jp" && g.side === "jp" &&
+        order?.kind === "attack" && order.target !== "midway" && g.navalReadyAt != null) {
+      return Math.max(1, g.navalReadyAt - s.time);
+    }
+  // END SERVER SIMULATION
+    return LAUNCH;
+  }
+
+  function launchDelay(s, g, order) {
     const base = s.bases[g.base];
     const openAt = draftMissions ? Math.max(s.time, base.disabledUntil) : s.time;
     if (g.state === "launching") return Math.max(openAt, g.until) - s.time;
     const ready = g.state === "service" ? Math.max(openAt, serviceTime(s, g)) : openAt;
-    return flightOperations.launchReadyAt(g, ready, LAUNCH) - s.time;
+    return flightOperations.launchReadyAt(g, ready, preparationMinutes(s, g, order)) - s.time;
   }
 
   function repairDeck(b) {
@@ -2336,6 +2358,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
 
   function launch(s, g, readyLandings) {
     const b = s.bases[g.base];
+    if (g.navalReadyAt != null && !facility(s, b)) delete g.navalReadyAt;
     if (g.state === "service" && b.island) {
       if (b.installations <= 0) return;
       g.serviceRemaining = Math.max(0, g.serviceRemaining - STEP / serviceFactor(b));
@@ -2369,7 +2392,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         return;
       }
       g.state = "launching";
-      const ready = flightOperations.launchReadyAt(g, s.time, LAUNCH);
+      const ready = flightOperations.launchReadyAt(g, s.time, preparationMinutes(s, g, o));
+      if (g.navalReadyAt != null) delete g.navalReadyAt;
       g.launchReadyAt = g.until = coordination && o.coordination ? Math.max(ready, o.launchAt) : ready;
     }
     if (g.state !== "launching" || g.until > s.time) return;
@@ -2599,6 +2623,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       if (parked.base === b.id && parked.state !== "air" && parked.state !== "lost") {
         if (coordination && parked.order?.coordination) parked.package = null;
         parked.count = 0; parked.state = "lost"; parked.order = null;
+        if (parked.navalReadyAt != null) delete parked.navalReadyAt;
         reportFlightLoss(s, parked);
       } else if (parked.state === "air" && parked.count) {
         for (const unit of parked.elements) {
@@ -3636,7 +3661,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     }
     detect(s, groups, bases);
     if (computer && s.computerSide && s.time >= s.nextAI) {
-      computer(s, s.computerSide);
+      computer(s, s.computerSide, groups, bases);
       s.nextAI = s.time + 4;
     }
     scheduleMidwayLaunches(s, groups);
@@ -3683,7 +3708,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   }
 
   const computer = computerFactory?.({
-    distanceFuel, interceptionFuel,
+    splitRaids, recentNavalReport, distanceFuel, interceptionFuel,
     timeLimit, RESERVE, TYPES, INTERCEPT, LAUNCH, advanceBase, assignedHome, canFollow, clamp, compatibleLandingBase,
     distance, facility, hasLandingSpace, holdingStrike, inCombat, known, landingPlan, launchCanReach, lead, log,
     navalReference, order, other, pendingStrike, reachable, retargetWave, returnWave, routeRisk, sectorPoint: placementPoint,

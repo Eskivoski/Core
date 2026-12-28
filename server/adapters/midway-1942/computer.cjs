@@ -1,13 +1,24 @@
 "use strict";
 
+// A diversion changes the launch deck, never the original raid assignment.
+const midwayRaid = { akagi: "val", kaga: "val", soryu: "kate", hiryu: "kate" };
+const raidGroup = g => g.side === "jp" && midwayRaid[g.origin] === g.type;
+const navalReserve = g => g.side === "jp" && (g.type === "kate" || g.type === "val") && !raidGroup(g);
+
 module.exports = ({
-  distanceFuel, interceptionFuel,
+  splitRaids, recentNavalReport, distanceFuel, interceptionFuel,
   timeLimit, RESERVE, TYPES, INTERCEPT, LAUNCH, advanceBase, assignedHome, canFollow, clamp, compatibleLandingBase,
   distance, facility, hasLandingSpace, holdingStrike, inCombat, known, landingPlan, launchCanReach, lead, log,
   navalReference, order, other, pendingStrike, reachable, retargetWave, returnWave, routeRisk, sectorPoint,
   setCourse, targetElement, validOrder, visualScouts, waveGroups, waveReturnGroups, draftFlight, flightEstimate,
   flightPerformance, withReserve, flightBudget, flightPlan
 }) => {
+  function permitted(g, contact) {
+    if (!splitRaids || g.side !== "jp") return true;
+    if (contact.id === "midway") return raidGroup(g);
+    return !navalReserve(g) || contact.unitType === "carrier";
+  }
+
   function strikeRecoveryFits(s, g, e, target, outboundTime) {
     const arrival = s.time + outboundTime;
     const reserve = e.fuel - outboundTime - RESERVE;
@@ -41,7 +52,7 @@ module.exports = ({
       const options = [];
       for (const contact of contacts) {
         const attack = { kind: "attack", target: contact.id };
-        if (groups.some(unit => !validOrder(s, unit, attack))) continue;
+        if (groups.some(unit => !permitted(unit, contact) || !validOrder(s, unit, attack))) continue;
         let timeToTarget = 0;
         const viable = groups.every(unit => {
           if (draftFlight) {
@@ -80,13 +91,22 @@ module.exports = ({
     }
   }
 
-  function ai(s, side) {
+  // Follow the same roster order as detection and launch, including after reload.
+  function ai(s, side, all, bases) {
     const available = g => g.state === "ready" && !g.order;
     const sightings = known(s, side);
-    const ships = Object.values(s.bases).filter(b => b.side === side && b.hp > 0);
-    const naval = sightings.filter(c => c.kind === "naval" && s.time - c.seen <= 16);
+    const ships = bases.filter(b => b.side === side && b.hp > 0);
+    const naval = sightings.filter(c => recentNavalReport(s, c));
     const airborne = sightings.filter(c => c.kind === "air" && c.live);
-    const all = Object.values(s.flights);
+    if (splitRaids && side === "jp") {
+      // Any recent naval report starts preparation. Only an identified
+      // carrier can receive a reserve strike order.
+      for (const g of all) {
+        if (!navalReserve(g) || !available(g)) continue;
+        if (naval.length && facility(s, s.bases[g.base])) g.navalReadyAt ??= s.time + LAUNCH;
+        else delete g.navalReadyAt;
+      }
+    }
     redirectWaitingStrikes(s, side, all, naval);
     const committed = new Map();
     for (const g of all) {
@@ -188,7 +208,8 @@ module.exports = ({
       const attackers = mine.filter(g => (available(g) || (b.island && g.state === "air" && g.order?.kind === "route" && g.armed && !g.spent && g.elements.some(e => !e.returning))) && TYPES[g.type].strike && !TYPES[g.type].scout);
       if (!attackers.length) continue;
       const priorities = naval.slice();
-      const remainingMidwayRaid = Math.max(0, (opening ? 20 : Math.max(2, Math.ceil(s.midwayIntel.installations / 7))) - (committed.get("midway") || 0));
+      const raidLimit = opening ? (splitRaids ? 6 : 20) : Math.max(2, Math.ceil(s.midwayIntel.installations / 7));
+      const remainingMidwayRaid = Math.max(0, raidLimit - (committed.get("midway") || 0));
       if (side === "jp" && remainingMidwayRaid && !s.midwayIntel.destroyed) {
         priorities.push({ id: "midway", pos: s.bases.midway.pos, live: true });
       }
@@ -199,7 +220,7 @@ module.exports = ({
         const miles = distance(b.pos, c.pos);
         const viable = attackers.filter(g => {
           const attack = { kind: "attack", target: c.id };
-          if (!validOrder(s, g, attack)) return false;
+          if (!permitted(g, c) || !validOrder(s, g, attack)) return false;
           if (draftFlight) {
             const estimate = flightEstimate(s, g, attack);
             return estimate?.returnMargin > 0 && s.time + estimate.eta < timeLimit(s);
@@ -231,3 +252,5 @@ module.exports = ({
 
   return ai;
 };
+
+module.exports.navalReserve = navalReserve;
