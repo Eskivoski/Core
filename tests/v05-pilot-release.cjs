@@ -249,6 +249,15 @@ test("candidate checkouts produce separate reproducible source and Midway runtim
       assert.ok(sources.files[key], key);
       assert.ok(!packaged.files[key], key);
     }
+    const archive = "scenarios/Battle of Britain v.2/Battle over Britain Dec 28 v.02.html";
+    if (git(source("Library"), "ls-tree", "-r", pins.Library, "--", archive)) {
+      const bytes = execFileSync("git", ["cat-file", "blob", pins.Library + ":" + archive],
+        { cwd: source("Library"), maxBuffer: 8 * 1024 * 1024 });
+      assert.equal(sources.files["Library/" + archive], createHash("sha256").update(bytes).digest("hex"));
+      assert.deepEqual(fs.readFileSync(path.join(candidate, "Library", archive)), bytes);
+    }
+    assert.ok(!Object.hasOwn(packaged.files, "Library/" + archive));
+    assert.ok(!fs.existsSync(path.join(runtime, "Library", archive)));
     assert.equal(packaged.files[midway + "colors.json"], sources.files[midway + "colors.json"]);
     assert.deepEqual(Object.keys(sources.scenarios), ["midway-1942", "t05a-circuit", "battle-of-britain-1940"]);
     assert.deepEqual(packaged.scenario, sources.scenarios["midway-1942"]);
