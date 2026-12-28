@@ -18,13 +18,16 @@ async function fixture(t, own = false) {
   const { root, users } = p.server;
   const clock = path.join(root, "time");
   const preload = path.join(root, "time.cjs");
+  // Read one timestamp per tick. Replacing a file being read can fail on Windows.
+  fs.writeFileSync(clock, "");
   function at(seconds) {
-    fs.writeFileSync(clock + ".tmp", String(1800000000000 + seconds * 1000));
-    fs.renameSync(clock + ".tmp", clock);
+    const instant = 1800000000000 + seconds * 1000;
+    fs.utimesSync(clock, instant / 1000, instant / 1000);
+    assert.equal(Math.round(fs.statSync(clock).mtimeMs), instant);
   }
   at(0);
-  fs.writeFileSync(preload, "const fs = require('node:fs'); Date.now = () => Number(fs.readFileSync(" +
-    JSON.stringify(clock) + ", 'ascii'));");
+  fs.writeFileSync(preload, "const fs = require('node:fs'); Date.now = () => Math.round(fs.statSync(" +
+    JSON.stringify(clock) + ").mtimeMs);");
   if (own) {
     const file = path.join(root, "p1.json");
     const config = JSON.parse(fs.readFileSync(file));
