@@ -184,7 +184,11 @@ function buildSimulation(scenario) {
   }
 
   const { carrierCapacity, shipVisualRange, cruiserVisualRange, landBase } = balance.surface;
-  const { initialInstallations, runwayThreshold } = landBase;
+  const { initialInstallations, runwayThreshold, runwayLaunchInterval } = landBase;
+  if (rulesVersion === 5) {
+    assert.ok(Number.isFinite(runwayLaunchInterval) && runwayLaunchInterval > 0,
+      "Invalid Midway coordinated departure interval");
+  }
   const openingPatrol = deployment.groups.find(group => group.openingPatrol);
   const patrol = openingPatrol
     ? { type: units[openingPatrol.typeId].key, elapsed: deployment.openingPatrolMinutes }
@@ -218,7 +222,8 @@ function buildSimulation(scenario) {
     patrol,
     types: clientTypes,
     surface: { carrierCapacity, ...(rulesVersion === 5 && { carrierCapacityUnit: balance.surface.carrierCapacityUnit }),
-      shipVisualRange, cruiserVisualRange, landBase: { initialInstallations, runwayThreshold } }
+      shipVisualRange, cruiserVisualRange, landBase: { initialInstallations, runwayThreshold,
+        ...(rulesVersion === 5 && { runwayLaunchInterval }) } }
   };
   const navalReturnPoints = map.navalReturnPoints ?? {};
   assert.equal(Object.getPrototypeOf(navalReturnPoints), Object.prototype, "Invalid naval return points");

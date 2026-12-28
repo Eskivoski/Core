@@ -726,6 +726,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     if (o.kind === "escort") {
       const target = s.flights[o.target];
       if (!type.fighter) return false;
+      if (coordination && o.coordination) return s.coordinated?.some(p =>
+        p.id === o.coordination && p.wave === o.escortPackage && p.side === g.side && p.ids.includes(g.id));
       if (o.escortPackage != null) return escortWaveGroups(s, g.side, o.escortPackage).groups.length > 0;
       return Boolean(target?.side === g.side && target.id !== g.id &&
         !TYPES[target.type].fighter && ["air", "launching", "ready", "service"].includes(target.state));
@@ -967,7 +969,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     return flightBudget(run, Math.max(crossing.eta, start + changeDuration(descent)));
   }
 
-  function trackedTrip(s, g, e, order, plan, delay, routeEnd, routeMiles, torpedo) {
+  function trackedTrip(s, g, e, order, plan, delay, routeEnd, routeMiles, torpedo, formation) {
     let track = order.target === "midway" ? { id: "midway", pos: s.bases.midway.pos, live: true }
       : contactFor(s, g.side, order.target);
     let trip;
@@ -981,7 +983,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       trip = contactTrip(plan, e.pos, projectedTrack(track, delay), ESCORT_RADIUS);
     } else {
       if (!track?.live) return null;
-      const peers = formationPeers(s, g).map(({ group, unit }) => {
+      const peers = formation ?? formationPeers(s, g).map(({ group, unit }) => {
         const launchIn = unit ? 0 : launchDelay(s, group);
         return planAfter(flightPlan(group, unit, s.time + launchIn), Math.max(0, delay - launchIn));
       });
@@ -1055,7 +1057,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   }
 
   function flightEstimate(s, g, order) {
-    if (!draftFlight || !g?.count || !order || order.kind === "follow") return null;
+    if (!draftFlight || !g?.count || !order || order.coordination || order.kind === "follow") return null;
     if (order.kind === "return" || order.kind === "transfer") {
       return distanceFuel ? landingEstimate(s, g, order) : null;
     }
@@ -1171,6 +1173,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     const side = s.human;
     const pointInMap = p => Number.isFinite(p?.x) && Number.isFinite(p?.y) && inMap(p);
     const route = points => Array.isArray(points) && points.length <= 32 && points.every(pointInMap);
+    if (draft.kind === "coordinate") return coordinatedForecast(s, side, draft);
     if (draft.kind === "course") {
       if (!Array.isArray(draft.ids) || !route(draft.route)) return null;
       const plans = coursePlan(s, side, draft.ids, draft.route);
@@ -1332,6 +1335,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       return scouts.map(scout => scout.id);
     }
     if (s.phase !== "play") return [];
+    if (ids.some(id => reserved(s, id)) || reserved(s, o.target)) return [];
     const target = o.kind === "escort" ? s.flights[o.target] : null;
     if (target?.side === side && target.package != null && target.order?.kind === "attack") {
       o = { kind: "escort", escortPackage: target.package };
@@ -1456,7 +1460,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   // END SERVER SIMULATION
 
   function waveReturnGroups(s, side, wave) {
-    if (wave == null) return [];
+    if (wave == null || (coordination && s.coordinated?.some(p => p.side === side && p.wave === wave))) return [];
     return Object.values(s.flights).filter(g => g.side === side &&
       (g.package === wave || g.order?.escortPackage === wave) &&
       (g.state === "air" ? g.elements.some(e => e.status === "air" &&
@@ -1560,6 +1564,208 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     if (g.state === "launching") return Math.max(openAt, g.until) - s.time;
     const ready = g.state === "service" ? Math.max(openAt, serviceTime(s, g)) : openAt;
     return flightOperations.launchReadyAt(g, ready, LAUNCH) - s.time;
+  }
+
+  function repairDeck(b) {
+    b.deck = Math.min(100, b.deck + STEP * .06);
+  }
+
+  function remainingService(s, base, remaining, elapsed) {
+    if (serviceBlocked(s, base)) return remaining;
+    const operational = base.island ? elapsed : Math.min(elapsed, s.time - base.disabledUntil);
+    const updated = remaining - operational / serviceFactor(base);
+    return aircraftCapacity && updated < 1e-9 ? 0 : Math.max(0, updated);
+  }
+
+  // A coordinated strike has one private schedule. Ordinary navigation
+  // appointments and attack packages retain their own lifecycle.
+  const coordination = aircraftCapacity;
+  const COORDINATED_WAIT = 5;
+  const reserved = (s, id) => coordination && s.coordinated?.some(p => p.ids.includes(id));
+  const onClock = (s, t) => Number.isFinite(t) && t >= s.time && t < timeLimit(s) && Number.isInteger(t / STEP);
+  const atStep = t => Math.ceil((t - 1e-8) / STEP) * STEP;
+
+  const byGroupId = (a, b) => a.g.id === b.g.id ? 0 : a.g.id < b.g.id ? -1 : 1;
+
+  function coordinatedDeparture(s, g) {
+    const b = s.bases[g.base];
+    if (b.hp <= 0 || (b.island ? b.installations <= 0 : b.deck <= 0)) return Infinity;
+    let ready = Math.max(s.time + STEP, atStep(b.disabledUntil));
+    if (g.state === "service") {
+      if (b.island) {
+        ready = Math.max(ready, atStep(s.time + g.serviceRemaining * serviceFactor(b)));
+      } else {
+        // Repairs change the service rate during a long preparation.
+        const deck = { ...b };
+        let remaining = g.serviceRemaining;
+        for (; remaining > 0 && ready < timeLimit(s); ready += STEP) {
+          repairDeck(deck);
+          remaining = remainingService({ time: ready }, deck, remaining, STEP);
+          if (!remaining) break;
+        }
+      }
+    }
+    return atStep(flightOperations.launchReadyAt(g, ready, LAUNCH));
+  }
+
+  function coordinatedTrip(s, g, point, launchAt) {
+    const start = predictFlightBase(s.bases[g.base], launchAt - s.time);
+    const stages = flightPlan(g, null, launchAt);
+    const trip = flightBudget(stages, distance(start, point), true);
+    return { arrival: launchAt + trip.eta, stages };
+  }
+
+  // Keep the entire wave on a single projected deck inventory. Each actual
+  // departure frees its aircraft once. A return cannot claim a place used
+  // by a different member. The live deck is always checked again at landing.
+  function coordinatedMargins(s, plan, flights, departure) {
+    const loads = new Map(), margins = new Map();
+    const delay = departure - s.time;
+    const projected = flights.map(({ g, e, stages, since }) => {
+      const base = s.bases[g.base];
+      if (g.state !== "air" && base.kind === "carrier") {
+        loads.set(base.id, (loads.get(base.id) ?? aboard(s, base)) - g.count);
+      }
+      const elapsed = Math.max(0, departure - since);
+      const used = flightBudget(stages, elapsed);
+      const fuel = e.fuel - used.fuelCost;
+      return { g, e: { ...e, fuel, level: used.level }, stages: planAfter(stages, elapsed) };
+    }).sort(byGroupId);
+    for (const flight of projected) {
+      const { g, e, stages } = flight;
+      const peers = projected.filter(other => other !== flight).map(other => other.stages);
+      let end = e.pos, miles = 0;
+      for (const waypoint of plan.route) {
+        miles += distance(end, waypoint);
+        end = waypoint;
+      }
+      const torpedo = strikePayload(g, plan.target) === "torpedo";
+      const attack = trackedTrip(s, g, e, { kind: "attack", target: plan.target }, stages, delay,
+        end, miles, torpedo, peers);
+      const eta = delay + (attack?.eta ?? Infinity);
+      if (s.time + eta >= timeLimit(s)) continue;
+      const remaining = e.fuel - attack.fuelCost;
+      const recovery = forecastRecovery(s, g, s.bases[assignedHome(g, e)], {
+        pos: attack.destination, count: g.count, level: attack.level, levelTarget: torpedo ? 0 : g.flightLevel ?? 0,
+        levelChangeAt: Number.isFinite(attack.stageRemaining) ? s.time + eta + attack.stageRemaining : null
+      }, eta, remaining, loads);
+      if (recovery) margins.set(g.id, remaining - withReserve(recovery));
+    }
+    return margins;
+  }
+
+  function coordinatedForecast(s, side, plan) {
+    const point = p => Number.isFinite(p?.x) && Number.isFinite(p?.y) && inMap(p);
+    if (!coordination || s.phase !== "play" || side === s.computerSide ||
+        !Array.isArray(plan?.ids) || plan.ids.length < 2 || plan.ids.length > 100 ||
+        new Set(plan.ids).size !== plan.ids.length || !point(plan.point) ||
+        !Array.isArray(plan.route) || plan.route.length > 31 || ![...plan.route].every(point) ||
+        typeof plan.target !== "string" ||
+        (plan.target !== "midway" && !contactFor(s, side, plan.target)?.live) ||
+        (plan.meetAt !== undefined && !onClock(s, plan.meetAt)) ||
+        (plan.deadline !== undefined && !onClock(s, plan.deadline))) return null;
+    const launches = plan.launches ?? {};
+    if (typeof launches !== "object" || Array.isArray(launches) ||
+        Object.keys(launches).some(id => !plan.ids.includes(id) || !onClock(s, launches[id]))) return null;
+    const groups = plan.ids.map(id => typeof id === "string" && Object.hasOwn(s.flights, id) && s.flights[id]);
+    const strike = { kind: "attack", target: plan.target };
+    if (groups.some(g => !g || g.side !== side || g.count <= 0 || g.order || reserved(s, g.id) ||
+        !["ready", "service"].includes(g.state) || !(TYPES[g.type].fighter || validOrder(s, g, strike))) ||
+        !groups.some(g => TYPES[g.type].strike) || new Set(groups.map(g => g.base)).size < 2) return null;
+
+    return coordinatedSlots(s, side, plan, groups, launches);
+  }
+
+  function latestDeparture(s, g, point, earliest, meetAt) {
+    // A carrier can move during preparation, including task force legs.
+    let lo = earliest, hi = meetAt;
+    while (lo < hi) {
+      const mid = atStep((lo + hi) / 2);
+      if (coordinatedTrip(s, g, point, mid).arrival <= meetAt) lo = mid;
+      else hi = mid - STEP;
+    }
+    return lo;
+  }
+
+  function coordinatedSlots(s, side, plan, groups, launches) {
+    // On damaged runways keep the reference's interval between individual
+    // appointments, including earlier commitments and pending ordinary slots.
+    const island = s.bases.midway;
+    const limited = side === "us" && runwayCount(island) < island.runways.length;
+    const booked = limited ? Object.values(s.flights)
+      .filter(g => g.base === "midway" && g.order && waitingToLaunch(g))
+      .map(g => g.state === "launching" ? g.until : Math.max(g.order.launchAt ?? 0, coordinatedDeparture(s, g))) : [];
+    const occupied = (slots, t) => slots.some(slot => Math.abs(slot - t) < runwayLaunchInterval);
+    const rows = groups.map(g => {
+      const runway = limited && g.base === "midway";
+      const ready = Math.max(coordinatedDeparture(s, g), runway ? island.nextLaunchBatch : 0);
+      return { g, runway, ready, travel: Number.isFinite(ready)
+        ? coordinatedTrip(s, g, plan.point, ready).arrival - ready : Infinity };
+    });
+    // The slowest approach needs the earliest runway. Break ties by ID,
+    // independent of selection order. Preserve the request order in the reply.
+    const ordered = rows.slice().sort((a, b) => b.travel - a.travel || byGroupId(a, b));
+    const firstSlots = booked.slice();
+    let first = 0;
+    for (const row of ordered) {
+      let at = row.ready;
+      if (row.runway) {
+        while (at < timeLimit(s) && occupied(firstSlots, at)) at += STEP;
+        firstSlots.push(at);
+      }
+      row.earliest = at;
+      first = Math.max(first, at < timeLimit(s) ? Math.ceil(coordinatedTrip(s, row.g, plan.point, at).arrival) : Infinity);
+    }
+    const meetAt = plan.meetAt ?? first;
+    const deadline = plan.deadline ?? meetAt + COORDINATED_WAIT;
+    const validTime = onClock(s, meetAt) && onClock(s, deadline) && first <= meetAt && meetAt <= deadline;
+    const slots = booked.slice();
+    for (const row of ordered) {
+      const { g, runway, ready } = row;
+      if (!Object.hasOwn(launches, g.id)) continue;
+      const at = row.launchAt = launches[g.id];
+      if (at < ready || at > meetAt) row.reason = "coordPreparation";
+      else if (runway && occupied(slots, at)) row.reason = "coordQueue";
+      else if (runway) slots.push(at);
+    }
+    const flights = [];
+    for (const row of ordered.slice().reverse()) {
+      const { g, runway, earliest } = row;
+      if (!Number.isFinite(first)) {
+        if (earliest >= timeLimit(s)) row.reason = "coordPreparation";
+        continue;
+      }
+      if (row.launchAt == null) {
+        let at = latestDeparture(s, g, plan.point, earliest, meetAt);
+        if (runway) {
+          while (at >= row.ready && occupied(slots, at)) at -= STEP;
+          if (at < row.ready) row.reason = "coordQueue";
+          else slots.push(at);
+        }
+        row.launchAt = Math.max(at, row.ready);
+      }
+      const trip = coordinatedTrip(s, g, plan.point, row.launchAt);
+      row.arrival = trip.arrival;
+      if (!row.reason && row.arrival > meetAt + STEP) row.reason = "coordLate";
+      flights.push({ g, stages: trip.stages, since: row.launchAt, e: { pos: plan.point, fuel: TYPES[g.type].fuel } });
+    }
+    const margins = validTime ? coordinatedMargins(s, plan, flights, deadline) : new Map();
+    const result = rows.map(({ g, launchAt, arrival, reason }) => {
+      const margin = margins.get(g.id) ?? -Infinity;
+      return { id: g.id, launchAt, arrival, margin, reason: reason ?? (validTime && !(margin > 0) ? "coordFuel" : null) };
+    });
+    return { first, meetAt, deadline, rows: result, valid: validTime && result.every(row => !row.reason) };
+  }
+
+  function atMeeting(g, plan) {
+    return g.elements.find(e => e.kind === "rendezvous" && e.status === "air" &&
+      !e.returning && !e.engagement && distance(e.pos, plan.point) <= 1.5);
+  }
+
+  function coordinatedMembers(s, plan) {
+    const groups = plan.ids.map(id => s.flights[id]).filter(g =>
+      g?.side === plan.side && g.order?.coordination === plan.id && g.count > 0);
+    return { groups, present: groups.filter(g => atMeeting(g, plan)) };
   }
 
   function compileAirWave(members, waypoints, allowSingleMember = false) {
@@ -1901,6 +2107,134 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       ...(draftMissions && TYPES[g.type].fighter ? { ammo: fighterAmmo } : {}) };
   }
 
+  function scheduleCoordinated(s, side, request) {
+    const forecast = coordinatedForecast(s, side, request);
+    const fallback = request?.fallback ?? (s.computerSide ? "cancel" : undefined);
+    if (!forecast?.valid || !["cancel", "proceed"].includes(fallback)) return false;
+    const wave = s.nextWave[side]++;
+    const plan = { id: side + "-" + wave, wave, side, ids: request.ids.slice(), target: request.target,
+      point: copy(request.point), route: request.route.map(copy), meetAt: forecast.meetAt, deadline: forecast.deadline,
+      fallback, awaiting: false };
+    (s.coordinated ??= []).push(plan);
+    for (const { id, launchAt } of forecast.rows) {
+      const g = s.flights[id];
+      const escort = TYPES[g.type].fighter;
+      g.package = escort ? null : wave;
+      const mission = escort ? { kind: "escort", escortPackage: wave } : { kind: "attack", target: plan.target };
+      g.order = { ...mission, coordination: plan.id, launchAt };
+      g.transferDestination = null;
+    }
+    s.audit.push({ time: s.time, kind: "coordinate", side, plan: structuredClone(plan),
+      launches: forecast.rows.map(r => r.launchAt) });
+    return plan.ids.slice();
+  }
+
+  function coordinationOptions(s, plan, present) {
+    const solo = Boolean(s.computerSide);
+    const deciding = solo ? plan.awaiting : s.time >= plan.meetAt && s.time < plan.deadline;
+    const extension = (solo ? s.time : plan.deadline) + COORDINATED_WAIT;
+    const strike = { kind: "attack", target: plan.target, ...(plan.route.length && { route: plan.route }) };
+    const contact = plan.target === "midway" ? null : contactFor(s, plan.side, plan.target);
+    const live = plan.target === "midway" ? s.bases.midway.hp > 0 : contact?.live;
+    const flights = present.map(g => {
+      const e = atMeeting(g, plan);
+      return { g, e, stages: flightPlan(g, e, s.time), since: s.time };
+    });
+    const later = deciding && live && extension < timeLimit(s) && coordinatedMargins(s, plan, flights, extension);
+    const canWait = Boolean(later && present.every(g => later.get(g.id) > 0));
+    // A remembered fix supports the existing attack/search order, but
+    // cannot justify another hold. Never consult the hidden ship position.
+    const fix = contact && !live ? { ...s, intel: { [plan.side]: {
+      [plan.target]: { ...contact, live: true, velocity: point(0, 0) }
+    } } } : s;
+    const margins = coordinatedMargins(fix, plan, flights, s.time);
+    const ready = flights.filter(({ g, e }) => margins.get(g.id) > 0 &&
+      (TYPES[g.type].fighter ? hasAmmo(e) : validOrder(s, g, strike))).sort(byGroupId).map(({ g }) => g);
+    const attackers = ready.filter(g => TYPES[g.type].strike);
+    return { deciding, canWait, extension, strike, attackers, ready };
+  }
+
+  function coordinationStatus(s, plan) {
+    const { present } = coordinatedMembers(s, plan);
+    const ids = present.map(g => g.id);
+    if (s.time < plan.meetAt || (s.computerSide && !plan.awaiting)) {
+      return { present: ids, canWait: false, canProceed: false };
+    }
+    const { deciding, canWait, attackers } = coordinationOptions(s, plan, present);
+    return { present: ids, canWait, canProceed: deciding && attackers.length > 0 };
+  }
+
+  function resolveCoordination(s, plan, decision, automatic = false) {
+    if (s.phase !== "play" || !plan || !s.coordinated?.includes(plan) ||
+        !["proceed", "wait", "cancel"].includes(decision)) return false;
+    const { groups, present } = coordinatedMembers(s, plan);
+    const options = decision !== "cancel" && coordinationOptions(s, plan, present);
+    if (decision === "wait") {
+      if (!options.canWait) return false;
+      plan.deadline = options.extension;
+      plan.awaiting = false;
+      s.audit.push({ time: s.time, kind: "coordination", side: plan.side, id: plan.id, decision, deadline: plan.deadline });
+      return true;
+    }
+    const launched = [];
+    if (decision === "proceed") {
+      if (!automatic && !options.deciding) return false;
+      // Bind the bombers before validating the escorts. Neither the order
+      // of selection nor a missing member can leave an escort flying alone.
+      for (const g of options.attackers) {
+        if (!apply(s, g, options.strike)) continue;
+        g.order = { ...options.strike, coordinatedWave: plan.id };
+        launched.push(g.id);
+      }
+      if (!launched.length) return false;
+      const escort = { kind: "escort", escortPackage: plan.wave };
+      for (const g of options.ready) {
+        if (!TYPES[g.type].fighter || !validOrder(s, g, escort) || !apply(s, g, escort)) continue;
+        g.order = { ...escort, coordinatedWave: plan.id };
+        launched.push(g.id);
+      }
+    }
+    for (const g of groups) {
+      if (launched.includes(g.id)) continue;
+      if (g.state !== "air") {
+        cancelOrder(g);
+        continue;
+      }
+      for (const e of g.elements) {
+        if (e.status === "air") Object.assign(e, { kind: "return", returning: true, posOrder: null, escortPackage: null });
+      }
+      g.order = { kind: "return" };
+      g.package = null;
+    }
+    for (const id of plan.ids) {
+      const g = s.flights[id];
+      if (g?.order?.coordination === plan.id) g.order = null;
+      if (g?.package === plan.wave && !launched.includes(id)) g.package = null;
+    }
+    s.coordinated = s.coordinated.filter(item => item !== plan);
+    s.audit.push({ time: s.time, kind: "coordination", side: plan.side, id: plan.id, decision, launched });
+    log(s, plan.side, decision === "proceed" ? "evCoordProceed" : "evCoordCancel", plan.wave).position = copy(plan.point);
+    return true;
+  }
+
+  function updateCoordinated(s, ending) {
+    for (const plan of s.coordinated ?? []) {
+      const { groups, present } = coordinatedMembers(s, plan);
+      const lost = plan.target === "midway" ? s.bases.midway.hp <= 0 : !contactFor(s, plan.side, plan.target);
+      if (ending || lost || !groups.some(g => TYPES[g.type].strike)) {
+        resolveCoordination(s, plan, "cancel");
+        continue;
+      }
+      // v.07 releases a complete assembly as soon as the last member
+      // enters the radius. The appointment opens the incomplete PvP window.
+      if (present.length === plan.ids.length && resolveCoordination(s, plan, "proceed", true)) continue;
+      if (s.time < plan.deadline || plan.awaiting) continue;
+      log(s, plan.side, "evCoordDeadline", plan.wave, plan.ids.length - present.length).position = copy(plan.point);
+      if (s.computerSide) plan.awaiting = true;
+      else if (!resolveCoordination(s, plan, plan.fallback, true)) resolveCoordination(s, plan, "cancel");
+    }
+  }
+
   function scheduleMidwayLaunches(s, groups) {
     const base = s.bases.midway;
     const open = runwayCount(base);
@@ -1992,13 +2326,6 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     return decks;
   }
 
-  function remainingService(s, base, remaining, elapsed) {
-    if (serviceBlocked(s, base)) return remaining;
-    const operational = base.island ? elapsed : Math.min(elapsed, s.time - base.disabledUntil);
-    const updated = remaining - operational / serviceFactor(base);
-    return aircraftCapacity && updated < 1e-9 ? 0 : Math.max(0, updated);
-  }
-
   function reportCancellation(s, g, key, ...args) {
     const report = log(s, g.side, key, g.name, ...args);
     if (draftMissions) Object.assign(report, { unit: g.id, position: copy(s.bases[g.base].pos) });
@@ -2039,7 +2366,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         return;
       }
       g.state = "launching";
-      g.launchReadyAt = g.until = flightOperations.launchReadyAt(g, s.time, LAUNCH);
+      const ready = flightOperations.launchReadyAt(g, s.time, LAUNCH);
+      g.launchReadyAt = g.until = coordination && o.coordination ? Math.max(ready, o.launchAt) : ready;
     }
     if (g.state !== "launching" || g.until > s.time) return;
     if (draftMissions && (b.priorityDepartureAt === s.time ||
@@ -2071,7 +2399,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       g.order = mission;
     }
     g.elements = [element(g, b)];
-    if (!apply(s, g, g.order)) {
+    const meeting = coordination && g.order.coordination && s.coordinated.find(p => p.id === g.order.coordination);
+    if (!apply(s, g, meeting ? { kind: "rendezvous", pos: meeting.point } : g.order)) {
       g.state = "ready";
       g.elements = [];
       g.order = null;
@@ -2252,6 +2581,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   function loseParkedAircraft(s, b) {
     for (const parked of Object.values(s.flights)) {
       if (parked.base === b.id && parked.state !== "air" && parked.state !== "lost") {
+        if (coordination && parked.order?.coordination) parked.package = null;
         parked.count = 0; parked.state = "lost"; parked.order = null;
         reportFlightLoss(s, parked);
       } else if (parked.state === "air" && parked.count) {
@@ -2562,7 +2892,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   const waitingToLaunch = g => ["ready", "launching", "service"].includes(g.state);
 
   function canPrioritizeLaunch(s, side, g) {
-    return Boolean(draftMissions && s.phase === "play" && g?.side === side && g.order &&
+    return Boolean(draftMissions && s.phase === "play" && g?.side === side && g.order && !g.order.coordination &&
       waitingToLaunch(g) && s.bases[g.base].kind === "carrier");
   }
 
@@ -2586,7 +2916,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   // END SERVER SIMULATION
 
   function isWaveMember(g) {
-    return g.package != null && g.count > 0 &&
+    return !g.order?.coordination && g.package != null && g.count > 0 &&
       ((g.order?.kind === "attack" && (waitingToLaunch(g) || (!g.spent && g.elements.some(onStrike)))) ||
        (g.order?.kind === "orbit" && !g.spent && g.elements.some(holdingStrike)));
   }
@@ -2675,7 +3005,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   }
 
   function setFlightProfile(s, side, ids, profile) {
-    if (!draftFlight || s.phase === "end" ||
+    if (!draftFlight || s.phase === "end" || ids.some(id => reserved(s, id)) ||
         (Object.hasOwn(profile, "level") ? !validLevel(profile.level) : typeof profile.maxSpeed !== "boolean")) return [];
     const groups = [...new Set(ids)].map(id => Object.hasOwn(s.flights, id) && s.flights[id])
       .filter(g => g?.side === side && g.count > 0);
@@ -2891,6 +3221,10 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       return returnLeg(s, g, e);
     }
     if (e.kind === "transfer") return returnLeg(s, g, e);
+    if (coordination && e.kind === "rendezvous") {
+      if (distance(e.pos, e.posOrder) > 1.5) return e.posOrder;
+      return withinMap(fromBearing(e.posOrder, s.time * .5, 1));
+    }
     if (e.kind === "orbit") {
       if (e.orbitSince == null) {
         e.orbitSince = s.time;
@@ -3104,6 +3438,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     g.transferDestination = null;
     if (distanceFuel && survivors.length) g.maxSpeed = false;
     if (!survivors.length) {
+      if (coordination && (g.order?.coordination || g.order?.coordinatedWave)) g.package = null;
       g.state = "lost"; g.order = null; return;
     }
     const byBase = new Map();
@@ -3167,7 +3502,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   }
 
   function tick(s) {
-    if (s.phase !== "play") return;
+    if (s.phase !== "play" || (coordination && s.computerSide && s.coordinated?.some(p => p.awaiting))) return;
     const limit = timeLimit(s);
     s.time = Math.min(limit, s.time + STEP);
     const formationShips = taskForces?.advance(s);
@@ -3180,7 +3515,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         }
       } else if (b.hp > 0) {
         if (!formationShips?.has(b.id)) advanceBase(b, STEP);
-        if (facility(s, b)) b.deck = Math.min(100, b.deck + STEP * .06);
+        if (facility(s, b)) repairDeck(b);
       }
     }
     const combatMinutes = combatEnd(s);
@@ -3221,6 +3556,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     const allSunk = side => carriers.filter(b => b.side === side).every(b => b.hp <= 0);
     const usVictory = allSunk("jp");
     const jpVictory = allSunk("us") && s.bases[configuration.objectives?.airfieldVictoryTarget ?? "midway"].hp <= 0;
+    if (coordination && s.coordinated?.length) updateCoordinated(s, s.time >= limit || usVictory || jpVictory);
     if (s.time >= limit || usVictory || jpVictory) {
       s.phase = "end";
       s.results = score(s);
@@ -3243,6 +3579,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
 
   const api = { aboard, carrierCapacity, inZone, inMap, distance, other, TYPES, RADAR, MEMORY, LIMIT, DEMO_LIMIT, SCALE,
     ...(distanceFuel && { airPerformance, departureRange, aircraftCapacity, compatibleLandingBase }),
+    ...(coordination && { coordination, coordinatedForecast, coordinatedMembers }),
     contactMinutes, contactFor, visibleContacts,
     MAP, ZONES, PATROL_RADIUS, runwayCount, visualScouts, installationsPercent, shipVisualRange, canShadow,
     waveReturnGroups, patrolStart, setOpeningPatrol, facility, reachable, rendezvous, getPosition, coursePlan,
@@ -3252,6 +3589,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     scoutSeesContact: (g, e, c) => Boolean(c?.live && !e.engagement && searchCanSee({ e, g }, c.pos)) };
 
   // BEGIN SERVER SIMULATION
+  if (coordination) Object.assign(api, { scheduleCoordinated, resolveCoordination, coordinationStatus });
   Object.assign(api, { taskForces, create, attachRandom, nextAircraftNumber, normalizeLoadedMidway, start, deploy, restoreDeployment, tick, point, shadow,
     returnWave, airWaveRoutes, sectorPoint, setCourse, setCourses, order, retargetWave, cancelOrder, score, launchCanReach, setFlightProfile, setLaunchPriority });
   // END SERVER SIMULATION

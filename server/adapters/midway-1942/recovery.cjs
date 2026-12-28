@@ -196,6 +196,91 @@ function validAirWaves(state, engine, retired) {
   });
 }
 
+// Reconcile the live plan with its immutable command and subsequent
+// decisions. A resolved ID cannot be resurrected by an old plan record.
+function validCoordination(room, engine) {
+  const s = room.state;
+  const plans = s.coordinated ?? [];
+  if (!Array.isArray(plans) || plans.length > Object.keys(s.flights).length / 2) return false;
+  const pending = new Map(), issued = new Set(), members = new Set(), released = new Map();
+  const limit = s.demo ? engine.DEMO_LIMIT : engine.LIMIT;
+  const clock = t => Number.isFinite(t) && t >= 0 && t < limit && Number.isInteger(t * 4);
+  const point = p => Number.isFinite(p?.x) && Number.isFinite(p?.y) && engine.inMap(p);
+  for (const entry of s.audit) {
+    if (entry?.kind === "coordinate") {
+      const p = entry.plan;
+      if (!isRecord(p) || !sides.includes(p.side) || p.side !== entry.side || issued.has(p.id) ||
+          !Number.isSafeInteger(p.wave) || p.wave < 1 || !Number.isSafeInteger(s.nextWave?.[p.side]) ||
+          p.wave >= s.nextWave[p.side] || p.id !== p.side + "-" + p.wave ||
+          !clock(entry.time) || entry.time > s.time || !clock(p.deadline) || p.awaiting !== false ||
+          !Array.isArray(p.ids) || p.ids.length < 2 || p.ids.length > 100) return false;
+      issued.add(p.id);
+      pending.set(p.id, { ...entry, plan: { ...p } });
+    } else if (entry?.kind === "coordination") {
+      const order = pending.get(entry.id);
+      if (!order || order.side !== entry.side || !Number.isFinite(entry.time) ||
+          entry.time < order.time || entry.time > s.time) return false;
+      if (entry.decision === "wait") {
+        const start = room.mode === "pvp" ? order.plan.deadline : entry.time;
+        if (!clock(entry.time) || entry.time < order.plan.meetAt || !clock(entry.deadline) ||
+            (room.mode === "pvp" ? entry.time >= start : entry.time < order.plan.deadline) ||
+            entry.deadline !== start + 5 || entry.deadline <= order.plan.deadline) return false;
+        order.plan.deadline = entry.deadline;
+      } else {
+        const { launched } = entry;
+        if (!["proceed", "cancel"].includes(entry.decision) || !Array.isArray(launched) ||
+            (entry.decision === "proceed") !== (launched.length > 0) ||
+            new Set(launched).size !== launched.length || !launched.every(id => order.plan.ids.includes(id))) return false;
+        if (launched.length) released.set(entry.id, { wave: order.plan.wave, launched });
+        pending.delete(entry.id);
+      }
+    }
+  }
+  if (pending.size !== plans.length) return false;
+  for (const p of plans) {
+    const order = pending.get(p?.id);
+    const solo = room.mode !== "pvp";
+    if (!order || !isRecord(p) || !isDeepStrictEqual({ ...p, awaiting: false }, order.plan) ||
+        s.phase !== "play" || !sides.includes(p.side) ||
+        (solo ? p.side !== room.hostSide || s.computerSide !== engine.other(p.side) : s.computerSide != null) ||
+        !point(p.point) || !Array.isArray(p.route) || p.route.length > 31 || ![...p.route].every(point) ||
+        !clock(p.meetAt) || p.meetAt < order.time || p.meetAt > p.deadline ||
+        !["proceed", "cancel"].includes(p.fallback) || typeof p.awaiting !== "boolean" ||
+        (p.awaiting ? !solo || !room.paused || s.time < p.deadline : s.time >= p.deadline) ||
+        typeof p.target !== "string" || (p.target === "midway" ? p.side !== "jp" :
+          s.bases[p.target]?.side !== engine.other(p.side) || engine.contactFor(s, p.side, p.target)?.kind !== "naval") ||
+        !Array.isArray(order.launches) || order.launches.length !== p.ids.length) return false;
+    pending.delete(p.id);
+    for (const [i, id] of p.ids.entries()) {
+      const g = s.flights[id];
+      const at = order.launches[i];
+      if (typeof id !== "string" || g?.side !== p.side || members.has(id) ||
+          !clock(at) || at < order.time || at > p.meetAt) return false;
+      members.add(id);
+      // A member may already have returned, been lost or cancelled on deck.
+      if (!g.order) continue;
+      const o = g.order;
+      if (o.coordination !== p.id || o.launchAt !== at ||
+          (engine.TYPES[g.type].fighter ? o.kind !== "escort" || o.escortPackage !== p.wave || g.package != null :
+            !engine.TYPES[g.type].strike || o.kind !== "attack" || o.target !== p.target || g.package !== p.wave) ||
+          (g.state === "launching" && g.launchReadyAt < at) ||
+          (g.state === "air" && (g.elements.length !== 1 || g.elements[0].kind !== "rendezvous" ||
+            !isDeepStrictEqual(g.elements[0].posOrder, p.point)))) return false;
+    }
+  }
+  return Object.values(s.flights).every(g => {
+    const o = g.order;
+    if (o?.coordinatedWave !== undefined) {
+      const wave = released.get(o.coordinatedWave);
+      if (!wave?.launched.includes(g.id) || g.state !== "air" ||
+          (engine.TYPES[g.type].fighter ? o.kind !== "escort" || o.escortPackage !== wave.wave :
+            o.kind !== "attack" || g.package !== wave.wave)) return false;
+    }
+    if ((o?.coordination !== undefined || o?.launchAt !== undefined) && !members.has(g.id)) return false;
+    return g.elements.every(e => e.kind !== "rendezvous" || e.status !== "air" || o?.coordination);
+  });
+}
+
 function validHistory(history, state, deployment, retired, engine) {
   if (!Array.isArray(history)) return false;
   if (state.phase === "setup" && !retired) return history.length === 0;
@@ -269,6 +354,7 @@ function createRecovery(scenario, engine, validateOrganization) {
     if (engine.draftFlight && !validFlightProfiles(room.state)) throw new Error("Invalid Midway flight profiles");
     if (engine.draftMissions && !validMissionState(room.state, engine)) throw new Error("Invalid Midway mission state");
     if (!validAirWaves(room.state, engine, retired)) throw new Error("Invalid Midway air waves");
+    if (engine.coordination && !validCoordination(room, engine)) throw new Error("Invalid coordinated strike");
     if (!validHistory(room.history, room.state, scenario.deployment, retired, engine)) throw new Error("Invalid Midway replay history");
     if (legacy) room.mode = mode;
     engine.attachRandom(room.state);
