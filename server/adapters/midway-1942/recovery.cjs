@@ -101,6 +101,26 @@ function validDeckLoads(state, engine, deployment, organized) {
     nonnegative(b.disabledUntil) && engine.aboard(state, b) <= engine.carrierCapacity(b));
 }
 
+function validIdentification({ intel, idConfusionUsed, time, bases }) {
+  if (idConfusionUsed !== undefined && (!isRecord(idConfusionUsed) ||
+      !sides.every(side => typeof idConfusionUsed[side] === "boolean"))) return false;
+  for (const side of sides) {
+    let mistakes = 0;
+    for (const c of Object.values(intel[side])) {
+      if (!isRecord(c)) return false;
+      if (c.kind === "naval" && c.visualSince != null &&
+          !(Number.isFinite(c.visualSince) && c.visualSince >= 0 && c.visualSince <= c.seen && c.seen <= time)) return false;
+      if (!Object.hasOwn(c, "confusionAt")) continue;
+      const b = bases[c.id];
+      if (!idConfusionUsed?.[side] || ++mistakes > 1 || c.kind !== "naval" || !b || b.side === side || b.island ||
+          !Number.isFinite(c.confusionAt) || !Number.isInteger(c.confusionAt * 4) ||
+          c.confusionAt < 4 || !(c.confusionAt <= c.seen && c.seen <= time) ||
+          (c.unitType ? c.unitType !== b.kind : c.label || c.observedClass !== (b.kind === "carrier" ? "cruiser" : "carrier"))) return false;
+    }
+  }
+  return true;
+}
+
 function validFlightProfiles({ flights, time }) {
   const validLevel = level => Number.isInteger(level) && level >= 0 && level <= 2;
   return Object.values(flights).every(g =>
@@ -354,6 +374,7 @@ function createRecovery(scenario, engine, validateOrganization) {
     if (engine.aircraftCapacity && !validDeckLoads(room.state, engine, scenario.deployment, Boolean(retired))) {
       throw new Error("Invalid Midway aircraft inventory or service queue");
     }
+    if (scenario.manifest.rulesVersion === 5 && !validIdentification(room.state)) throw new Error("Invalid naval identification");
     if (engine.draftFlight && !validFlightProfiles(room.state)) throw new Error("Invalid Midway flight profiles");
     if (engine.draftMissions && !validMissionState(room.state, engine)) throw new Error("Invalid Midway mission state");
     if (!validAirWaves(room.state, engine, retired)) throw new Error("Invalid Midway air waves");
