@@ -153,6 +153,7 @@ export const labels = {
   closeReference: ["Close", "Cerrar", "Schließen", "关闭", "Fechar"],
   resume: ["Resume", "Reanudar", "Fortsetzen", "继续", "Retomar"],
   carrier: ["Carrier", "Portaaviones", "Flugzeugträger", "航空母舰", "Porta-aviões"],
+  naval: ["Naval", "Naval", "Marine", "海军", "Naval"],
   cruiser: ["Cruiser", "Crucero", "Kreuzer", "巡洋舰", "Cruzador"],
   island: ["Airfield", "Aeródromo", "Flugplatz", "机场", "Aeródromo"],
   unknownAircraft: ["Air contact", "Contacto aéreo", "Luftkontakt", "空中接触目标", "Contato aéreo"],

@@ -1,4 +1,5 @@
 import { distance, inside } from "./camera.js";
+import { shipCardSize, unitStacks } from "./stacks.js";
 
 // Decorative half-degree graticule only. The frame, scale and every order
 // stay in native NM relative to the projected island.
@@ -125,7 +126,6 @@ function atoll(ctx, assets, scale) {
   ctx.restore();
 }
 
-const shipCardSize = 36;
 const half = shipCardSize / 2;
 
 export function symbolId(unit) {
@@ -169,39 +169,50 @@ function shipCard(ctx, sprite, { counters, ui }) {
   if (footer) {
     ctx.font = "700 7.5px system-ui";
     ctx.fillText(footer, 0, 11, shipCardSize - 5);
-  } else ctx.translate(0, 4);
+  } else if (!sprite.mixed) ctx.translate(0, 4);
+}
+
+function silhouette(ctx, assets, shape, scale, outline) {
+  ctx.save();
+  ctx.scale(scale, scale);
+  const { path, detail } = assets.geometry[shape];
+  const body = new Path2D(path);
+  ctx.strokeStyle = outline;
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 1.5 / scale;
+  ctx.stroke(body);
+  ctx.fill(body);
+  if (detail) ctx.stroke(new Path2D(detail));
+  ctx.restore();
 }
 
 function symbol(ctx, assets, sprite) {
   const { unit, p, color, scale, ship, heading, selected, engaged, marker } = sprite;
   const { counters, ui } = assets.palette;
-  const icon = resolveIcon(assets, symbolId(unit));
+  const icon = resolveIcon(assets, sprite.icon ?? symbolId(unit));
   ctx.save();
   ctx.translate(p.x, p.y);
   if (sprite.stale) ctx.globalAlpha *= .75;
   ctx.strokeStyle = ctx.fillStyle = color;
-  if (unit.island) {
+  if (unit?.island) {
     atoll(ctx, assets, scale);
   } else if (icon) {
     if (ship) shipCard(ctx, sprite, assets.palette);
     ctx.setLineDash([]);
     ctx.rotate(heading ?? 0);
-    ctx.scale(scale, scale);
-    const path = new Path2D(assets.geometry[icon.shape].path);
-    ctx.strokeStyle = ship ? counters.surface.face : ui.ocean;
-    ctx.lineJoin = "round";
-    ctx.lineWidth = 1.5 / scale;
-    ctx.stroke(path);
-    ctx.fill(path);
-    const detail = assets.geometry[icon.shape].detail;
-    if (detail) ctx.stroke(new Path2D(detail));
+    if (sprite.mixed) {
+      ctx.translate(0, -1);
+      silhouette(ctx, assets, icon.shape, .85, counters.surface.face);
+      ctx.translate(0, 10);
+      silhouette(ctx, assets, resolveIcon(assets, "ww2-pacific.tone").shape, .82, counters.surface.face);
+    } else silhouette(ctx, assets, icon.shape, scale, ship ? counters.surface.face : ui.ocean);
   } else {
     ctx.beginPath();
     ctx.arc(0, 0, assets.missingImage.unknown.dotRadius, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
-  if (selected && !ship) ring(ctx, p, marker ? 16 * marker : sprite.radius + 1, ui.selection);
+  if (selected && !ship) ring(ctx, p, sprite.contact ? sprite.radius + 4 : marker ? 16 * marker : sprite.radius + 1, ui.selection);
   if (!ship && (!icon || sprite.stale)) ring(ctx, p, sprite.radius, color, sprite.stale ? [3, 3] : []);
   if (engaged) ring(ctx, p, 19 * marker, "#ff716d", [2, 3]);
   if (icon?.scout) {
@@ -225,6 +236,51 @@ function airScale(type) {
   if (["fortress", "marauder", "pby"].includes(type)) return .96;
   if (["kate", "kateScout", "tbd", "avenger"].includes(type)) return .88;
   return .86;
+}
+
+// Compact a fight using only visible tracks and own airborne elements.
+// The keys are objects from this snapshot. No offset enters a route or order.
+function compact(positions, attacker, defender, escort) {
+  const angle = (defender.heading ?? attacker.heading ?? 0) + Math.PI / 2;
+  const dx = Math.cos(angle), dy = Math.sin(angle), { x, y } = defender.pos;
+  const side = (attacker.pos.x - x) * dx + (attacker.pos.y - y) * dy < 0 ? -1 : 1;
+  const offset = n => ({ x: x + n * dx, y: y + n * dy });
+  positions.set(defender, defender.pos);
+  positions.set(attacker, offset(escort ? side * .5 : side));
+  if (escort) positions.set(escort, offset(-side * .5));
+}
+
+export function projectTracks({ flights, contacts }, selected) {
+  const live = new Map(contacts.filter(c => c.live && c.kind === "air" && c.pos && !c.eliminated)
+    .map(c => [c.id, c]));
+  const positions = new Map(), defenders = new Map();
+  for (const g of Object.values(flights)) {
+    for (const e of g.elements ?? []) {
+      if (e.status !== "air" || !e.engagement || !e.opponents?.length) continue;
+      const [first, second] = e.opponents.map(id => live.get(id));
+      if (!first) continue;
+      if (e.kind === "intercept" && e.target === first.id) {
+        compact(positions, e, first, second);
+      } else {
+        if (!defenders.has(first)) defenders.set(first, []);
+        defenders.get(first).push(e);
+      }
+    }
+  }
+  for (const [attacker, group] of defenders) {
+    const defender = group.find(e => e.kind !== "escort") ?? group[0];
+    compact(positions, attacker, defender, group.find(e => e !== defender));
+  }
+  // Keep a single *observed* fix per air group, never its inferred centroid.
+  const sightings = new Map();
+  const priority = c => 16 * Number(!!(c.live && (c.mapPos || positions.has(c)))) +
+    8 * Number(!!c.eliminated) + 4 * Number(!!c.live) + 2 * Number(selected.has(c.id)) + Number(!!c.unitType);
+  for (const c of contacts) {
+    const key = c.airGroup ?? c.id, previous = sightings.get(key);
+    if (!previous || priority(c) > priority(previous) ||
+        priority(c) === priority(previous) && c.seen > previous.seen) sightings.set(key, c);
+  }
+  return { contacts: [...sightings.values()], positions };
 }
 
 // The seat supplies elements in play and airborne samples in a replay frame.
@@ -266,6 +322,7 @@ function labels(ctx, t, sprites, reserved, ui, tr) {
   const taken = [...reserved, ...sprites.map(s => around(s.p, s.radius))];
   for (const sprite of sprites.slice().reverse()) {
     const { p, radius, unit, ship, color, scale } = sprite;
+    if (sprite.stack) continue;
     if (!(ship || unit.island || sprite.caption) || !unit.name || !inside(p, t)) continue;
     if (ship && shipLabel(unit)[0] === unit.name &&
         !sprites.some(other => other !== sprite && covers(around(other.p, other.radius),
@@ -312,9 +369,52 @@ export function hitAt(sprites, cursor) {
   return nearest ?? sprites.find(s => s.label && covers(s.label, around(cursor, .01)));
 }
 
+function navalFace(stack, tr) {
+  const carriers = stack.units.some(u => u.kind === "carrier");
+  const mixed = carriers && stack.units.some(u => u.kind === "cruiser");
+  const image = carriers ? (stack.side === "jp" ? "kaga" : "yorktown") : "tone";
+  return { stack, p: stack.anchor, ship: true, radius: half, color: stack.color, scale: .88,
+    selected: stack.members.some(s => s.selected), card: [tr(mixed ? "naval" : carriers ? "carrier" : "cruiser"), ""],
+    icon: "ww2-pacific." + image, mixed };
+}
+
+function stackGuides(ctx, stacks, active, ui) {
+  for (const stack of stacks) {
+    if (!stack.naval) line(ctx, [stack.center, stack.anchor], stack.color);
+    if (stack !== active?.stack) continue;
+    for (const member of stack.members) {
+      const focused = member.unit.id === active.preview;
+      if (stack.naval && !focused) continue;
+      const color = focused ? ui.selection : "#193039", dash = focused ? [] : [2, 3];
+      line(ctx, [stack.center, member.p], color, dash);
+      ring(ctx, member.p, member.radius, color, dash);
+    }
+  }
+}
+
+function hoverLabel(ctx, sprite, t, title, ui, active) {
+  const { p, radius } = sprite;
+  const label = title(sprite.unit);
+  ctx.save();
+  ctx.font = "600 12px system-ui";
+  const width = Math.min(t.width - 8, ctx.measureText(label).width + 12);
+  const right = p.x + radius + 4;
+  const x = Math.max(4, right + width <= t.width - 4 ? right : p.x - radius - width - 4);
+  let y = Math.max(4, Math.min(t.height - 24, p.y + 3));
+  if (active && covers(active.box, { x, y, w: width, h: 20 })) {
+    y = active.box.y > active.stack.center.y ? active.box.y - 24 : active.box.y + active.box.h + 4;
+  }
+  ctx.fillStyle = ui.panel;
+  ctx.fillRect(x, y, width, 20);
+  ctx.fillStyle = ui.text;
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, x + 6, y + 10, width - 12);
+  ctx.restore();
+}
+
 export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
-  const { map, bases, flights, contacts, side, phase } = model;
-  const { measure, patrols, drag, search } = overlay;
+  const { map, bases, flights, side, phase } = model;
+  const { measure, patrols, drag, search, tracks, stacks, hovering, interactive, title } = overlay;
   const { ui } = assets.palette;
   const { width, height, scale } = t;
   const w = Math.round(width * devicePixelRatio), h = Math.round(height * devicePixelRatio);
@@ -350,7 +450,8 @@ export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
     const pos = drag?.valid && drag.cmd.id === unit.id ? drag.cmd.pos : unit.pos;
     const size = unit.island ? Math.max(1.12 * marker, Math.min(2.2, scale / 5)) : 1;
     sprites.push({ unit, pos, p: t.to(pos), color: unit.island ? ui.land : ui[unit.side],
-      ship: !unit.island, scale: unit.island ? size : .88, radius: half * size });
+      ship: !unit.island, side: unit.side, stackRadius: unit.island ? 0 : half,
+      scale: unit.island ? size : .88, radius: half * size });
   }
   for (const unit of Object.values(flights)) {
     const opening = drag?.valid && drag.cmd.id === unit.id ? drag.preview : patrols.get(unit.id);
@@ -359,30 +460,50 @@ export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
     const scout = assets.symbols[symbolId(unit)]?.scout;
     const marks = opening ? [opening] : flightMarks(unit, scout, active);
     const size = scout && active && marks.length > 1 ? marker * .82 : marker;
-    for (const e of marks) {
-      const pos = e.mapPos ?? e.pos;
-      sprites.push({ unit, pos, p: t.to(pos), heading: e.heading, color: ui[unit.side],
+    const scale = airScale(unit.type) * size * .75;
+    for (const [index, e] of marks.entries()) {
+      const display = e.mapPos ?? tracks.positions.get(e) ?? e.pos;
+      sprites.push({ unit, pos: e.pos, p: t.to(display), heading: e.heading, color: ui[unit.side],
         caption: active && marks.length === 1 ? overlay.profile(unit.type)?.label ?? unit.name.title : null,
-        elementId: e.id ?? unit.id, engaged: e.engaged || e.engagement, marker: size,
-        scale: airScale(unit.type) * size * .75, radius: 14 * size });
+        elementId: e.id ?? index, engaged: e.engaged || e.engagement, marker: size,
+        side: unit.side, scale, stackRadius: phase === "setup" && !model.replay ? 0 : 13 * scale, radius: 14 * size });
     }
   }
-  for (const unit of contacts) {
+  for (const unit of tracks.contacts) {
     if (!unit.pos || unit.sunk || unit.eliminated) continue;
     const ship = unit.kind === "naval" && Boolean(unit.unitType);
     const enemy = side === "jp" ? "us" : "jp";
-    sprites.push({ unit, pos: unit.pos, p: t.to(unit.pos), ship, stale: !unit.live,
+    const display = unit.live ? unit.mapPos ?? tracks.positions.get(unit) : null;
+    const scale = ship ? .88 : airScale(unit.unitType) * marker * .75;
+    const radius = ship ? half : (unit.unitType ? 15 : 7) * marker;
+    sprites.push({ unit, pos: unit.pos, p: t.to(display ?? unit.pos), ship, stale: !unit.live,
       color: unit.live ? ui[enemy] : enemy === "us" ? "#638ab0" : "#619276",
       card: ship ? [unit.label || tr(unit.unitType), ""] : null,
-      heading: ship ? 0 : unit.heading, radius: ship ? half : (unit.unitType ? 15 : 7) * marker,
-      scale: ship ? .88 : airScale(unit.unitType) * marker * .75 });
+      heading: ship ? 0 : unit.heading, radius, scale, marker, engaged: !!display, side: enemy, contact: true,
+      stackRadius: unit.live && unit.kind === "air" ? (unit.unitType ? 13 * scale : radius) : 0 });
   }
-  sprites.sort((a, b) => Number(selected.has(a.unit.id)) - Number(selected.has(b.unit.id)));
-  for (const s of sprites) {
-    s.selected = selected.has(s.unit.id);
-    symbol(ctx, assets, s);
+  for (const s of sprites) s.selected = selected.has(s.unit.id);
+  const groups = interactive && (model.replay || phase === "setup" || phase === "play") ? unitStacks(sprites, t) : [];
+  const active = stacks.sync(groups, t);
+  const hidden = new Set();
+  for (const stack of groups) {
+    reserved.push(around(stack.center, 13));
+    if (!stack.naval) continue;
+    for (const member of stack.members) hidden.add(member);
+    sprites.push(navalFace(stack, tr));
   }
-  labels(ctx, t, sprites, reserved, ui, tr);
+  // Only painted faces are hit targets. Aircraft remain visible over surface cards.
+  const faces = sprites.filter(s => !hidden.has(s));
+  faces.sort((a, b) => Number(!!b.ship) - Number(!!a.ship) || Number(a.selected) - Number(b.selected));
+  for (const s of faces) symbol(ctx, assets, s);
+  labels(ctx, t, faces, reserved, ui, tr);
+  stackGuides(ctx, groups, active, ui);
+  const preview = active ? active.stack.members.find(s => s.unit.id === active.preview) :
+    interactive && hovering && hitAt(faces, hovering);
+  if (preview && !preview.stack) {
+    if (active && !preview.ship) symbol(ctx, assets, preview);
+    hoverLabel(ctx, preview, t, title, ui, active);
+  }
   if (drag && !drag.valid) ring(ctx, t.to(drag.cmd.pos), 12, "#a13d2f", [3, 2]);
   if (measure) {
     const [a, b] = measure.map(t.to);
@@ -393,5 +514,5 @@ export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
     const x = Math.max(4, Math.min(width - ctx.measureText(nm(amount)).width - 4, (a.x + b.x) / 2 + 6));
     caption(ctx, nm(amount), x, Math.max(15, (a.y + b.y) / 2 - 8), "#704725", 13, ui.ocean);
   }
-  return sprites;
+  return faces;
 }

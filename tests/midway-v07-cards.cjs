@@ -169,6 +169,15 @@ async function compareRoster(page, ref, side, play, model) {
     assert.equal(actual[id].footer, card.footer, id);
   }
   const ships = Object.values(model.bases).filter(b => !b.island);
+  // Resolve the Japanese stacks before comparing every individual canvas path.
+  if (side === "jp") {
+    await page.click(select("akagi"));
+    await page.click("#center-map-unit");
+    await page.click("#zoom-in");
+    await page.click("#zoom-in");
+    await page.click("#close-selection");
+    assert.equal(await page.locator('[data-stack-kind="naval"]').count(), 0);
+  }
   const drawn = await page.evaluate(() => window.drawn);
   assert.deepEqual(drawn.cards, ships.map(() => [36, 36]));
   for (const b of ships) {
@@ -176,6 +185,7 @@ async function compareRoster(page, ref, side, play, model) {
     near(mark.angle, 0);
     near(mark.scale, .88);
   }
+  await page.click("#zoom-reset");
   return expected;
 }
 
@@ -219,8 +229,10 @@ async function narrow(page, model) {
     for (const base of Object.values(model.bases).filter(b => b.side === model.side && !b.island)) {
       await page.click(select(base.id));
       assert.ok((await page.textContent("#selection-detail")).includes(base.name));
-      const last = await page.evaluate(() => drawn.paths.at(-1).d);
-      assert.equal(last, await page.getAttribute(select(base.id) + " path", "d"));
+      const row = '[data-unit-id="' + base.id + '"]';
+      assert.equal(await page.getAttribute(row + " path", "d"), await page.getAttribute(select(base.id) + " path", "d"));
+      assert.equal(await page.textContent(row), base.name);
+      assert.deepEqual(await page.evaluate(() => drawn.cards), [[36, 36]]);
     }
     await unchanged(page);
   }
@@ -332,6 +344,7 @@ test("Catalina after a turn: live and captured headings, pair selection and rout
       await page.click(id);
       const pairs = await read();
       assert.equal(pairs.length, 3);
+      assert.equal(await page.locator('[data-stack-kind="air"]').count(), 0);
       pairs.forEach((mark, i) => near(mark.angle, angles[i]));
       for (const axis of ["x", "y"]) near(marks[0][axis], pairs.reduce((n, p) => n + p[axis], 0) / 3);
       await page.click("#zoom-in");

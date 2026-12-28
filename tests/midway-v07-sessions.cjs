@@ -129,6 +129,22 @@ test("installed local Website and v.07 isolate seats, consent, reconnection and 
     await away.locator("#start").waitFor();
     assert.equal(await away.locator("#side").inputValue(), "us");
     assert.ok(!guest.url().includes("invite="));
+    // The guest's three carriers overlap at 390 px. Selection must survive
+    // polling without consuming a revision or sending a deployment intent.
+    const orders = [];
+    const observe = request => {
+      if (request.url().endsWith("/orden")) orders.push(request.method());
+    };
+    guest.on("request", observe);
+    const stack = away.locator('[data-stack-kind="naval"] .unit-stack-count');
+    assert.equal(await stack.textContent(), "3");
+    await stack.press("Enter");
+    await away.locator('[data-unit-id="yorktown"]').click();
+    await guest.waitForResponse(r => r.url().includes(id + "/estado") && r.status() === 200);
+    assert.equal(await away.locator("#selection-detail").textContent(), "Yorktown");
+    assert.ok(await stack.evaluate(b => b === document.activeElement));
+    guest.off("request", observe);
+    assert.deepEqual(orders, []);
     await card.click();
     await home.locator("#start").waitFor();
     const ready = await clickOrder(host, "#start");
