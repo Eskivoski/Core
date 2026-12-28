@@ -90,6 +90,36 @@ test("all nine ship starts, island, Tone and both dispersed Catalina searches ag
   }
 });
 
+test("the pinned v.07 reversal drops the middle destination, Core keeps it and matches both flank tracks", () => {
+  const { actual, expected } = games("us", 1642);
+  const id = "midway-pby-3";
+  const end = { x: 50, y: 100 };
+  for (const [model, state] of [[reference, expected], [M, actual]]) {
+    model.start(state);
+    const g = state.flights[id];
+    g.state = "air";
+    g.elements = [{ id: id + "-1", group: id, count: g.count, status: "air", fuel: model.TYPES.pby.fuel,
+      pos: { x: 100, y: 100 }, heading: 0, kind: "route", route: [], level: 0 }];
+    const order = { kind: "search", route: [end] };
+    const preview = model.searchPreview(state, g, order);
+    point(preview.tracks[1].at(-1), end);
+    assert.equal(model.order(state, "us", [id], order)[0], id);
+    if (model === reference) {
+      route(preview.tracks[1], [end]);
+      route(g.elements[1].route, [{ x: 103, y: 100 }]);
+    } else {
+      route(g.elements[1].route, [{ x: 103, y: 100 }, end]);
+      assert.deepEqual(preview.tracks, g.elements.map(e => e.route));
+    }
+  }
+  const control = expected.flights[id], group = actual.flights[id];
+  for (const key of ["center", "left", "right"]) route(group.searchPattern[key], control.searchPattern[key]);
+  for (const [i, e] of group.elements.entries()) {
+    close(e.heading, control.elements[i].heading);
+    if (i !== 1) route(e.route, control.elements[i].route);
+  }
+});
+
 test("seeded computer deployments, stations and generated scout routes agree with v.07 for both sides", () => {
   const plans = new Set();
   for (const human of ["us", "jp"]) {
