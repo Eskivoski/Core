@@ -68,6 +68,7 @@ export function createNotes({ byId, listen, tr, time, model, paint, ui }) {
     show(null);
     placing = start;
     localize();
+    paint();
   });
   listen(list, "click", event => {
     const row = event.target.closest("[data-note]");
@@ -152,6 +153,7 @@ export function createNotes({ byId, listen, tr, time, model, paint, ui }) {
   }
   return {
     localize, editAt, pick, dismiss, draw,
+    get editing() { return placing || !!draft; },
     owns: (t, cursor) => placing || draft || markerAt(t, cursor),
     reset() {
       notes.length = 0;

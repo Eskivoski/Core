@@ -129,6 +129,21 @@ test("installed local Website and v.07 isolate seats, consent, reconnection and 
     await away.locator("#start").waitFor();
     assert.equal(await away.locator("#side").inputValue(), "us");
     assert.ok(!guest.url().includes("invite="));
+    // The guest's three carriers overlap at 390 px. Selection must survive
+    // polling without consuming a revision or sending a deployment intent.
+    const orders = [];
+    const observe = request => {
+      if (new URL(request.url()).pathname.endsWith("/orden")) orders.push(request);
+    };
+    guest.on("request", observe);
+    const stack = away.locator('[data-stack-kind="naval"] .unit-stack-count');
+    assert.equal(await stack.textContent(), "3");
+    await stack.press("Enter");
+    await away.locator('[data-unit-id="yorktown"]').click();
+    await guest.waitForResponse(r => r.url().includes(id + "/estado") && r.status() === 200);
+    assert.equal(await away.locator("#selection-detail").textContent(), "Yorktown");
+    assert.ok(await stack.evaluate(b => b === document.activeElement));
+    assert.deepEqual(orders, []);
     await card.click();
     await home.locator("#start").waitFor();
     const ready = await clickOrder(host, "#start");
@@ -139,6 +154,13 @@ test("installed local Website and v.07 isolate seats, consent, reconnection and 
     const [guestOrder] = await Promise.all([
       guest.waitForRequest(req => req.url().includes(id + "/orden")), clickOrder(guest, "#start")
     ]);
+    guest.off("request", observe);
+    // Positive control for the same observer, including the scenario query.
+    assert.equal(orders.length, 1);
+    assert.equal(orders[0], guestOrder);
+    assert.equal(guestOrder.method(), "POST");
+    assert.equal(new URL(guestOrder.url()).searchParams.get("scenarioId"), scenarioId);
+    assert.equal(guestOrder.postDataJSON().cmd.kind, "ready");
     const guestControl = await guestOrder.headerValue("x-midway-control");
     const proposal = await clickOrder(host, "#pause");
     assert.equal(proposal.pauseVote, "jp");

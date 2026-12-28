@@ -1,5 +1,5 @@
 import { languages, labels } from "./labels.js";
-import { symbolId, shipLabel, resolveIcon } from "./chart.js";
+import { symbolId, shipLabel, resolveIcon, projectTracks } from "./chart.js";
 import { createGuide, rosterStatus } from "./cards.js";
 import { createChart } from "./map-events.js";
 
@@ -46,7 +46,7 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
   const listen = (element, event, handler) =>
     element.addEventListener(event, handler, { signal: lifetime.signal });
   const click = (id, handler) => listen(byId(id), "click", handler);
-  let model, filter;
+  let model, tracks, filter;
   const tr = (key, ...args) => {
     const index = languages.indexOf(byId("language").value);
     if (key === "setupHint" && chartPort?.command) return labels.chartSetup[index];
@@ -59,7 +59,7 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
   const profile = type => config()?.types[type];
   const ownBases = () => Object.values(model.bases).filter(b => b.side === model.side);
   const flights = () => Object.values(model.flights);
-  const entries = () => [...ownBases(), ...flights(), ...model.contacts];
+  const entries = () => [...ownBases(), ...flights(), ...tracks.contacts];
   const current = () => entries().filter(unit => selected.has(unit.id));
 
   function icon(type) {
@@ -161,6 +161,7 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
 
   const chart = createChart({
     byId, listen, model: () => model, selected, time, tr, assets, profile, port: chartPort,
+    tracks: () => tracks, title, icon,
     select(unit, shift) {
       const contact = model.contacts.includes(unit);
       const multi = model.phase !== "setup" && !contact && (shift || byId("multi").checked);
@@ -318,7 +319,7 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
       fleet.replaceChildren(...rows);
       fleet.scrollTop = scroll;
     }
-    const contacts = model.contacts.map(c => unitButton(c, "contact",
+    const contacts = tracks.contacts.map(c => unitButton(c, "contact",
       (c.live ? "" : tr("lastPosition") + " · ") + time(c.seen)));
     byId("contacts").replaceChildren(...(contacts.length ? contacts : [node("p", tr("noContacts"), "small")]));
     if (focused && !focus.isConnected) {
@@ -441,6 +442,7 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
     }
     if (model?.epoch !== next.epoch) reset();
     model = next;
+    tracks = projectTracks(model, selected);
     for (const id of selected) if (!entries().some(unit => unit.id === id)) selected.delete(id);
     document.body.hidden = false;
     render();

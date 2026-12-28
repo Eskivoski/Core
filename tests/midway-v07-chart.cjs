@@ -184,7 +184,11 @@ async function focusTest(page, ref, model, ship) {
   await settle(page);
   const before = await measure(page);
   const start = pixel(before.frame, model.map, ship.pos);
-  await gesture(page, start);
+  if (model.side === "jp") {
+    const stack = page.locator(".unit-stack").filter({ has: page.locator('[data-unit-id="akagi"]') });
+    await stack.locator(".unit-stack-count").click();
+    await stack.locator('[data-unit-id="akagi"]').click();
+  } else await gesture(page, start);
   assert.equal(await chosen(page, id), "true");
   await page.click("#center-map-unit");
   await page.click("#zoom-in");
@@ -244,15 +248,22 @@ async function setupTest(page, model, ship, context, state) {
   const submit = ops.mapAction(() => context);
   const { frame } = await measure(page);
   const to = p => pixel(frame, map, p);
-  const from = to(ship.pos);
+  // The selected Akagi is dragged by its combined face. Preserve the grab
+  // offset even at the exact sector boundary.
+  const members = await page.locator(".unit-stack").filter({ has: page.locator('[data-unit-id="' + ship.id + '"]') })
+    .locator("[data-unit-id]").evaluateAll(rows => rows.map(row => row.dataset.unitId));
+  const offset = axis => members.length ?
+    members.reduce((sum, id) => sum + model.bases[id].pos[axis], 0) / members.length - ship.pos[axis] : 0;
+  const grab = p => to({ x: p.x + offset("x"), y: p.y + offset("y") });
+  const from = grab(ship.pos);
   const boundary = M.sectorPoint(side, .76, model.zone.outer);
   for (const cancel of ["pointercancel", "lostpointercapture"]) {
-    await gesture(page, from, to(boundary), { cancel });
+    await gesture(page, from, grab(boundary), { cancel });
     assert.equal(await count(page), 0);
   }
-  await gesture(page, from, to(M.sectorPoint(side, .76, model.zone.outer + 1)));
+  await gesture(page, from, grab(M.sectorPoint(side, .76, model.zone.outer + 1)));
   assert.equal(await count(page), 0);
-  await gesture(page, from, to(boundary), { exact: true });
+  await gesture(page, from, grab(boundary), { exact: true });
   assert.equal(await count(page), 1);
   const deploy = await lastCommand(page);
   assert.equal(deploy.id, ship.id);
@@ -261,7 +272,7 @@ async function setupTest(page, model, ship, context, state) {
   samePoint(state.bases[ship.id].pos, boundary);
   assert.equal(await page.evaluate(() => unchanged()), true);
   await page.evaluate(() => view.boardSnapshot({ ...initial, ready: { ...initial.ready, [initial.side]: true } }));
-  await gesture(page, from, to(boundary));
+  await gesture(page, from, grab(boundary));
   assert.equal(await count(page), 1);
   await page.evaluate(() => view.boardSnapshot(initial));
 

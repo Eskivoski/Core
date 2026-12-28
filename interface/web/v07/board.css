@@ -132,6 +132,49 @@ main {
 canvas { touch-action: none; display: block; position: absolute; inset: 0; width: 100%; height: 100% }
 canvas.panning { cursor: grabbing }
 canvas.placing-note, canvas.aiming { cursor: crosshair }
+#unit-stacks { position: absolute; inset: 0; overflow: clip; pointer-events: none; isolation: isolate }
+.unit-stack { position: absolute; pointer-events: auto; font-size: .75rem }
+.unit-stack:focus-within, .unit-stack:hover { z-index: 1 }
+.unit-stack:has(.unit-stack-list:not([hidden])) { z-index: 2 }
+.unit-stack-count {
+  position: absolute;
+  inset: -12px auto auto -13px;
+  width: 26px;
+  max-width: none;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--text);
+  border-radius: 1rem;
+  background: #193039;
+  font-weight: 700;
+}
+.unit-stack-list {
+  position: absolute;
+  width: max-content;
+  min-width: min(9rem, 40vw);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  box-shadow: 0 3px 8px #0008;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.unit-stack-list button {
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .35rem;
+  width: 100%;
+  min-height: 34px;
+  text-align: left;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.unit-stack-list .unit-icon { color: var(--unit-color) }
+.unit-stack-list button:is(:hover, :focus-visible) { background: var(--teal); color: var(--bg) }
+.unit-stack-list button:is(:hover, :focus-visible) .unit-icon { color: inherit }
+.unit-stack-list button:is(:hover, :focus-visible) .icon-detail { stroke: var(--teal) }
 #note-editor, #note-card {
   position: absolute;
   width: min(18rem, 100% - 8px);

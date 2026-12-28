@@ -1,14 +1,16 @@
 import { createCamera, distance, inside, zoomStep } from "./camera.js";
-import { hitAt, paintChart } from "./chart.js";
+import { hitAt, paintChart, symbolId } from "./chart.js";
 import { createDeployment } from "./deployment.js";
 import { createNotes } from "./notes.js";
+import { createStacks } from "./stacks.js";
 
-export function createChart({ byId, listen, model, selected, select, time, tr, assets, profile, port }) {
+export function createChart({ byId, listen, model, selected, select, time, tr, assets, profile, port, tracks, title, icon }) {
   const canvas = byId("map"), camera = createCamera(canvas);
-  let sprites = [], pointer, measure, drag, focus;
+  let sprites = [], pointer, measure, drag, focus, hovering;
   const shared = { byId, listen, model, time, tr, paint };
   const notes = createNotes({ ...shared, ui: assets.palette.ui });
   const setup = createDeployment({ ...shared, notes, port, assets });
+  const stacks = createStacks({ byId, paint, select, title, icon, symbolId, tr });
 
   function cancelPointer() {
     if (!pointer) return;
@@ -25,7 +27,9 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     const t = camera.projection();
     canvas.classList.toggle("aiming", setup.aiming);
     sprites = paintChart(canvas, t, seat, assets, selected,
-      { measure, drag, patrols: setup.patrols, search: setup.search, profile }, tr);
+      { measure, drag, patrols: setup.patrols, search: setup.search, profile, title,
+        tracks: tracks(), stacks, hovering, interactive: !pointer?.moved && !pointer?.ruler &&
+          !setup.aiming && !notes.editing }, tr);
     notes.draw(canvas.getContext("2d"), t);
   }
   function sync(unit) {
@@ -56,17 +60,23 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     camera.center(focus);
     paint();
   });
-  listen(canvas, "wheel", event => {
+  function wheel(event) {
     event.preventDefault();
     if (pointer) return;
     camera.resize(model().map);
     camera.zoomAt(Math.exp(-event.deltaY * (event.deltaMode ? .045 : .0018)), camera.cursor(event));
     paint();
+  }
+  listen(canvas, "wheel", wheel);
+  listen(byId("unit-stacks"), "wheel", event => {
+    if (event.target.closest(".unit-stack-count")) wheel(event);
   });
   listen(canvas, "contextmenu", event => event.preventDefault());
   listen(canvas, "pointerdown", event => {
     if (!event.isPrimary || pointer || ![0, 2].includes(event.button)) return;
     event.preventDefault();
+    hovering = null;
+    stacks.dismiss();
     canvas.focus({ preventScroll: true });
     const start = camera.cursor(event), t = camera.projection();
     const ruler = event.button === 2;
@@ -76,7 +86,10 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
       measure = [t.from(start), t.from(start)];
       paint();
     } else if (!notes.owns(t, start)) {
-      const hit = hitAt(sprites, start);
+      const face = hitAt(sprites, start);
+      // Only a deliberately selected ship can be dragged from a combined face.
+      // Preserve its true grab offset from the pointer, never the stack centroid.
+      const hit = face?.stack ? face.stack.members.find(s => s.selected) : face;
       if (setup.canDrag(hit)) {
         const point = t.from(start);
         pointer.unit = hit.unit;
@@ -103,8 +116,23 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     }
   }
   listen(canvas, "pointermove", event => {
+    if (!pointer && event.pointerType === "mouse") {
+      const point = camera.cursor(event);
+      const hit = hitAt(sprites, point);
+      if (!hovering && !hit) return;
+      hovering = hit ? point : null;
+      if (model().replay || model().phase === "play") stacks.hoverFace(hit?.stack);
+      paint();
+      return;
+    }
     if (event.pointerId !== pointer?.id) return;
     move(camera.cursor(event));
+    paint();
+  });
+  listen(canvas, "pointerleave", event => {
+    if (!hovering) return;
+    hovering = null;
+    if (!byId("unit-stacks").contains(event.relatedTarget)) stacks.hoverFace(null);
     paint();
   });
   // Complete gestures here, never from the subsequent synthetic click.
@@ -123,7 +151,8 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
       const t = camera.projection();
       if (inside(cursor, t) && !notes.pick(t, cursor) && !setup.pick(t.from(cursor))) {
         const hit = hitAt(sprites, cursor);
-        if (hit && (hit.unit.side === model().side || model().contacts.includes(hit.unit))) {
+        if (hit?.stack) stacks.activate(hit.stack);
+        else if (hit && (hit.unit.side === model().side || model().contacts.includes(hit.unit))) {
           select(hit.unit, event.shiftKey);
         }
       }
@@ -145,7 +174,7 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
   listen(document, "keydown", event => {
     if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
     if (pointer) cancelPointer();
-    else if (notes.dismiss() || setup.cancel()) return;
+    else if (stacks.dismiss() || notes.dismiss() || setup.cancel()) return;
     else measure = null;
     paint();
   });
@@ -153,10 +182,11 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     sync, paint,
     reset() {
       cancelPointer();
-      measure = focus = null;
+      measure = focus = hovering = null;
       camera.reset();
       setup.reset();
       notes.reset();
+      stacks.reset();
       sprites = [];
     }
   };
