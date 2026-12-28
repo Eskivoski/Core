@@ -188,6 +188,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   const withinMap = p => point(Math.max(0, Math.min(MAP.width, p.x)), Math.max(0, Math.min(MAP.height, p.y)));
 
   // BEGIN SERVER SIMULATION
+  const sharedAA = configuration.rulesVersion === 5;
   const placementPoint = (side, fraction, radius) => sectorPoint(side, fraction, radius * placementScale);
 
   function surfaceStart({ side, fixed, start, demo }, isDemo) {
@@ -1278,7 +1279,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   // BEGIN SERVER SIMULATION
   function apply(s, g, o) {
     if (g.side !== s.computerSide && inCombat(g)) return false;
-    const units = g.elements.filter(e => canIssue(s, g, e, o));
+    const units = g.elements.filter(e => canIssue(s, g, e, o) && !(sharedAA && o.kind === "attack" && e.spent));
     if (!units.length) return false;
     if (o.kind === "follow") {
       const c = contactFor(s, g.side, o.target);
@@ -1445,6 +1446,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     for (const g of groups) {
       g.order = order;
       for (const e of g.elements.filter(pendingStrike)) {
+        if (sharedAA && e.spent) continue;
         e.kind = "attack";
         e.route = [];
         e.orbitSince = null;
@@ -1585,7 +1587,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   const onClock = (s, t) => Number.isFinite(t) && t >= s.time && t < timeLimit(s) && Number.isInteger(t / STEP);
   const atStep = t => Math.ceil((t - 1e-8) / STEP) * STEP;
 
-  const byGroupId = (a, b) => a.g.id === b.g.id ? 0 : a.g.id < b.g.id ? -1 : 1;
+  const byId = (a, b) => a.id === b.id ? 0 : a.id < b.id ? -1 : 1;
+  const byGroupId = (a, b) => byId(a.g, b.g);
 
   function coordinatedDeparture(s, g) {
     const b = s.bases[g.base];
@@ -2518,11 +2521,12 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     e.patrolReturn = false;
   }
 
-  function roll(s, expected) {
+  function roll(s, expected, wave) {
     const spread = s.rng(), rounding = s.rng();
     const value = Math.max(0, expected * (.80 + spread * .4));
     const result = Math.floor(value) + (rounding < value % 1 ? 1 : 0);
-    if (INTERNAL_REPLAY) s.audit.push({ time: s.time, kind: "roll", expected, spread, rounding, result });
+    if (INTERNAL_REPLAY) s.audit.push({ time: s.time, kind: "roll", expected, spread, rounding, result,
+      ...(wave && { waveAA: wave }) });
     return result;
   }
 
@@ -2578,8 +2582,20 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     return true;
   }
 
+  // Use the scenario's order for contacts, cruiser passes, allocations and
+  // reports. Detached groups and split elements break ties by stable ID.
+  // Leave the stored roster in ledger order for organization recovery.
+  const deploymentRank = sharedAA && new Map([...deployment.surface, ...deployment.groups].map(({ id }, i) => [id, i]));
+  const rank = unit => deploymentRank.get(unit.id) ?? deploymentRank.size;
+
+  function combatOrder(roster) {
+    const units = Object.values(roster);
+    if (sharedAA) units.sort((a, b) => rank(a) - rank(b) || byId(a, b));
+    return units;
+  }
+
   function loseParkedAircraft(s, b) {
-    for (const parked of Object.values(s.flights)) {
+    for (const parked of combatOrder(s.flights)) {
       if (parked.base === b.id && parked.state !== "air" && parked.state !== "lost") {
         if (coordination && parked.order?.coordination) parked.package = null;
         parked.count = 0; parked.state = "lost"; parked.order = null;
@@ -2609,20 +2625,60 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     }
   }
 
-  function airstrike(s, g, e, b) {
+  function strikeLoad(g, e, b) {
     const type = TYPES[g.type];
-    const sighting = s.intel[g.side][b.id];
-    const target = b.island ? b.name : navalReference(sighting);
     const impact = b.island ? type.land : type.strike;
     const payload = draftMissions && g.type === "kate" ? g.payload : strikePayload(g, b.id);
-    if (!impact || g.spent || b.hp <= 0 || !payloadFits(g, b.id) ||
+    if (!impact || g.spent || (sharedAA && e.spent) || b.hp <= 0 || !payloadFits(g, b.id) ||
         (draftMissions && (!g.armed || (payload === "torpedo" && flightLevel(e) !== 0)))) return;
-    const escortAA = Object.values(s.bases).filter(ship => ship.kind === "cruiser" && ship.side === b.side &&
+    return { impact, payload };
+  }
+
+  function supportingCruisers(s, b) {
+    return Object.values(s.bases).filter(ship => ship.kind === "cruiser" && ship.side === b.side &&
       ship.id !== b.id && ship.hp > 0 && distance(ship.pos, b.pos) <= cruiserAA.escortRange).length;
+  }
+
+  // The first request allocates every loss. Subsequent requests read
+  // the same allocation, including zeroes, without consuming randomness.
+  function waveAA(s, wave, index) {
+    if (wave.allocation) return wave.allocation[index].lost;
+    const { b, members } = wave;
+    const allocation = members.map(({ g, e }) => ({ unit: g.id, element: e.id, count: e.count, lost: 0 }));
+    const total = allocation.reduce((sum, item) => sum + item.count, 0);
+    const cruisers = b.island ? 0 : supportingCruisers(s, b);
+    const expected = total * (b.island ? .09 : .12) + .2 + cruisers * cruiserAA.escortFire;
+    const leader = members[0].g;
+    const count = Math.min(total, roll(s, expected, {
+      side: leader.side, package: leader.package, target: b.id, cruisers, members: allocation
+    }));
+    for (let i = 0; i < count; i++) {
+      let ticket = s.rng() * (total - i);
+      for (const item of allocation) {
+        ticket -= item.count - item.lost;
+        if (ticket < 0) {
+          item.lost++;
+          break;
+        }
+      }
+    }
+    for (const [i, { g, e }] of members.entries()) applyLoss(g, e, allocation[i].lost);
+    wave.allocation = allocation;
+    return allocation[index].lost;
+  }
+
+  function airstrike(s, g, e, b, load = strikeLoad(g, e, b), aa) {
+    if (!load) return;
+    const { impact, payload } = load;
+    const sighting = s.intel[g.side][b.id];
+    const target = b.island ? b.name : navalReference(sighting);
     if (INTERNAL_REPLAY) s.audit.push({ time: s.time, kind: "strike", side: g.side, unit: g.id, target: b.id,
-      ...(draftMissions ? { payload, level: flightLevel(e) } : {}) });
-    const aa = Math.min(e.count, roll(s, e.count * (b.island ? .09 : .12) + .2 + escortAA * cruiserAA.escortFire));
-    applyLoss(g, e, aa);
+      ...(draftMissions ? { payload, level: flightLevel(e) } : {}), ...(sharedAA && { element: e.id, aa }) });
+    if (!sharedAA) {
+      const escortAA = supportingCruisers(s, b);
+      aa = Math.min(e.count, roll(s, e.count * (b.island ? .09 : .12) + .2 + escortAA * cruiserAA.escortFire));
+      applyLoss(g, e, aa);
+    }
     const hits = roll(s, e.count * impact);
     if (hits > 0) {
       if (b.island) {
@@ -2668,10 +2724,13 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       intel.runwayObservedAt = s.time;
     }
     if (!g.count) reportFlightLoss(s, g, b.side, e);
-    g.spent = true;
     e.returning = true;
+    // A later order can redirect a split group before the last element
+    // drops. The first element cannot release a second load on this sortie.
+    if (sharedAA && g.elements.length > 1) e.spent = true;
+    g.spent = !sharedAA || !g.elements.some(onStrike);
     if (b.hp <= 0) {
-      for (const pending of Object.values(s.flights)) {
+      for (const pending of combatOrder(s.flights)) {
         if (pending.side !== g.side || pending.order?.kind !== "attack" ||
             pending.order.target !== b.id) continue;
         if (waitingToLaunch(pending)) {
@@ -2683,12 +2742,11 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     }
   }
 
-  function detect(s) {
-    const groups = Object.values(s.flights);
+  function detect(s, groups, bases) {
     const flying = groups.flatMap(g => g.elements.filter(e => e.status === "air").map(e => ({ e, g })));
     for (const side of ["us", "jp"]) {
-      const ownBases = Object.values(s.bases).filter(b => b.side === side && b.hp > 0);
-      const hostileBases = Object.values(s.bases).filter(b => b.side !== side && !b.island && b.hp > 0);
+      const ownBases = bases.filter(b => b.side === side && b.hp > 0);
+      const hostileBases = bases.filter(b => b.side !== side && !b.island && b.hp > 0);
       const ownAir = flying.filter(f => f.g.side === side);
       const hostiles = flying.filter(f => f.g.side !== side);
       for (const c of Object.values(s.intel[side])) c.live = false;
@@ -2947,6 +3005,9 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   function escortFormation(s, g, e) {
     const { groups, eligible } = e.escortPackage != null ? escortWaveGroups(s, g.side, e.escortPackage) :
       { groups: [s.flights[e.target]].filter(Boolean), eligible: unit => unit.status === "air" };
+    // Equidistant bombers can have different speeds. The anchor determines
+    // escort fuel on the release tick, including the first leg home.
+    if (distanceFuel && groups.length > 1) groups.sort(byId);
     const local = distanceFuel && groups.find(group => group.id === g.escortTargetGroup);
     const flights = (local ? [local] : groups).flatMap(group => group.elements.filter(eligible).map(unit => ({ group, unit })));
     if (!flights.length) return { waiting: groups.some(group => group.order && waitingToLaunch(group)) };
@@ -3280,7 +3341,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         holdStrike(s, g, b.id);
         return null;
       }
-      if (distance(e.pos, b.pos) <= 1.6) airstrike(s, g, e, b);
+      if (!sharedAA && distance(e.pos, b.pos) <= STRIKE_RANGE) airstrike(s, g, e, b);
       return b.pos;
     }
     if (e.kind === "attack" && c?.live) {
@@ -3290,7 +3351,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
           if (draftMissions && e.torpedoTarget === e.target && flightLevel(e) > 0) {
             return withinMap(fromBearing(e.pos, e.heading ?? bearingTo(e.pos, c.pos), 2));
           }
-          airstrike(s, g, e, b);
+          if (!sharedAA) airstrike(s, g, e, b);
         }
         return c.pos;
       }
@@ -3353,9 +3414,9 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     return returnLeg(s, g, e);
   }
 
-  function cruiserDefense(s, g, e) {
-    if (g.side !== "us" || !g.armed || g.spent || e.returning) return;
-    for (const ship of Object.values(s.bases)) {
+  function cruiserDefense(s, g, e, bases) {
+    if (g.side !== "us" || !g.armed || g.spent || e.returning || (sharedAA && e.spent)) return;
+    for (const ship of bases ?? Object.values(s.bases)) {
       if (ship.side !== "jp" || ship.kind !== "cruiser") continue;
       const { id } = ship;
       if (ship.hp <= 0 || distance(e.pos, ship.pos) > cruiserAA.range || e.cruiserFire?.has(id)) continue;
@@ -3372,7 +3433,55 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     }
   }
 
-  function advanceAir(s, g, wavePosition, combatMinutes, shared) {
+  const climbingOnHeading = e => !e.returning && e.kind !== "transfer" && e.levelChangeAt != null &&
+    e.levelTarget > flightLevel(e) && Number.isFinite(e.heading);
+
+  // Freeze the release roster after the independent cruiser passes and
+  // before air movement. A crossing during movement belongs to the next tick.
+  function resolveStrikes(s, groups, bases, positions) {
+    // Both maps are local to this step. No resolution cache enters a save.
+    const waves = new Map(), drops = new Map();
+    for (const g of groups) {
+      if (g.state !== "air") continue;
+      for (const e of g.elements) {
+        if (e.status !== "air") continue;
+        cruiserDefense(s, g, e, bases);
+        if (!onStrike(e) || !e.count || e.engagement || climbingOnHeading(e) || positions.has(g.id) ||
+            g.order?.kind !== "attack" || g.order.coordination || g.order.target !== e.target) continue;
+        const b = s.bases[e.target];
+        if (!b || b.side === g.side || distance(e.pos, b.pos) > STRIKE_RANGE ||
+            (!b.island && !contactFor(s, g.side, b.id)?.live) || e.route.some(p => distance(e.pos, p) > .3)) continue;
+        const load = strikeLoad(g, e, b);
+        if (!load || recoveryNeeded(s, g, e)) continue;
+        const key = JSON.stringify([g.side, g.package ?? g.id, b.id]);
+        if (!waves.has(key)) waves.set(key, { b, members: [] });
+        waves.get(key).members.push({ g, e, load });
+      }
+    }
+    // All targets fire with their pre-impact support, even if a cruiser
+    // or the target itself is sunk by the first of several simultaneous hits.
+    for (const wave of waves.values()) {
+      for (const [i, member] of wave.members.entries()) member.aa = waveAA(s, wave, i);
+    }
+    for (const { b, members } of waves.values()) {
+      for (const { g, e, load, aa } of members) {
+        if (b.hp <= 0) {
+          if (!g.count) reportFlightLoss(s, g, b.side, e);
+          continue;
+        }
+        e.route = [];
+        if (!b.island) {
+          e.last = copy(b.pos);
+          e.searchSince = null;
+        }
+        airstrike(s, g, e, b, load, aa);
+        drops.set(e, b.pos);
+      }
+    }
+    return drops;
+  }
+
+  function advanceAir(s, g, wavePosition, combatMinutes, shared, drops) {
     if (g.state !== "air") return;
     for (const e of g.elements) {
       if (draftMissions && e.status === "landed" && s.bases[e.landing].kind === "carrier") {
@@ -3382,7 +3491,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         e.serviceRemaining = Math.max(0, e.serviceRemaining - STEP / serviceFactor(s.bases[e.landing]));
       }
       if (e.status !== "air") continue;
-      cruiserDefense(s, g, e);
+      if (!sharedAA) cruiserDefense(s, g, e);
       if (e.status !== "air") continue;
       const previous = e.pos;
       const flightMinutes = STEP - (combatMinutes.get(e) ?? 0);
@@ -3395,11 +3504,11 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       } else if (distanceFuel) {
         checkRecovery(s, g, e);
         performance = airPerformance(s, g, e);
-        if (!e.returning && e.kind !== "transfer" && e.levelChangeAt != null &&
-            e.levelTarget > flightLevel(e) && Number.isFinite(e.heading)) {
+        if (climbingOnHeading(e)) {
           e.pos = withinMap(fromBearing(e.pos, e.heading, performance.speed * flightMinutes / 60));
         } else {
-          const next = destination(s, g, e);
+          // Finish the release leg before turning for home next tick.
+          const next = drops?.get(e) ?? destination(s, g, e);
           if (next && !e.engagement) {
             performance = airPerformance(s, g, e);
             e.pos = outward(e.pos, next, performance.speed * flightMinutes / 60);
@@ -3519,12 +3628,17 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       }
     }
     const combatMinutes = combatEnd(s);
-    detect(s);
+    const groups = combatOrder(s.flights), bases = combatOrder(s.bases);
+    if (sharedAA) {
+      for (const g of groups) {
+        if (g.order?.kind === "attack" && g.elements.length > 1) g.elements.sort(byId);
+      }
+    }
+    detect(s, groups, bases);
     if (computer && s.computerSide && s.time >= s.nextAI) {
       computer(s, s.computerSide);
       s.nextAI = s.time + 4;
     }
-    const groups = Object.values(s.flights);
     scheduleMidwayLaunches(s, groups);
     const readyLandings = draftMissions && landingDecks(s, groups);
     const priority = draftMissions ? groups.filter(g => g.launchPriority) : [];
@@ -3538,7 +3652,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       updateFlightLevels(s, groups, s.time);
     } else if (draftFlight) updateFlightLevels(s, groups, s.time - STEP);
     const waves = advanceAirWaves(s);
-    for (const g of groups) advanceAir(s, g, waves.positions.get(g.id), combatMinutes, waves.shared?.get(g.id));
+    const drops = sharedAA ? resolveStrikes(s, groups, bases, waves.positions) : null;
+    for (const g of groups) advanceAir(s, g, waves.positions.get(g.id), combatMinutes, waves.shared?.get(g.id), drops);
     if (draftFlight && !distanceFuel) completeFlightLevels(groups, s.time);
     for (const { key, active, carrier, hold } of waves.completed) {
       for (const g of active) {
