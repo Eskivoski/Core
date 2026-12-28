@@ -198,6 +198,7 @@ export async function createBoard(assetBase) {
   resize.observe(byId("map"));
   resize.observe(document.querySelector(".strip"));
 
+  let roomControls, speedScale;
   function render() {
     const lang = byId("language").value;
     document.documentElement.lang = lang;
@@ -210,7 +211,13 @@ export async function createBoard(assetBase) {
     byId("clock").textContent = time(clock.time);
     byId("pause").textContent = tr(clock.paused && phase === "play" ? "resume" : "pause");
     const speeds = clock.speeds.length ? clock.speeds : [clock.speed];
-    byId("speed").replaceChildren(...speeds.map(speed => speedOption(clock, speed)));
+    const options = byId("speed").options;
+    const scale = clock.limitMinutes / clock.scale;
+    if (speedScale !== scale || options.length !== speeds.length ||
+        speeds.some((speed, i) => Number(options[i].value) !== speed)) {
+      speedScale = scale;
+      byId("speed").replaceChildren(...speeds.map(speed => speedOption(clock, speed)));
+    }
     byId("speed").value = clock.speed;
     byId("setup").hidden = phase !== "setup";
     byId("end").hidden = phase !== "end";
@@ -221,15 +228,20 @@ export async function createBoard(assetBase) {
     renderReports();
     renderChat();
     roster();
+    roomControls?.render(model);
     overflow();
   }
 
   listen(byId("language"), "change", render);
   // Read-only seats keep focusable controls but cannot change the room.
-  listen(byId("speed"), "change", () => { byId("speed").value = model.clock.speed; });
+  listen(byId("speed"), "change", () => {
+    const speed = Number(byId("speed").value);
+    byId("speed").value = model.clock.speed;
+    if (model.clock.speeds.includes(speed)) roomControls?.speed(speed);
+  });
   for (const key of ["controls", "help"]) click("open-" + key, () => {
     byId("dialog-title").textContent = tr(key);
-    byId("instructions").textContent = tr(key === "controls" ? "navigation" : "setupHint");
+    byId("instructions").textContent = key === "controls" ? tr("navigation") : byId("setup").querySelector("p").textContent;
     dialog.showModal();
   });
   for (const button of all("button[aria-expanded]")) {
@@ -292,5 +304,5 @@ export async function createBoard(assetBase) {
     document.body.hidden = false;
     render();
   }
-  return { boardSnapshot, destroy };
+  return { boardSnapshot, destroy, bindRoomControls(controls) { roomControls = controls; } };
 }

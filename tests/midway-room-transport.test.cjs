@@ -9,14 +9,12 @@ const { fixture, midway } = require("./scenario-fixture.cjs");
 
 // Exercise the same source the service sends, with no board, engine or DOM.
 function client() {
-  const script = readFileSync(require.resolve("../interface/web/game.js"), "utf8");
-  const parts = script.split("(function mountLegacyBoard()");
-  assert.equal(parts.length, 2);
+  const script = readFileSync(require.resolve("../interface/web/room-transport.js"), "utf8");
   const timers = [], replies = [], requests = [], snapshots = [], messages = [], closed = [];
   const identity = { scenario: { id: midway, version: 4, ruleset: "aeronaval.midway", rulesVersion: 3 },
     definition: { schemaVersion: 1, sha256: "fixture" }, saveVersion: 1, historyVersion: 1 };
   const roomId = "a".repeat(24);
-  const create = runInNewContext(parts[0] + "\ncreateMidwayRoomTransport", {
+  const create = runInNewContext(script + "\ncreateMidwayRoomTransport", {
     crypto: { randomUUID }, AbortSignal,
     setTimeout: (callback, delay) => timers.push({ callback, delay }),
     async fetch(url, options) {

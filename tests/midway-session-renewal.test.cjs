@@ -223,8 +223,9 @@ test("Website confirms a saved-room switch once for the verified session and liv
   assert.deepEqual(await switchRoom({ destination: source.id }), { open: source.id });
   const preview = await switchRoom({ destination: target.id });
   assert.deepEqual(Object.keys(preview).sort(), ["confirmation", "destination", "source"]);
-  assert.deepEqual(Object.keys(preview.source).sort(), ["id", "mode", "side", "updatedAt"]);
+  assert.deepEqual(Object.keys(preview.source).sort(), ["id", "mode", "scenario", "side", "updatedAt"]);
   assert.equal(preview.source.id, source.id);
+  assert.deepEqual(preview.source.scenario, (await source.view(player)).scenario);
   assert.equal(preview.destination, target.id);
   const confirm = { destination: target.id, confirmation: preview.confirmation };
   assert.equal((await switchRoom(confirm, 409, otherSession, await view(otherSession))).error, "switch_changed");

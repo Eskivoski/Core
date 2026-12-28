@@ -8,6 +8,7 @@
   "interface/web/game.js",
   "interface/web/index.html",
   "interface/web/interface.js",
+  "interface/web/room-transport.js",
   "interface/web/text.js",
   "server/adapters/midway-1942/computer.cjs",
   "server/adapters/midway-1942/content.cjs",

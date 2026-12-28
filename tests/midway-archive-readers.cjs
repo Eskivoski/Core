@@ -182,7 +182,7 @@ function compare(t, dir, control, readers, { blocked = [], endDir, archiveDir, e
 }
 
 // Load the published transport without the board renderer or local simulation.
-const script = fs.readFileSync(require.resolve("../interface/web/game.js"), "utf8").split("(function mountLegacyBoard()")[0];
+const script = fs.readFileSync(require.resolve("../interface/web/room-transport.js"), "utf8");
 async function inspect(server, cookie, expected, phase) {
   const { id, metadata, side, results, frames } = expected;
   const api = "/pilot/api/partida/" + id;

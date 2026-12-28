@@ -187,7 +187,7 @@ function environment(scratch, app, config, mail, tls) {
   };
 }
 
-async function service(run) {
+async function service(run, { prepareSource } = {}) {
   const paths = inputs();
   const scratch = fs.mkdtempSync(path.join(paths.temp, "l05-"));
   const config = {};
@@ -210,6 +210,10 @@ async function service(run) {
     config.assets = inventory(config.site);
     const env = environment(scratch, app, config, mail, tls);
     const entry = path.join(app.root, "Core/server", app.entry);
+    if (prepareSource) {
+      assert.ok(!paths.runtime, "Rehearsal settings are only for disposable source copies");
+      prepareSource({ root: app.root, scratch, env });
+    }
 
     async function boot(fast) {
       // Supply an explicit port for installation entry points that reject PORT=0.

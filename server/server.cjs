@@ -138,9 +138,14 @@ const assets = new Map([
   ["/demo", ["index.html", "text/html; charset=utf-8"]],
   ["/login", ["index.html", "text/html; charset=utf-8"]],
   ["/favicon.ico", ["favicon.ico", "image/x-icon"]],
-  ...["text", "interface", "engine", "game"]
+  ...["text", "interface", "engine", "room-transport", "game"]
     .map(name => ["/" + name + ".js", [name + ".js", "text/javascript; charset=utf-8"]])
 ]);
+// An explicit local rehearsal only. Public and packaged routes keep E01.
+const localBoard = process.env.MIDWAY_V07_LOCAL_BOARD === "1";
+if (localBoard && (host !== "127.0.0.1" || !origin || new URL(origin).hostname !== host ||
+    !catalog.main.referenceAssets)) throw new Error("Local board requires loopback and reference assets");
+const candidate = localBoard ? require("./midway-v07-local.cjs").loadBoard(installed) : null;
 const websitePreview = process.env.MIDWAY_WEBSITE_PREVIEW_DIR
   ? fs.realpathSync(process.env.MIDWAY_WEBSITE_PREVIEW_DIR) : null;
 const websiteTypes = new Map([
@@ -633,6 +638,14 @@ function action(room, side, cmd) {
   }
   if (cmd.kind === "pause" && s.phase === "play") {
     if (cmd.paused !== room.paused || !isPresent(room, M.other(side))) return false;
+    // A concurrent proposal or withdrawal must not turn a click into consent.
+    // Older clients send only the observed pause state.
+    if (cmd.expectedVote !== undefined && cmd.expectedVote !== room.pauseVote) return false;
+    if (cmd.decline !== undefined) {
+      if (cmd.decline !== true || room.mode !== "pvp" || room.pauseVote !== M.other(side)) return false;
+      room.pauseVote = null;
+      return true;
+    }
     if (room.mode !== "pvp") {
       room.paused = !room.paused;
       room.pauseReason = room.paused ? "manual" : null;
@@ -841,7 +854,7 @@ async function switchSavedRoom(req, res, route, expectedView) {
     const selection = { id: token(), sessionKey, destination, control, epoch, expiresAt: now + savedRoomSwitchWindow };
     savedRoomSwitches.set(accountId, selection);
     return json(res, 200, { confirmation: selection.id, destination: destination.id,
-      source: { id: source.id, mode: source.mode, side: control.side, updatedAt: source.activeAt } });
+      source: { id: source.id, scenario: source.scenario, mode: source.mode, side: control.side, updatedAt: source.activeAt } });
   }
   if (!commitRoomSwitch(req, control, destination, targetSide, now)) {
     return json(res, 503, { error: "switch_save" });
@@ -1122,6 +1135,11 @@ async function dispatch(req, res) {
       } else if (!(installed ? linkKind(room) : room.invitation)) return json(res, 404, { error: "missing" });
     }
   }
+  if (candidate && route === catalog.main && req.method === "GET" && candidate.files.has(pathname)) {
+    const { type, body } = candidate.files.get(pathname);
+    res.writeHead(200, { "Content-Type": type });
+    return res.end(body);
+  }
   const asset = assets.get(page ? "/" : pathname);
   if (req.method === "GET" && asset) {
     if (asset[0] === "index.html" && origin && basePath) {
@@ -1134,6 +1152,10 @@ async function dispatch(req, res) {
     // Ask there for the exact assets, with a public login fallback for visitors.
     const resource = name => page ? route.base + "/api/partida/" + page[1] + "/" + name + "?fallback=lobby"
       : route.base + "/" + name;
+    if (candidate && route === catalog.main) {
+      return res.end(candidate.html.replaceAll("{{MIDWAY_BASE_PATH}}", route.base)
+        .replace("{{MIDWAY_CONFIGURATION}}", resource("midway-configuration.js")));
+    }
     let html = fs.readFileSync(file, "utf8");
     if (installed) html = html.replace(/<!-- legacy invitation -->[\s\S]*?<!-- end invitation -->/,
       '<a id="share-games" href="/#my-games" target="_top" data-text="shareGames" hidden>Invite from My Games</a>');

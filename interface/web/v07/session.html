@@ -1,0 +1,90 @@
+<section id="online-lobby" class="box">
+  <div class="lobby-heading">
+    <h1 id="lobby-heading" tabindex="-1">Midway 1942</h1>
+    <select id="lobby-language" aria-label="Language">
+        <option value="es" lang="es">Español</option><option value="en" lang="en" selected>English</option><option value="de" lang="de">Deutsch</option><option value="zh-CN" lang="zh-CN">简体中文</option><option value="pt-BR" lang="pt-BR">Português do Brasil</option>
+    </select>
+  </div>
+  <p id="lobby-status" class="small" role="status"></p>
+  <form id="account-login" class="controls" aria-describedby="lobby-status" hidden>
+    <label for="account-email" data-session="accountEmail">Email</label>
+    <input id="account-email" type="email" autocomplete="email" maxlength="254" required>
+    <label id="account-code-label" for="account-code" data-session="accountCode" hidden>Access code</label>
+    <input id="account-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" disabled hidden>
+    <button id="account-submit" class="primary" type="submit" data-session="accountSend">Send code</button>
+    <button id="account-reset" type="button" data-session="accountChangeEmail" hidden>Change email</button>
+  </form>
+  <form id="pilot-login" class="controls" hidden>
+    <label for="pilot-reference" data-session="pilotReference">Test access reference</label>
+    <input id="pilot-reference" type="password" autocomplete="off" required>
+    <button type="submit" data-session="accountSignIn">Sign in</button>
+  </form>
+  <form id="new-room" class="controls" hidden>
+    <label for="game-mode" data-session="chooseMode">Mode</label>
+    <select id="game-mode">
+      <option value="ai" data-session="modeAi">Against the AI</option>
+      <option value="pvp" data-session="modePvp">Two players</option>
+      <option value="demo" data-session="modeDemo">Demo</option>
+    </select>
+    <label for="lobby-side" data-session="side">Side</label> <select id="lobby-side" aria-label="Side"><option value="us" data-session="us">United States</option><option value="jp" data-session="jp">Japan</option></select>
+    <label for="lobby-speed" data-session="speed">Speed</label> <select id="lobby-speed">
+      <option value=".5">½× · 280 min</option><option value="1" selected>1× · 140 min</option><option value="2">2× · 70 min</option><option value="4">4× · 35 min</option>
+    </select>
+    <button type="submit" class="primary" data-session="onlineCreate">Create game</button>
+  </form>
+  <p id="mode-hint" class="small" data-session="modeDemoHelp" hidden></p>
+  <section id="my-games" aria-labelledby="my-games-title" hidden>
+    <h2 id="my-games-title" data-session="accountGames" tabindex="-1">My games</h2>
+    <p id="my-games-status" role="status"></p>
+    <ul id="my-games-list"></ul>
+    <button id="account-logout" type="button" data-session="accountLogout">Sign out</button>
+  </section>
+  <a id="home-link" href="{{MIDWAY_BASE_PATH}}/" data-session="onlineHome" hidden>Back to home</a>
+</section>
+<section id="invitation" hidden>
+  <button id="share-games" data-session="shareGames" hidden>Invite from My Games</button>
+  <label id="legacy-link" hidden><span data-session="onlineInvite"></span>
+    <input id="invite-url" readonly>
+    <button id="copy-invite" data-session="onlineCopy">Copy invitation</button>
+  </label>
+  <p id="invitation-quota" class="small"></p>
+</section>
+<dialog id="new-game" aria-labelledby="new-game-title">
+  <h2 id="new-game-title" data-session="newGame">New game</h2>
+  <p data-session="playSessionSeat"></p>
+  <p id="new-game-status" role="status"></p>
+  <div class="controls">
+    <button id="reset-confirm" data-session="backToLobby">Back to lobby</button>
+    <button id="reset-cancel" data-session="switchCancel" autofocus>Cancel</button>
+  </div>
+</dialog>
+<dialog id="switch-room" aria-labelledby="switch-title">
+  <h2 id="switch-title" data-session="accountGames">My Games</h2>
+  <ul id="switch-list"></ul>
+  <p id="switch-review" hidden></p>
+  <p id="switch-status" role="status"></p>
+  <div class="controls">
+    <button id="switch-confirm" type="button" data-session="switchConfirm" hidden>Save and switch</button>
+    <button id="switch-cancel" type="button" data-session="switchCancel">Cancel</button>
+  </div>
+</dialog>
+<dialog id="view-control" aria-labelledby="view-control-title">
+  <h2 id="view-control-title"></h2>
+  <div class="controls">
+    <button id="view-control-transfer" type="button" data-session="controlTransfer">Transfer control</button>
+    <a id="view-control-games" href="/#my-games" target="_top" data-session="playSessionMyGames">Exit to My Games</a>
+  </div>
+  <p id="view-control-status" role="status"></p>
+</dialog>
+<dialog id="play-session-warning" aria-labelledby="play-session-title"
+    aria-describedby="play-session-description play-session-seat">
+  <h2 id="play-session-title" data-session="playSessionTitle">Your game session expired</h2>
+  <p id="play-session-description" data-session="playSessionDescription">Renew your session to give orders again.</p>
+  <p id="play-session-countdown"><span data-session="playSessionRemaining">Your session closes in</span> <output id="play-session-time" role="timer" aria-live="off"></output></p>
+  <p id="play-session-seat" data-session="playSessionSeat">Your game and seat are kept according to the rules for this mode.</p>
+  <p id="play-session-status" role="status"></p>
+  <div class="controls">
+    <button id="play-session-renew" type="button" autofocus data-session="playSessionRenew">Renew session</button>
+    <button id="play-session-leave" type="button" data-session="backToLobby">Back to lobby</button>
+  </div>
+</dialog>
