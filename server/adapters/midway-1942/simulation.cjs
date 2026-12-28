@@ -41,7 +41,7 @@ function createSimulation(scenario) {
   return { ...simulation, restore: createRecovery(scenario, simulation.engine) };
 }
 
-// Offline map, roster and flight preview. The catalog still selects scenario.json and has
+// Offline map, roster, flight and deck preview. The catalog still selects scenario.json and has
 // neither a 6/5 reader nor a 6/5 writer. Keep the resolved inputs fingerprinted.
 function createMapPreview(library) {
   function validateIdentity(manifest) {
@@ -57,7 +57,10 @@ function createMapPreview(library) {
   // The validator and input are source-only. Bind the profiles to the actual
   // preview roster and include them in its digest before freezing the data.
   const { loadCandidateProfiles } = require("../../../scripts/validate-midway-v07-profiles.cjs");
-  scenario.balance.flightProfiles = loadCandidateProfiles(library, scenario).flightProfiles;
+  const { flightProfiles, deckCapacity } = loadCandidateProfiles(library, scenario);
+  scenario.balance.flightProfiles = flightProfiles;
+  scenario.balance.surface.carrierCapacity = deckCapacity.byCarrierId;
+  scenario.balance.surface.carrierCapacityUnit = deckCapacity.unit;
   freezeData(scenario);
   const simulation = buildSimulation(scenario);
   const { TYPES, MAP, ZONES } = simulation.engine;
@@ -115,6 +118,8 @@ function buildSimulation(scenario) {
   const { rulesVersion } = scenario.manifest;
   assert.equal(deployment.schemaVersion, 1, "Unsupported Midway deployment schema");
   assert.equal(balance.schemaVersion, 1, "Unsupported Midway balance schema");
+  assert.equal(balance.surface.carrierCapacityUnit, rulesVersion === 5 ? "aircraft" : undefined,
+    "Carrier capacity unit does not match the Midway rules");
 
   const surface = new Map(deployment.surface.map(entry => [entry.id, entry]));
   assert.equal(surface.size, deployment.surface.length, "Duplicate Midway surface instance ID");
@@ -127,6 +132,13 @@ function buildSimulation(scenario) {
     if (type.kind === "carrier") {
       const capacity = balance.surface.carrierCapacity[entry.id];
       assert.ok(Number.isInteger(capacity) && capacity >= 0, "Invalid deck capacity for " + entry.id);
+      if (rulesVersion === 5) {
+        const groups = deployment.groups.filter(g => g.base === entry.id);
+        for (const field of ["count", "demoCount"]) {
+          assert.ok(groups.reduce((sum, g) => sum + (g[field] ?? 0), 0) <= capacity,
+            "Overloaded " + entry.id + " in " + field);
+        }
+      }
     }
   }
   for (const entry of deployment.groups) {
@@ -204,7 +216,8 @@ function buildSimulation(scenario) {
     },
     patrol,
     types: clientTypes,
-    surface: { carrierCapacity, shipVisualRange, cruiserVisualRange, landBase: { initialInstallations, runwayThreshold } }
+    surface: { carrierCapacity, ...(rulesVersion === 5 && { carrierCapacityUnit: balance.surface.carrierCapacityUnit }),
+      shipVisualRange, cruiserVisualRange, landBase: { initialInstallations, runwayThreshold } }
   };
   const navalReturnPoints = map.navalReturnPoints ?? {};
   assert.equal(Object.getPrototypeOf(navalReturnPoints), Object.prototype, "Invalid naval return points");

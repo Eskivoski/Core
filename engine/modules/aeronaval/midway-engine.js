@@ -106,22 +106,32 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     contacts.filter(c => c.sunk || c.eliminated || currentContact(c, time));
   const NAVAL_IDENTIFICATION = 2;
   const RESERVE = 5;
+  const aircraftCapacity = configuration.rulesVersion === 5 && surface.carrierCapacityUnit === "aircraft";
   const carrierCapacity = b => CARRIER_CAPACITY[b?.id] ?? Infinity;
 
   function aboard(s, b) {
     let count = 0;
     for (const g of Object.values(s.flights)) {
       if (g.state === "air") {
-        if (g.elements.some(e => e.status === "landed" && e.landing === b.id)) count++;
+        // Until the last element returns, only landed survivors occupy a deck.
+        for (const e of g.elements) {
+          if (e.status !== "landed" || e.landing !== b.id) continue;
+          count += aircraftCapacity ? e.count : 1;
+          if (!aircraftCapacity) break;
+        }
       } else if (g.state !== "lost" && g.count > 0 && g.base === b.id) {
-        count++;
+        count += aircraftCapacity ? g.count : 1;
       }
     }
     return count;
   }
 
-  function hasLandingSpace(s, b, e) {
+  function hasLandingSpace(s, b, e, forecast) {
     if (b.kind !== "carrier") return true;
+    if (aircraftCapacity) {
+      const load = forecast?.get(b.id) ?? aboard(s, b);
+      return load + e.count <= carrierCapacity(b);
+    }
     const group = s.flights[e.group];
     return group.elements.some(part => part.status === "landed" && part.landing === b.id) ||
       aboard(s, b) < carrierCapacity(b);
@@ -389,6 +399,14 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   }
 
   // BEGIN SERVER SIMULATION
+  function repairRunways(s, base) {
+    const elapsed = clamp(s.time - base.runwayRepairAt, 0, STEP);
+    if (elapsed > 0) {
+      base.runways = base.runways.map(condition => Math.min(100, condition + elapsed * runwayRepairRate));
+    }
+    updateRunways(s, base);
+  }
+
   function updateRunways(s, b) {
     if (b.installations <= 0) b.runways.fill(0);
     b.deck = b.runways.reduce((sum, condition) => sum + condition, 0) / b.runways.length;
@@ -499,15 +517,15 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     ? e.target || g.transferDestination || g.home
     : e?.recoveryBase || g.home;
 
-  function landingOptions(s, g, e, previewBase = null) {
+  function landingOptions(s, g, e, previewBase = null, forecast) {
     const speed = TYPES[g.type].speed;
     const getBase = b => previewBase?.id === b.id ? previewBase : b;
     const home = getBase(s.bases[assignedHome(g, e)]);
-    const origin = compatibleLandingBase(s, g, home) && hasLandingSpace(s, home, e)
+    const origin = compatibleLandingBase(s, g, home) && hasLandingSpace(s, home, e, forecast)
       ? landingPlan(s, home, e.pos, speed, g, e) : null;
     const alternatives = [];
     for (const b of Object.values(s.bases)) {
-      if (b.id === home.id || !compatibleLandingBase(s, g, b) || !hasLandingSpace(s, b, e)) continue;
+      if (b.id === home.id || !compatibleLandingBase(s, g, b) || !hasLandingSpace(s, b, e, forecast)) continue;
       const leg = landingPlan(s, getBase(b), e.pos, speed, g, e);
       if (leg) alternatives.push(leg);
     }
@@ -515,8 +533,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     return { origin, alternatives };
   }
 
-  function reachable(s, g, e, previewBase = null) {
-    const { origin, alternatives } = landingOptions(s, g, e, previewBase);
+  function reachable(s, g, e, previewBase = null, forecast) {
+    const { origin, alternatives } = landingOptions(s, g, e, previewBase, forecast);
     if (origin && facility(s, origin.b) && legFuel(origin) <= e.fuel + .03) return origin;
     return [origin, ...alternatives].filter(leg => leg && legFuel(leg) <= e.fuel + .03)
       .sort((a, b) => a.eta - b.eta)[0] || null;
@@ -946,19 +964,54 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     return { ...trip, destination: projectedTrack(track, delay + trip.eta).pos };
   }
 
+  // One private inventory per estimate. Credit the actual departure once,
+  // then count each returning element against its predicted landing deck.
+  // No forecast reserves a place. Touchdown always checks live occupancy.
+  function deckForecast(s, g) {
+    if (!aircraftCapacity) return null;
+    const loads = new Map();
+    const base = s.bases[g.base];
+    if (g.state !== "air" && base.kind === "carrier") loads.set(base.id, aboard(s, base) - g.count);
+    return loads;
+  }
+
+  function forecastLanding(s, loads, e, leg) {
+    const b = leg?.b;
+    if (loads && b?.kind === "carrier") loads.set(b.id, (loads.get(b.id) ?? aboard(s, b)) + e.count);
+    return leg;
+  }
+
+  function forecastRecovery(s, g, home, arrival, eta, remaining, loads) {
+    const plan = b => landingPlan({ time: s.time + eta }, projectFlightBase(b, eta), arrival.pos,
+      TYPES[g.type].speed, g, arrival);
+    if (!loads) return plan(home);
+    const available = b => compatibleLandingBase(s, g, b) && hasLandingSpace(s, b, arrival, loads);
+    const origin = available(home) && plan(home);
+    if (origin && withReserve(origin) <= remaining) return forecastLanding(s, loads, arrival, origin);
+    const others = Object.values(s.bases).filter(b => b !== home && available(b))
+      .map(plan).filter(Boolean).sort((a, b) => a.eta - b.eta);
+    const best = others.find(leg => withReserve(leg) <= remaining) || origin || others[0];
+    return forecastLanding(s, loads, arrival, best);
+  }
+
   function landingEstimate(s, g, order) {
     const transfer = order.kind === "transfer";
     if (!transfer && g.state !== "air") return null;
     const delay = g.state === "air" ? 0 : launchDelay(s, g);
     if (!Number.isFinite(delay)) return null;
     const elements = g.state === "air" ? g.elements.filter(e => e.status === "air" && !e.engagement)
-      : [{ pos: predictFlightBase(s.bases[g.base], delay), fuel: TYPES[g.type].fuel }];
+      : [{ pos: predictFlightBase(s.bases[g.base], delay), fuel: TYPES[g.type].fuel, count: g.count }];
     if (!elements.length) return null;
+    const loads = deckForecast(s, g);
     const legs = elements.map(e => {
-      if (!transfer) return reachable(s, g, { ...e, returning: true });
+      if (!transfer) return forecastLanding(s, loads, e, reachable(s, g, { ...e, returning: true }, null, loads));
       const base = s.bases[order.target];
       if (!compatibleLandingBase(s, g, base)) return null;
-      return landingPlan({ time: s.time + delay }, projectFlightBase(base, delay), e.pos, TYPES[g.type].speed, g, e);
+      // A transfer can still be ordered to a crowded deck. Do not promise
+      // a direct landing there when it would require a diversion.
+      if (!hasLandingSpace(s, base, e, loads)) return null;
+      return forecastLanding(s, loads, e,
+        landingPlan({ time: s.time + delay }, projectFlightBase(base, delay), e.pos, TYPES[g.type].speed, g, e));
     });
     const eta = delay + Math.max(...legs.map(leg => leg?.eta ?? Infinity));
     return { eta, returnEta: 0, fuelCost: Math.max(...legs.map(leg => leg?.fuelCost ?? Infinity)),
@@ -986,6 +1039,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     const flights = airborne.length ? airborne : [{ pos: predictFlightBase(s.bases[g.base], delay), fuel: TYPES[g.type].fuel }];
     const wave = order === g.order && order.kind === "route" && s.airWaves?.get(waveKey(g.side, g.package));
     const waveTiming = wave && estimateWave(s, wave, g);
+    const loads = deckForecast(s, g);
     const estimates = flights.map(e => {
       const home = s.bases[assignedHome(g, e)];
       let pos = e.pos, miles = 0;
@@ -1040,11 +1094,10 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       const eta = delay + outbound.eta;
       if (waveTiming?.destination) pos = waveTiming.destination;
       const arrival = s.time + eta;
-      const projected = projectFlightBase(home, eta);
-      const recovery = landingPlan({ time: arrival }, projected, pos, TYPES[g.type].speed, g, {
-        pos, level: outbound.level, levelTarget: track?.live ? 0 : level,
+      const recovery = forecastRecovery(s, g, home, {
+        pos, count: e.count ?? g.count, level: outbound.level, levelTarget: track?.live ? 0 : level,
         levelChangeAt: Number.isFinite(outbound.stageRemaining) ? arrival + outbound.stageRemaining : null
-      });
+      }, eta, e.fuel - outbound.fuelCost, loads);
       return { eta, rendezvousEta: waveTiming?.rendezvousEta, fuelCost: outbound.fuelCost,
         returnEta: recovery?.eta ?? Infinity,
         returnMargin: recovery ? e.fuel - outbound.fuelCost - withReserve(recovery) : -Infinity };
@@ -1255,6 +1308,15 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       if (draftMissions) delete g.launchPriority;
       const visualScramble = side !== s.computerSide && g.state !== "air" &&
         s.bases[g.base].kind === "carrier" && interceptContact?.live && interceptContact.source === "visual";
+      if (aircraftCapacity && choosesLoad(g) && payload && payload !== (g.order?.payload ?? g.payload ??
+          strikePayload(g, g.order?.target))) {
+        // A load change consumes deck service. Reissuing the same queued
+        // selection must not add another twenty minutes.
+        const remaining = g.state === "service" ? g.serviceRemaining : 0;
+        g.state = "service";
+        g.serviceRemaining = Math.min(45, remaining + 20);
+        g.until = serviceTime(s, g);
+      }
       g.transferDestination = o.kind === "transfer" ? o.target : null;
       if (o.kind === "transfer") {
         for (const e of g.elements) {
@@ -1587,7 +1649,9 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
 
   function waveCarrier(s, flights, speed) {
     const assigned = new Set(flights.map(g => s.bases[assignedHome(g, g.elements[0])]));
+    const returning = aircraftCapacity ? flights.reduce((sum, g) => sum + g.elements[0].count, 0) : 0;
     return [...assigned].find(b => b?.kind === "carrier" && facility(s, b) &&
+      (!aircraftCapacity || aboard(s, b) + returning <= carrierCapacity(b)) &&
       flights.every(g => {
         const [e] = g.elements;
         return compatibleLandingBase(s, g, b) && hasLandingSpace(s, b, e) &&
@@ -1763,6 +1827,12 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
 
       const speed = Math.min(...active.map(speedOf));
       const carrier = waveCarrier(s, active, speed);
+      if (aircraftCapacity && !carrier) {
+        // No common recovery deck. Each survivor can now seek an alternate.
+        for (const g of active) releaseAirWave(g);
+        s.airWaves.delete(key);
+        continue;
+      }
       const target = carrier?.pos ?? wave.meeting ?? origin;
       const amount = speed * STEP / 60;
       const arrived = active.every(g => distance(g.elements[0].pos, target) <= amount);
@@ -1823,6 +1893,32 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     for (const g of preparing) g.until = Math.max(g.until, nextFree);
   }
 
+  // Forecast the pending queue after new preparations enter it. Reuse the
+  // live batch rule on detached records so overlapping cohorts and runway
+  // repairs see the same slots without advancing the real departure clock.
+  function forecastMidwayQueue(s, groups) {
+    const base = s.bases.midway;
+    if (!base.hp || !base.installations || runwayCount(base) === base.runways.length) return;
+    let queue = groups.filter(g => g.base === base.id && g.state === "launching")
+      .map(g => ({ flight: g, state: g.state, base: g.base, launchReadyAt: g.launchReadyAt }));
+    if (!queue.length) return;
+    const midway = { ...base };
+    const preview = { time: s.time, bases: { midway } };
+    const end = timeLimit(s);
+    while (queue.length && preview.time < end) {
+      preview.time += STEP;
+      repairRunways(preview, midway);
+      if (!runwayCount(midway)) continue;
+      scheduleMidwayLaunches(preview, queue);
+      queue = queue.filter(g => {
+        if (g.until > preview.time) return true;
+        g.flight.until = preview.time;
+        return false;
+      });
+    }
+    for (const { flight } of queue) flight.until = Math.max(end + STEP, flight.launchReadyAt);
+  }
+
   function setLaunchPriority(s, side, id) {
     const g = Object.hasOwn(s.flights, id) && s.flights[id];
     if (!canPrioritizeLaunch(s, side, g)) return false;
@@ -1851,7 +1947,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   function remainingService(s, base, remaining, elapsed) {
     if (serviceBlocked(s, base)) return remaining;
     const operational = base.island ? elapsed : Math.min(elapsed, s.time - base.disabledUntil);
-    return Math.max(0, remaining - operational / serviceFactor(base));
+    const updated = remaining - operational / serviceFactor(base);
+    return aircraftCapacity && updated < 1e-9 ? 0 : Math.max(0, updated);
   }
 
   function reportCancellation(s, g, key, ...args) {
@@ -3031,11 +3128,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       if (b.island) {
         if (!facility(s, b)) b.closedTime += STEP;
         if (b.hp > 0 && b.installations > 0) {
-          const repairTime = clamp(s.time - b.runwayRepairAt, 0, STEP);
-          if (repairTime > 0) {
-            b.runways = b.runways.map(condition => Math.min(100, condition + repairTime * runwayRepairRate));
-          }
-          updateRunways(s, b);
+          repairRunways(s, b);
         }
       } else if (b.hp > 0) {
         if (!formationShips?.has(b.id)) advanceBase(b, STEP);
@@ -3056,6 +3149,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     for (const g of groups) {
       if (!priority.includes(g)) launch(s, g, readyLandings);
     }
+    if (aircraftCapacity) forecastMidwayQueue(s, groups);
     if (distanceFuel) {
       completeFlightLevels(groups, s.time);
       updateFlightLevels(s, groups, s.time);
@@ -3100,7 +3194,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   // END SERVER SIMULATION
 
   const api = { aboard, carrierCapacity, inZone, inMap, distance, other, TYPES, RADAR, MEMORY, LIMIT, DEMO_LIMIT, SCALE,
-    ...(distanceFuel && { airPerformance, departureRange }),
+    ...(distanceFuel && { airPerformance, departureRange, aircraftCapacity, compatibleLandingBase }),
     contactMinutes, contactFor, visibleContacts,
     MAP, ZONES, PATROL_RADIUS, runwayCount, visualScouts, installationsPercent, shipVisualRange, canShadow,
     waveReturnGroups, patrolStart, setOpeningPatrol, facility, reachable, rendezvous, getPosition, coursePlan,

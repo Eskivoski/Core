@@ -63,7 +63,8 @@ function validateOrganization(context, room) {
       parent.count -= g.count;
       const number = context.engine.nextAircraftNumber(aircraftNumbers, parent.side, parent.name.title);
       const name = { ...parent.name, number, diverted: true };
-      flights[g.id] = { ...parent, id: g.id, name, initial: g.initial, count: g.count };
+      flights[g.id] = { ...parent, id: g.id, name, initial: g.initial, count: g.count,
+        ...(context.engine.aircraftCapacity && { lineage: { entryId: entryOf(parent), parentId: parent.id } }) };
     }
     assert.deepEqual(roster.map(g => g.id), Object.keys(flights));
     for (const g of roster) {

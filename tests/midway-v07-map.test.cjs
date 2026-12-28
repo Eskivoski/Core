@@ -94,7 +94,7 @@ test("only the offline preview loads the 6/5 map and resolved deployment", () =>
   const { manifest, map, units, balance, colors, deployment } = preview.scenario;
   assert.equal(manifest.version, 6);
   assert.equal(manifest.rulesVersion, 5);
-  assert.equal(preview.definition.sha256, "c76f8d2a64bc3d146de76f02a8680077aaca888881ce340ba171209d63833b9d");
+  assert.equal(preview.definition.sha256, "1baa2204318b8781f60b3198bbb9fa187a5b5974c5137173a1a1bc5137d1d2e2");
   assert.equal(catalog.definitionInfo(preview.definition.sha256), undefined);
   assert.throws(() => createSimulation(preview.scenario), /Unsupported ruleset or version/);
   assert.equal(preview.restore, undefined);
@@ -109,8 +109,12 @@ test("only the offline preview loads the 6/5 map and resolved deployment", () =>
   });
   assert.deepEqual(map.chart, e01.scenario.map.chart);
   assert.deepEqual(colors, e01.scenario.colors);
-  const { flightProfiles, ...sharedBalance } = balance;
-  assert.deepEqual(sharedBalance, e01.scenario.balance);
+  const { flightProfiles, surface, ...sharedBalance } = balance;
+  const { carrierCapacity, carrierCapacityUnit, ...sharedSurface } = surface;
+  assert.equal(carrierCapacityUnit, "aircraft");
+  assert.equal(Object.keys(carrierCapacity).length, 7);
+  assert.deepEqual({ ...sharedBalance, surface: { ...sharedSurface,
+    carrierCapacity: e01.scenario.balance.surface.carrierCapacity } }, e01.scenario.balance);
   assert.equal(Object.keys(flightProfiles).length, 16);
   assert.deepEqual(units, e01.scenario.units);
   assert.equal(M.RADAR, e01.engine.RADAR);

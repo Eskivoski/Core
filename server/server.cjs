@@ -426,7 +426,8 @@ const contactId = (room, side, id) => "c-" + createHmac("sha256", room.secret)
   .update(side + ":" + id).digest("hex").slice(0, 32);
 function deckOccupancy(M, s, b) {
   const capacity = M.carrierCapacity(b);
-  return Number.isFinite(capacity) ? { capacity, aboard: M.aboard(s, b) } : {};
+  if (!Number.isFinite(capacity)) return {};
+  return { capacity, aboard: M.aboard(s, b), ...(M.aircraftCapacity && { capacityUnit: "aircraft" }) };
 }
 
 // Describe the loaded room, independently of the current creation catalog.
@@ -519,6 +520,7 @@ function capture(room) {
   const game = room.state;
   const ships = Object.values(game.bases).map(b => ({
     id: b.id, side: b.side, name: b.name, kind: b.kind, island: b.island,
+    ...(M.aircraftCapacity && deckOccupancy(M, game, b)),
     pos: { ...b.pos }, heading: b.heading ?? 0, route: b.route.map(p => ({ ...p })), hp: b.hp, installations: b.installations, deck: b.deck, runways: b.runways?.slice(), disabledUntil: b.disabledUntil, lostAt: b.lostAt
   }));
   const flights = Object.values(game.flights).map(g => ({
