@@ -346,9 +346,6 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       g.order = { kind: "search", pos: aim };
       g.elements = [{ ...element(g, s.bases[g.base]), pos, heading, fuel }];
       scouting(s, g, g.order, g.elements, { alreadyDispersed: true });
-      if (expandedMap) {
-        for (const e of g.elements) if (e.route.length) e.heading = bearingTo(e.pos, e.route[0]);
-      }
       if (draftFlight) {
         for (const e of g.elements) requestLevel(e, g.flightLevel ?? 0, s.time);
       }
@@ -742,12 +739,12 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     return shifted;
   }
 
-  function searchPlan(s, g, o, air) {
+  function searchPlan(s, g, o, air, { alreadyDispersed = false } = {}) {
     if (g.state === "air" && !air.length) return null;
     const origin = air.length ? point(
       air.reduce((sum, e) => sum + e.pos.x, 0) / air.length,
       air.reduce((sum, e) => sum + e.pos.y, 0) / air.length
-    ) : s.bases[g.base].pos;
+    ) : expandedMap ? predictFlightBase(s.bases[g.base], launchDelay(s, g)) : s.bases[g.base].pos;
     const center = [copy(origin)];
     for (const p of searchWaypoints(o)) {
       if (distance(center.at(-1), p) > .1) center.push(copy(p));
@@ -758,15 +755,54 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     const preferredSpacing = 2 * radius - 2;
     const halfSpread = Math.min(SEARCH_HALF_WIDTH - radius, (count - 1) * preferredSpacing / 2);
     const halfWidth = halfSpread + radius;
+    const starts = [], headings = [];
     const tracks = Array.from({ length: count }, (_, index) => {
-      const offset = count === 1 ? 0 : (2 * index / (count - 1) - 1) * halfSpread;
+      const lane = count === 1 ? 0 : 2 * index / (count - 1) - 1;
+      const offset = lane * halfSpread;
       const path = offsetSearchPath(center, offset);
-      return offset ? path : path.slice(1);
+      const route = offset ? path : path.slice(1);
+      if (!expandedMap) return route;
+
+      const unit = air.length === 1 ? air[0] : air[index];
+      let start = unit?.pos ?? origin;
+      if (air.length === 1 && count > 1) {
+        // Only the offset tracks start with a synthetic point. The centre
+        // already starts with a real order waypoint, even on a reversal.
+        if (alreadyDispersed) {
+          if (offset) start = route.shift();
+        } else if (Number.isFinite(unit.heading) && Math.cos(bearingTo(start, route[0]) - unit.heading) < .15) {
+          const fan = withinMap(fromBearing(start, unit.heading + lane * .32, 3));
+          route.splice(0, offset ? 1 : 0, fan);
+        }
+      }
+      starts.push(copy(start));
+      headings.push(bearingTo(start, route[0]));
+      return route;
     });
     return {
       center, halfWidth, radius, tracks,
+      ...(expandedMap && { starts, headings }),
       left: offsetSearchPath(center, -halfWidth), right: offsetSearchPath(center, halfWidth)
     };
+  }
+
+  const searchPairSize = (count, index) => Math.min(2, count - 2 * index);
+
+  function searchFlights(s, g, order) {
+    if (!validOrder(s, g, order)) return [];
+    // A committed search may have passed the fan or reached orbit. Never
+    // rebuild its route from the moving centroid or replay a consumed leg.
+    if (g.state === "air" && order === g.order) {
+      return g.elements.filter(e => e.status === "air" && !e.engagement && !e.returning && e.kind === "search");
+    }
+    const air = g.elements.filter(e => canIssue(s, g, e, order));
+    const plan = searchPlan(s, g, order, air);
+    if (!plan) return [];
+    return plan.tracks.map((route, i) => {
+      const unit = air.length > 1 ? air[i] : air[0] ?? { count: g.count, fuel: TYPES[g.type].fuel };
+      const count = air.length > 1 ? unit.count : searchPairSize(unit.count, i);
+      return { ...unit, count, kind: "search", pos: plan.starts[i], heading: plan.headings[i], route };
+    });
   }
 
   function torpedoDescent(g, e, time, track, cap) {
@@ -979,11 +1015,14 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     if (approach && !target) return null;
     const waypoints = order.route ?? [order.pos ?? target ?? escortPosition ?? patrol].filter(Boolean);
     if (!waypoints.length) return null;
-    const airborne = g.elements.filter(e => e.status === "air" && !e.engagement && !e.returning);
-    if (g.state === "air" && !airborne.length) return null;
-    const delay = airborne.length ? 0 : launchDelay(s, g);
+    const search = distanceFuel && order.kind === "search";
+    const units = search ? searchFlights(s, g, order) :
+      g.elements.filter(e => e.status === "air" && !e.engagement && !e.returning);
+    if (!units.length && (search || g.state === "air")) return null;
+    const departed = search ? g.state === "air" : units.length > 0;
+    const delay = departed ? 0 : launchDelay(s, g);
     if (!Number.isFinite(delay)) return null;
-    const flights = airborne.length ? airborne : [{ pos: predictFlightBase(s.bases[g.base], delay), fuel: TYPES[g.type].fuel }];
+    const flights = units.length ? units : [{ pos: predictFlightBase(s.bases[g.base], delay), fuel: TYPES[g.type].fuel }];
     const wave = order === g.order && order.kind === "route" && s.airWaves?.get(waveKey(g.side, g.package));
     const waveTiming = wave && estimateWave(s, wave, g);
     const estimates = flights.map(e => {
@@ -991,13 +1030,20 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       let pos = e.pos, miles = 0;
       // An empty approach in flight means the final leg has already started.
       const following = order === g.order && e.kind === order.kind && Array.isArray(e.route);
-      const remaining = following && (approach || e.route.length) ? e.route : waypoints;
+      const remaining = search || (following && (approach || e.route.length)) ? e.route : waypoints;
+      const level = g.flightLevel ?? 0;
+      let plan = flightPlan(g, e, s.time + delay, level);
+      if (search && remaining.length && level > flightLevel(e) && Number.isFinite(e.heading)) {
+        // A climbing pair holds its heading, even past the fan. In flight
+        // the next tick completes due level changes before moving.
+        if (departed && e.levelChangeAt != null) plan = planAfter(plan, STEP);
+        for (const stage of plan.slice(0, -1)) miles += stage.duration * stage.speed / 60;
+        pos = withinMap(fromBearing(pos, e.heading, miles));
+      }
       for (const point of remaining) {
         miles += distance(pos, point);
         pos = point;
       }
-      const level = g.flightLevel ?? 0;
-      const plan = flightPlan(g, e, s.time + delay, level);
       const departure = s.time + delay;
       const torpedo = draftMissions && order.kind === "attack" &&
         (g.type === "kate" && g.state === "air" ? g.payload : strikePayload(g, order.target)) === "torpedo";
@@ -1061,6 +1107,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
 
   function searchPreview(s, g, o) {
     if (!g.count || !validOrder(s, g, o)) return null;
+    if (expandedMap && g.state === "air" && o === g.order && g.searchPattern) return g.searchPattern;
     return searchPlan(s, g, o, g.elements.filter(e => canIssue(s, g, e, o)));
   }
 
@@ -1095,27 +1142,28 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   }
 
   // BEGIN SERVER SIMULATION
-  function scouting(s, g, o, air, { alreadyDispersed = false } = {}) {
-    const plan = searchPlan(s, g, o, air);
+  function scouting(s, g, o, air, options) {
+    const plan = searchPlan(s, g, o, air, options);
     if (!plan) return false;
     g.searchPattern = plan;
     if (air.length === 1 && plan.tracks.length > 1) {
       const current = air[0];
       g.elements = g.elements.filter(e => e !== current);
-      let remaining = current.count;
       plan.tracks.forEach((route, index) => {
-        const count = Math.min(remaining, 2);
+        const count = searchPairSize(current.count, index);
         const remainingRoute = route.slice();
-        // The opening patrol has already had time to spread onto its search tracks.
-        const start = alreadyDispersed && remainingRoute.length > 1 ? remainingRoute.shift() : current.pos;
+        // Historical patterns still include the dispersed starting point.
+        const start = expandedMap ? plan.starts[index] :
+          options?.alreadyDispersed && remainingRoute.length > 1 ? remainingRoute.shift() : current.pos;
         g.elements.push({ ...current, id: current.id + "-" + index, pos: copy(start),
+          ...(expandedMap && { heading: plan.headings[index] }),
           count, route: remainingRoute, kind: "search", target: null, returning: false, landing: null,
           orbitSince: null });
-        remaining -= count;
       });
     } else {
       air.forEach((e, index) => {
         e.route = plan.tracks[index].slice();
+        if (expandedMap) e.heading = plan.headings[index];
         e.orbitSince = null;
         e.kind = "search";
         e.target = null;
