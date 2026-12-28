@@ -16,11 +16,12 @@ function projectMidwayBoard(snapshot) {
     clock: { time, limitMinutes, scale, speed, speeds, paused, pauseReason, pauseVote },
     map, zone, capabilities, bases, flights, airWaveRoutes, organization, operationalGroups,
     taskForces, contacts, midwayIntel, events: game.events[side], results,
+    ...(capabilities.coordination && { coordinated: game.coordinated }),
     chat: snapshot.chat.map(({ seq, side, at, text }) => ({ seq, side, at, text }))
   });
 }
 
-// Do not forward service actions, local controls or future planner intents
+// Do not forward service actions, local controls or uncommitted drafts
 // through /orden. The room still checks phase, ownership and all arguments.
 function supportsMidwayCommand({ capabilities, speeds }, cmd) {
   switch (cmd?.kind) {
@@ -30,6 +31,7 @@ function supportsMidwayCommand({ capabilities, speeds }, cmd) {
     case "taskForce": return capabilities.taskForce;
     case "flightProfile": return capabilities.flightProfile;
     case "launchPriority": return capabilities.missions;
+    case "coordinate": case "coordDecision": return capabilities.coordination;
     case "speed": return speeds.includes(cmd.speed);
     case "order": {
       const { kind, payload, requiresStrike, route } = cmd.order ?? {};

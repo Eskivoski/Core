@@ -202,27 +202,38 @@ function validCoordination(room, engine) {
   const s = room.state;
   const plans = s.coordinated ?? [];
   if (!Array.isArray(plans) || plans.length > Object.keys(s.flights).length / 2) return false;
-  const pending = new Map(), issued = new Set(), members = new Set();
+  const pending = new Map(), issued = new Set(), members = new Set(), released = new Map();
   const limit = s.demo ? engine.DEMO_LIMIT : engine.LIMIT;
   const clock = t => Number.isFinite(t) && t >= 0 && t < limit && Number.isInteger(t * 4);
   const point = p => Number.isFinite(p?.x) && Number.isFinite(p?.y) && engine.inMap(p);
   for (const entry of s.audit) {
     if (entry?.kind === "coordinate") {
       const p = entry.plan;
-      if (!isRecord(p) || p.side !== entry.side || issued.has(p.id) || !clock(entry.time) ||
-          entry.time > s.time || !clock(p.deadline) || p.awaiting !== false) return false;
+      if (!isRecord(p) || !sides.includes(p.side) || p.side !== entry.side || issued.has(p.id) ||
+          !Number.isSafeInteger(p.wave) || p.wave < 1 || !Number.isSafeInteger(s.nextWave?.[p.side]) ||
+          p.wave >= s.nextWave[p.side] || p.id !== p.side + "-" + p.wave ||
+          !clock(entry.time) || entry.time > s.time || !clock(p.deadline) || p.awaiting !== false ||
+          !Array.isArray(p.ids) || p.ids.length < 2 || p.ids.length > 100) return false;
       issued.add(p.id);
       pending.set(p.id, { ...entry, plan: { ...p } });
     } else if (entry?.kind === "coordination") {
       const order = pending.get(entry.id);
-      if (!order || order.side !== entry.side || entry.time < order.time || entry.time > s.time) return false;
+      if (!order || order.side !== entry.side || !Number.isFinite(entry.time) ||
+          entry.time < order.time || entry.time > s.time) return false;
       if (entry.decision === "wait") {
         const start = room.mode === "pvp" ? order.plan.deadline : entry.time;
         if (!clock(entry.time) || entry.time < order.plan.meetAt || !clock(entry.deadline) ||
+            (room.mode === "pvp" ? entry.time >= start : entry.time < order.plan.deadline) ||
             entry.deadline !== start + 5 || entry.deadline <= order.plan.deadline) return false;
         order.plan.deadline = entry.deadline;
-      } else if (["proceed", "cancel"].includes(entry.decision)) pending.delete(entry.id);
-      else return false;
+      } else {
+        const { launched } = entry;
+        if (!["proceed", "cancel"].includes(entry.decision) || !Array.isArray(launched) ||
+            (entry.decision === "proceed") !== (launched.length > 0) ||
+            new Set(launched).size !== launched.length || !launched.every(id => order.plan.ids.includes(id))) return false;
+        if (launched.length) released.set(entry.id, { wave: order.plan.wave, launched });
+        pending.delete(entry.id);
+      }
     }
   }
   if (pending.size !== plans.length) return false;
@@ -232,15 +243,12 @@ function validCoordination(room, engine) {
     if (!order || !isRecord(p) || !isDeepStrictEqual({ ...p, awaiting: false }, order.plan) ||
         s.phase !== "play" || !sides.includes(p.side) ||
         (solo ? p.side !== room.hostSide || s.computerSide !== engine.other(p.side) : s.computerSide != null) ||
-        !Number.isSafeInteger(p.wave) || p.wave < 1 || !Number.isSafeInteger(s.nextWave?.[p.side]) ||
-        p.wave >= s.nextWave[p.side] || p.id !== p.side + "-" + p.wave ||
         !point(p.point) || !Array.isArray(p.route) || p.route.length > 31 || ![...p.route].every(point) ||
         !clock(p.meetAt) || p.meetAt < order.time || p.meetAt > p.deadline ||
         !["proceed", "cancel"].includes(p.fallback) || typeof p.awaiting !== "boolean" ||
         (p.awaiting ? !solo || !room.paused || s.time < p.deadline : s.time >= p.deadline) ||
         typeof p.target !== "string" || (p.target === "midway" ? p.side !== "jp" :
           s.bases[p.target]?.side !== engine.other(p.side) || engine.contactFor(s, p.side, p.target)?.kind !== "naval") ||
-        !Array.isArray(p.ids) || p.ids.length < 2 || p.ids.length > 100 ||
         !Array.isArray(order.launches) || order.launches.length !== p.ids.length) return false;
     pending.delete(p.id);
     for (const [i, id] of p.ids.entries()) {
@@ -260,9 +268,17 @@ function validCoordination(room, engine) {
             !isDeepStrictEqual(g.elements[0].posOrder, p.point)))) return false;
     }
   }
-  return Object.values(s.flights).every(g =>
-    (!g.order?.coordination || members.has(g.id)) &&
-    g.elements.every(e => e.kind !== "rendezvous" || e.status !== "air" || g.order?.coordination));
+  return Object.values(s.flights).every(g => {
+    const o = g.order;
+    if (o?.coordinatedWave !== undefined) {
+      const wave = released.get(o.coordinatedWave);
+      if (!wave?.launched.includes(g.id) || g.state !== "air" ||
+          (engine.TYPES[g.type].fighter ? o.kind !== "escort" || o.escortPackage !== wave.wave :
+            o.kind !== "attack" || g.package !== wave.wave)) return false;
+    }
+    if ((o?.coordination !== undefined || o?.launchAt !== undefined) && !members.has(g.id)) return false;
+    return g.elements.every(e => e.kind !== "rendezvous" || e.status !== "air" || o?.coordination);
+  });
 }
 
 function validHistory(history, state, deployment, retired, engine) {

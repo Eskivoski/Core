@@ -2225,7 +2225,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         resolveCoordination(s, plan, "cancel");
         continue;
       }
-      if (s.time < plan.meetAt) continue;
+      // v.07 releases a complete assembly as soon as the last member
+      // enters the radius. The appointment opens the incomplete PvP window.
       if (present.length === plan.ids.length && resolveCoordination(s, plan, "proceed", true)) continue;
       if (s.time < plan.deadline || plan.awaiting) continue;
       log(s, plan.side, "evCoordDeadline", plan.wave, plan.ids.length - present.length).position = copy(plan.point);
@@ -2580,6 +2581,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   function loseParkedAircraft(s, b) {
     for (const parked of Object.values(s.flights)) {
       if (parked.base === b.id && parked.state !== "air" && parked.state !== "lost") {
+        if (coordination && parked.order?.coordination) parked.package = null;
         parked.count = 0; parked.state = "lost"; parked.order = null;
         reportFlightLoss(s, parked);
       } else if (parked.state === "air" && parked.count) {
@@ -3436,6 +3438,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     g.transferDestination = null;
     if (distanceFuel && survivors.length) g.maxSpeed = false;
     if (!survivors.length) {
+      if (coordination && (g.order?.coordination || g.order?.coordinatedWave)) g.package = null;
       g.state = "lost"; g.order = null; return;
     }
     const byBase = new Map();

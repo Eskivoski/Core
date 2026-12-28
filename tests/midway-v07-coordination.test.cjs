@@ -132,12 +132,12 @@ for (const reversed of [false, true]) {
     assert.equal(M.setLaunchPriority(s, "jp", leader), false);
     assert.deepEqual(M.retargetWave(s, "jp", leader, "midway"), []);
     const launches = new Map();
-    while (s.time < plan.meetAt) {
+    while (s.coordinated.length && s.time < plan.meetAt) {
       M.tick(s);
       for (const id of ids) {
         const g = s.flights[id];
         if (g.state === "air" && !launches.has(id)) launches.set(id, s.time);
-        if (s.time < plan.meetAt && g.elements.length) assert.equal(g.elements[0].kind, "rendezvous");
+        if (s.coordinated.length && g.elements.length) assert.equal(g.elements[0].kind, "rendezvous");
       }
     }
     assert.equal(s.coordinated.length, 0);
@@ -188,7 +188,7 @@ test("rendezvous boundary is inclusive and excludes returning, engaged, lost and
   assert.equal(M.resolveCoordination(s, plan, "proceed"), false);
 });
 
-test("a repaired carrier and ground service set the earliest departure and a later closure delays it", () => {
+test("a repaired carrier and ground service set the earliest departure", () => {
   const s = game(), g = s.flights[second];
   Object.assign(s.bases.kaga, { deck: 35, disabledUntil: 3.125 });
   Object.assign(g, { state: "service", serviceRemaining: 25 });
@@ -345,7 +345,7 @@ test("the end of play and immediate cancellation clear all outstanding orders", 
 test("recovery before launch, on approach and after release gives the same state and one decision", () => {
   const s = game(), plan = commit(s, planFor([escort, leader, second]));
   const checkpoints = [];
-  for (const time of [0, 5, plan.meetAt - .25, plan.meetAt, plan.meetAt + 5]) {
+  for (const time of [0, 5, plan.meetAt - 3, plan.meetAt, plan.meetAt + 5]) {
     advance(s, time);
     const room = saved(s);
     restore(room);
@@ -385,4 +385,72 @@ test("corrupt, orphaned and resurrected plans are rejected before binding a rand
     assert.throws(() => restore(room), /Invalid coordinated strike/);
     assert.equal(room.state.rng, undefined);
   }
+});
+
+test("the onward route reaches Midway once per bomber and all surviving groups return to service", () => {
+  const s = M.create({ human: "jp" });
+  s.randomState = 1642;
+  M.start(s);
+  const { x, y } = s.bases.akagi.pos;
+  const request = { ...planFor([escort, leader, second]), point: { x: x + 12, y },
+    route: [{ x: 90, y: 95 }, { x: 120, y: 115 }] };
+  commit(s, request);
+  advance(s, 45);
+  for (const id of [leader, second]) assert.equal(s.flights[id].elements[0].route.length, 1);
+  advance(s, 200);
+  assert.deepEqual(s.audit.filter(a => a.kind === "strike").map(a => [a.unit, a.target]),
+    [[leader, "midway"], [second, "midway"]]);
+  for (const id of request.ids) {
+    const g = s.flights[id];
+    assert.equal(g.sorties, 1);
+    assert.ok(g.count > 0);
+    assert.equal(g.base, g.home);
+    assert.equal(g.state, "ready");
+    assert.equal(g.order, null);
+    assert.equal(g.package, null);
+  }
+  restore(saved(s));
+});
+
+test("return estimates share spare capacity, including during a hold after the departure decks are lost", () => {
+  const s = game(true);
+  const third = "hiryu-val-1";
+  const plan = commit(s, planFor([leader, second, third]));
+  s.bases.hiryu.disabledUntil = 180;
+  advance(s, plan.deadline);
+  assert.deepEqual(M.coordinationStatus(s, plan).present, [leader, second]);
+  assert.ok(M.coordinationStatus(s, plan).canWait);
+  // Soryu has room for 13 aircraft. Either nine-aircraft group fits alone.
+  s.bases.kaga.hp = s.bases.akagi.hp = 0;
+  assert.equal(M.carrierCapacity(s.bases.soryu) - M.aboard(s, s.bases.soryu), 13);
+  assert.equal(M.coordinationStatus(s, plan).canWait, false);
+  assert.equal(M.resolveCoordination(s, plan, "wait"), false);
+  s.bases.kaga.hp = 100;
+  assert.ok(M.coordinationStatus(s, plan).canWait);
+});
+
+test("demo uses its own limit and cannot extend to or beyond the last minute", () => {
+  const s = M.create({ human: "jp", demo: true, computerSide: "us" });
+  s.phase = "play";
+  s.nextAI = 500;
+  s.time = M.DEMO_LIMIT - 20;
+  const near = pos(190);
+  s.bases.akagi.pos = s.bases.kaga.pos = near;
+  const draft = { ...planFor(), route: [], point: near, meetAt: 350, deadline: 355 };
+  assert.equal(M.coordinatedForecast(s, "jp", { ...draft, deadline: M.DEMO_LIMIT }), null);
+  const plan = commit(s, draft);
+  M.cancelOrder(s.flights[second]);
+  advance(s, plan.deadline);
+  assert.equal(M.resolveCoordination(s, plan, "wait"), false);
+  assert.ok(M.resolveCoordination(s, plan, "cancel"));
+});
+
+test("released escort bindings must refer to the committed wave on recovery", () => {
+  const s = game();
+  const plan = commit(s, planFor([leader, second, escort]));
+  advance(s, plan.meetAt);
+  const room = saved(s);
+  restore(structuredClone(room));
+  room.state.flights[escort].order.escortPackage++;
+  assert.throws(() => restore(room), /Invalid coordinated strike/);
 });

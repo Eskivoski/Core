@@ -262,3 +262,65 @@ test("simultaneous solo decisions keep the clock stopped until both have been re
   assert.equal(last.result.paused, false);
   assert.equal((await advance(1)).game.time, first.deadline + 1);
 });
+
+test("the capability-gated board transport retries one lost decision response with the same command", async t => {
+  const { server, jp, read, saved } = await room(t, "pvp");
+  const source = fs.readFileSync(require.resolve("../interface/web/room-transport.js"), "utf8");
+  const initial = await read();
+  let model;
+  const attempts = [];
+  const create = runInNewContext(source + "\ncreateMidwayRoomTransport", {
+    crypto: { randomUUID }, AbortSignal, structuredClone, setTimeout() {},
+    async fetch(url, opts) {
+      const response = await fetch(server.origin + url, { ...opts, headers: { ...opts.headers, Cookie: jp } });
+      const input = JSON.parse(opts.body);
+      if (input.cmd.kind === "coordDecision") {
+        attempts.push(input);
+        if (attempts.length === 1) {
+          await response.json();
+          throw new Error("Response lost after commit");
+        }
+      }
+      return response;
+    }
+  });
+  const transport = create({ basePath: "/pilot", roomId: initial.roomId, identity: initial, preview: M.previewBoard }, {
+    snapshot() {}, boardSnapshot(value) { model = value; }, commandStarted() {}, commandFinished() {}, chatReady() {}
+  });
+  await transport.enterBoard(initial);
+  const request = draft(initial.game);
+  const { board } = transport;
+  const { rows, meetAt, deadline } = board.preview(request);
+  const scheduled = await board.command(model, { ...request, meetAt, deadline, launches: rows.map(r => r.launchAt) });
+  assert.equal(scheduled.status, "accepted");
+  assert.deepEqual(model.coordinated.map(p => p.id), ["jp-1"]);
+  assert.equal(model.coordinated[0].fallback, "proceed");
+  const receipt = await board.command(model, { kind: "coordDecision", plan: "jp-1", deadline, decision: "cancel" });
+  assert.equal(receipt.status, "accepted");
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[0], attempts[1]);
+  assert.deepEqual(model.coordinated, []);
+  assert.equal(saved().state.audit.filter(a => a.kind === "coordination").length, 1);
+  transport.stop();
+});
+
+test("the complete wave releases on physical assembly, including deliberately early launch edits", () => {
+  for (const early of [false, true]) {
+    const times = [];
+    for (const engine of [reference, M]) {
+      const s = engine.create({ human: "jp", computerSide: "us" });
+      s.randomState = 1642;
+      engine.start(s);
+      const request = draft(s);
+      request.ids.push("akagi-zero-1");
+      if (early) Object.assign(request, { meetAt: 29, launches: Object.fromEntries(request.ids.map(id => [id, 7])) });
+      assert.ok(engine.scheduleCoordinated(s, "jp", request));
+      const [plan] = s.coordinated;
+      while (s.coordinated.length && s.time < plan.meetAt) engine.tick(s);
+      assert.ok(s.time < plan.meetAt);
+      assert.ok(request.ids.every(id => s.flights[id].order.coordinatedWave === plan.id));
+      times.push(s.time);
+    }
+    assert.deepEqual(times, early ? [21.25, 21.25] : [21, 21]);
+  }
+});
