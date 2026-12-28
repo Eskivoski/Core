@@ -129,7 +129,22 @@ main {
   flex: none;
 }
 .map-viewport { position: relative; min-width: 0 }
-canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100% }
+canvas { touch-action: none; display: block; position: absolute; inset: 0; width: 100%; height: 100% }
+canvas.panning { cursor: grabbing }
+canvas.placing-note, canvas.aiming { cursor: crosshair }
+#note-editor, #note-card {
+  position: absolute;
+  width: min(18rem, 100% - 8px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: .82rem;
+}
+#note-editor { inset: 4px; height: fit-content; max-height: calc(100% - 8px); margin: auto }
+#note-input { width: 100%; margin-block: .4rem; resize: vertical; font: inherit }
+#note-text { white-space: pre-wrap; margin-block: .4rem }
+#note-list { display: grid; gap: .25rem; margin-block-start: .3rem }
+#note-card button, #note-editor button, #map-actions button { padding: .35rem; font-size: .8rem }
+#map-actions:empty { display: none }
 .aircraft-guide, .map-tool-buttons, #unit-actions { display: flex; flex-direction: column; gap: .3rem }
 .aircraft-guide {
   padding: .3rem;
