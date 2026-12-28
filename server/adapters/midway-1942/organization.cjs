@@ -36,6 +36,7 @@ function available(context, room, side) {
   const space = new Map(bases.map(b => [b.id, engine.carrierCapacity(b) - engine.aboard(s, b)]));
   const ready = Object.values(s.flights).filter(g => {
     const entry = eligible.get(entryOf(g));
+    if (engine.coordination && s.coordinated?.some(plan => plan.ids.includes(g.id))) return false;
     return entry?.side === side && g.side === side && g.type === entry.type && g.origin === entry.origin &&
       !g.name.diverted && g.base === g.home && bases.some(b => b.id === g.base) &&
       g.state === "ready" && !g.order && !g.transferDestination && !g.elements.length && g.package == null &&
