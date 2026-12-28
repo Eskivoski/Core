@@ -1,3 +1,4 @@
+import { previewOrders } from "./order-plans.js";
 import { createBoard } from "./board.js";
 import { createRoomControls } from "./room-controls.js";
 import { lobby, localize } from "./lobby.js";
@@ -59,7 +60,7 @@ function start() {
   const redraw = () => controls?.render();
   const transport = createMidwayRoomTransport({
     basePath: base, roomId, identity: MidwayIdentity, boundRoomId: MidwayRoomId,
-    controlView, installed, preview: Midway.previewBoard
+    controlView, installed, preview: (seat, draft) => previewOrders(Midway, seat, draft)
   }, {
     snapshot: state => dialogs.snapshot(state),
     boardSnapshot(model, change) {
@@ -149,7 +150,7 @@ function start() {
           newGame: () => dialogs.newGame(newPath)
         });
         view = await createBoard(base + "/midway-v07-assets/", {
-          chartPort: transport.board, definition: MidwayUnitConfiguration
+          chartPort: { ...transport.board, active: dialogs.active }, definition: MidwayUnitConfiguration
         });
         view.bindRoomControls(controls);
       }

@@ -442,7 +442,7 @@ function hoverLabel(ctx, sprite, t, title, ui, groups, active) {
 
 export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
   const { map, bases, flights, side, phase } = model;
-  const { measure, patrols, drag, search, tracks, stacks, hovering, interactive, title } = overlay;
+  const { measure, patrols, drag, tracks, stacks, hovering, interactive, title } = overlay;
   const { ui } = assets.palette;
   const { width, height, scale } = t;
   const w = Math.round(width * devicePixelRatio), h = Math.round(height * devicePixelRatio);
@@ -456,10 +456,14 @@ export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
   const marker = Math.min(1.2, Math.max(.83, width / 900));
   frame(ctx, t, map, anchor, ink);
   if (phase === "setup" && model.zone) sector(ctx, t, model, anchor, patrols.values().next().value, ui);
-  if (search) {
-    for (const path of [search.left, search.right, ...search.tracks]) {
-      line(ctx, [search.center[0], ...path].map(t.to), ui[side], [4, 4]);
-    }
+  for (const { points, draft } of overlay.paths ?? []) {
+    if (points.length < 2) continue;
+    line(ctx, points.map(t.to), ui[side], draft ? [6, 3] : []);
+    for (const point of points.slice(1)) ring(ctx, t.to(point), 3, ink);
+  }
+  for (const search of [overlay.search, ...(overlay.searches ?? [])].filter(Boolean)) {
+    for (const path of [search.left, search.right]) line(ctx, [search.center[0], ...path].map(t.to), ui[side], [4, 4]);
+    search.tracks.forEach((path, i) => line(ctx, [search.starts?.[i] ?? search.center[0], ...path].map(t.to), ui[side], [4, 4]));
     line(ctx, search.center.map(t.to), ui[side]);
     for (const point of search.center.slice(1)) ring(ctx, t.to(point), 3, ink);
   }

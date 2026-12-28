@@ -60,7 +60,8 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
   const ownBases = () => Object.values(model.bases).filter(b => b.side === model.side);
   const flights = () => Object.values(model.flights);
   const entries = () => [...ownBases(), ...flights(), ...tracks.contacts];
-  const current = () => entries().filter(unit => selected.has(unit.id));
+  const current = () => [...selected].map(id =>
+    model.flights[id] ?? model.bases[id] ?? tracks.contacts.find(c => c.id === id)).filter(Boolean);
 
   function icon(type) {
     const symbol = resolveIcon(assets, type);
@@ -159,19 +160,35 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
     byId("chat-preview").textContent = list.lastElementChild?.textContent ?? tr("chatEmpty");
   }
 
+  function choose(unit, shift, toggle) {
+    if (chart.target(unit)) return;
+    const contact = model.contacts.includes(unit);
+    const first = current()[0];
+    const multi = model.phase !== "setup" && !contact && (shift || byId("multi").checked) &&
+      first?.side === model.side && !!first.type === !!unit.type &&
+      (unit.type || (!first.island && !unit.island && first.hp > 0 && unit.hp > 0));
+    const remove = (toggle || multi) && selected.has(unit.id);
+    if (!multi) selected.clear();
+    if (remove) selected.delete(unit.id);
+    else selected.add(unit.id);
+    if (unit.base) expanded.add(unit.base);
+    byId(contact ? "tab-contacts" : "tab-units").click();
+    if (toggle) selection();
+    else roster();
+  }
+
   const chart = createChart({
     byId, listen, model: () => model, selected, time, tr, assets, profile, port: chartPort,
     tracks: () => tracks, title, icon,
-    select(unit, shift) {
-      const contact = model.contacts.includes(unit);
-      const multi = model.phase !== "setup" && !contact && (shift || byId("multi").checked);
-      if (!multi || model.contacts.some(c => selected.has(c.id))) selected.clear();
-      if (multi && selected.has(unit.id)) selected.delete(unit.id);
-      else selected.add(unit.id);
-      if (unit.base) expanded.add(unit.base);
-      byId(contact ? "tab-contacts" : "tab-units").click();
-      roster();
-    }
+    current, node, name,
+    finishSelection() {
+      const first = selected.values().next().value;
+      selected.clear();
+      if (first) selected.add(first);
+      byId("multi").checked = false;
+      selection();
+    },
+    select: (unit, shift) => choose(unit, shift, false)
   });
 
   function selection() {
@@ -179,7 +196,7 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
     byId("selection-detail").textContent = units.map(title).join(" · ");
     byId("close-selection").hidden = !units.length;
     for (const row of all("[data-unit]")) row.setAttribute("aria-pressed", selected.has(row.dataset.unit));
-    chart.sync(units.find(unit => unit.id === selected.values().next().value));
+    chart.sync(units[0]);
   }
 
   function unitButton(unit, kind, detail) {
@@ -211,14 +228,7 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
     const copy = node("span");
     copy.append(node("strong", title(unit)), node("small", detail));
     button.append(card, copy);
-    button.onclick = event => {
-      const wasSelected = selected.has(unit.id);
-      if (model.phase === "setup" || (!byId("multi").checked && !event.shiftKey) || kind === "contact" ||
-          model.contacts.some(c => selected.has(c.id))) selected.clear();
-      if (wasSelected) selected.delete(unit.id);
-      else selected.add(unit.id);
-      selection();
-    };
+    button.onclick = event => choose(unit, event.shiftKey, true);
     return button;
   }
 
