@@ -5,6 +5,7 @@ const { planFormationRoute } = require("../../../engine/modules/aeronaval/format
 
 const { definitionFor } = require("../../room-format.cjs");
 const { sides } = require("./content.cjs");
+const { navalReserve } = require("./computer.cjs");
 const grouping = require("./operational-groups.cjs");
 
 // IC 004 and the unversioned pilot predate the fingerprint. Pin the verified
@@ -75,6 +76,8 @@ function validDeckLoads(state, engine, deployment, organized) {
           g.origin !== parent.origin || g.type !== parent.type) return false;
     }
     remaining.set(entry, remaining.get(entry) - g.initial);
+    if (Object.hasOwn(g, "navalReadyAt") && (state.computerSide !== "jp" || !navalReserve(g) ||
+        g.state !== "ready" || g.order || !nonnegative(g.navalReadyAt) || g.navalReadyAt > state.time + 6)) return false;
     if (g.state === "launching" && (!g.order || !nonnegative(g.launchReadyAt) || g.until < g.launchReadyAt)) return false;
     if (g.state !== "air" && g.state !== "lost") {
       if (g.elements.length || !nonnegative(g.until) || state.bases[g.base].hp <= 0 ||
