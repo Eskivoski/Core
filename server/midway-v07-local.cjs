@@ -8,7 +8,8 @@ const path = require("node:path");
 function loadBoard(installed) {
   const read = name => fs.readFileSync(path.join(__dirname, "../interface/web/v07", name), "utf8");
   const files = new Map();
-  const chartModules = ["camera.js", "map-events.js", "notes.js", "deployment.js", "stacks.js", "orders.js", "order-plans.js"]
+  const chartModules = ["camera.js", "map-events.js", "notes.js", "deployment.js", "stacks.js", "orders.js", "order-plans.js",
+    "planner.js", "planner-labels.js", "planner.css"]
     .filter(name => fs.existsSync(path.join(__dirname, "../interface/web/v07", name)));
   for (const name of [...chartModules, "board.css", "board.js", "cards.js", "chart.js", "labels.js",
     "reports.js", "communications.js", "report-labels.js",

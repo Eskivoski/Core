@@ -65,7 +65,7 @@ export function createRoomControls({ board, newGame, switchGame, available }) {
     $("reset").textContent = tr("newGame");
     games.textContent = tr("accountGames");
     enable(games, active);
-    const canPause = active && phase === "play" && rivalConnected;
+    const canPause = active && phase === "play" && rivalConnected && !next.coordinated?.some(p => p.awaiting);
     enable($("pause"), canPause);
     $("pause").textContent = !pvp ? label(paused ? "resume" : "pause") : own ? tr("onlineWithdraw") :
       pauseVote ? tr(paused ? "onlineAcceptResume" : "onlineAcceptPause") :

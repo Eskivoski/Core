@@ -1,6 +1,9 @@
+import { plannerLabels } from "./planner-labels.js";
+
 // Shell labels and the event vocabulary of the M07-03 seat fixtures.
 export const languages = ["en", "es", "de", "zh-CN", "pt-BR"];
 export const labels = {
+  ...plannerLabels,
   deploy: ["Place ship", "Situar buque", "Schiff platzieren", "部署舰船", "Posicionar navio"],
   navalTarget: ["Select a naval contact", "Elige un contacto naval", "Schiffskontakt wählen", "选择海上接触目标", "Escolha um contato naval"],
   attackRoute: ["Plot attack route", "Trazar ruta de ataque", "Angriffsroute planen", "规划攻击航线", "Traçar rota de ataque"],
