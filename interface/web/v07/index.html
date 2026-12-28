@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Midway Dec 27 v.07</title>
+  <link rel="stylesheet" href="board.css">
+  <script type="module" src="board.js"></script>
+</head>
+<body hidden>
+<header>
+  <div><h1 data-text="headingTitle"></h1><p class="kicker">Midway Dec 27 v.07</p></div>
+  <div class="strip">
+    <time id="clock" data-label="gameTime"></time>
+    <button id="previous" data-label="previous" aria-controls="toolbar" hidden>‹</button>
+    <div id="toolbar" class="toolbar">
+      <button id="pause" aria-disabled="true" data-text="pause"></button>
+      <label for="speed" data-text="speed"></label>
+      <select id="speed" aria-disabled="true"></select>
+      <button id="detection-alarm" data-text="detectionAlarm" aria-pressed="false" aria-disabled="true"></button>
+      <button id="open-controls" data-text="controls" aria-haspopup="dialog"></button>
+      <button id="open-help" data-text="help" aria-haspopup="dialog"></button>
+      <select id="language" data-label="language">
+        <option value="es" lang="es">Español</option>
+        <option value="en" lang="en" selected>English</option>
+        <option value="de" lang="de">Deutsch</option>
+        <option value="zh-CN" lang="zh-CN">简体中文</option>
+        <option value="pt-BR" lang="pt-BR">Português do Brasil</option>
+      </select>
+      <button id="import-replay" data-text="importReplay" aria-disabled="true"></button>
+      <button id="reset" data-text="reset" aria-disabled="true"></button>
+      <button id="save-game" data-text="saveGame" aria-disabled="true"></button>
+      <button id="load-game" data-text="loadGame" aria-disabled="true"></button>
+    </div>
+    <button id="next" data-label="next" aria-controls="toolbar" hidden>›</button>
+  </div>
+</header>
+<main id="game-area">
+  <aside class="orders-pane" data-label="ordersPane">
+    <section class="box" id="setup">
+      <div><h2 data-text="deployment"></h2><p class="small" data-text="setupHint"></p></div>
+      <div class="controls">
+        <select id="side" data-label="side" aria-disabled="true"></select>
+        <button id="start" class="primary" data-text="start" aria-disabled="true"></button>
+      </div>
+    </section>
+    <section id="end" class="box" hidden>
+      <h2 id="result"></h2>
+      <div class="controls">
+        <button id="export-replay" data-text="exportReplay" aria-disabled="true"></button>
+        <button id="save-final-game" data-text="saveGame" aria-disabled="true"></button>
+        <button id="replay-toggle" class="primary" data-text="replayOpen" aria-disabled="true"></button>
+      </div>
+    </section>
+    <section class="box report" id="pane-log" aria-labelledby="report-title">
+      <div class="report-heading">
+        <h2 id="report-title" data-text="reports"></h2>
+        <button id="toggle-report-filters" aria-controls="report-filters" aria-expanded="false">
+          <span data-text="reportFilters"></span> ⌄
+        </button>
+      </div>
+      <div id="report-filters" role="group" data-label="reportFilters" hidden>
+        <button data-tone="faction" data-text="reportOwn" data-label="reportOwnFull"></button>
+        <button data-tone="notice" data-text="reportEnemy" data-label="reportEnemyFull"></button>
+        <button data-tone="result" data-text="reportResults" data-label="reportResultsFull"></button>
+        <button data-tone="loss" data-text="reportLosses" data-label="reportLossesFull"></button>
+      </div>
+      <ol id="log" tabindex="0"></ol>
+    </section>
+    <section class="box map-key" data-label="mapKey">
+      <div class="legend">
+        <b data-faction="us"><span data-text="us"></span></b>
+        <b data-faction="jp"><span data-text="jp"></span></b>
+        <span data-text="selectionRing"></span>
+        <span class="dash" data-text="lastPosition"></span>
+        <span data-text="midwayVisible"></span>
+      </div>
+    </section>
+  </aside>
+  <section class="map-area" data-label="operationsMap">
+    <div class="map-shell">
+      <div class="map-head">
+        <span id="map-mode"></span>
+        <button id="center-map-unit" data-label="centerMapUnit" aria-disabled="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <circle cx="12" cy="12" r="6.5"/><path d="M12 2v3.5m0 13V22M2 12h3.5m13 0H22"/>
+          </svg>
+        </button>
+        <span class="small" data-text="distanceUnits"></span>
+        <div class="map-zoom-controls">
+          <button id="zoom-in" data-label="zoomIn">+</button>
+          <button id="zoom-out" data-label="zoomOut">−</button>
+          <button id="zoom-reset" data-text="resetZoom"></button>
+        </div>
+      </div>
+      <div class="chart-body">
+        <div class="map-viewport"><canvas id="map" role="img" data-label="mapAria"></canvas></div>
+        <aside class="aircraft-guide" data-label="mapTools">
+          <div class="map-tool-buttons">
+            <button id="toggle-aircraft-guide" data-label="aircraftGuide" aria-controls="aircraft-guide-list" aria-expanded="false"></button>
+            <button id="toggle-map-notes" data-label="mapNotes" aria-controls="map-notes" aria-expanded="false">▤</button>
+          </div>
+          <ul id="aircraft-guide-list" hidden></ul>
+          <section id="map-notes" hidden><button data-text="mapNotePlace" aria-disabled="true"></button></section>
+          <section id="unit-actions" class="box" data-label="orders">
+            <div class="selection-heading">
+              <h2 id="selection-title" data-text="ordersPane"></h2>
+              <button id="close-selection" data-label="closeSelection" hidden>×</button>
+            </div>
+            <p id="selection-detail" class="small"></p>
+            <div id="actions" class="controls"></div>
+          </section>
+        </aside>
+      </div>
+      <section id="map-chat" class="map-chat" data-label="chatTitle">
+        <div class="chat-bar">
+          <button id="chat-toggle" aria-controls="chat-panel" aria-expanded="false" data-text="chatTitle"></button>
+          <span id="chat-preview"></span>
+        </div>
+        <div id="chat-panel" hidden>
+          <ul id="chat-messages" role="log" tabindex="0" data-label="chatHistory"></ul>
+          <div class="chat-form">
+            <input id="chat-input" readonly maxlength="240" data-label="chatInput">
+            <button data-text="chatSend" aria-disabled="true"></button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </section>
+  <aside class="side box">
+    <div class="side-tabs" role="group" data-label="info">
+      <button id="tab-units" aria-controls="pane-units" aria-pressed="true" data-text="units"></button>
+      <button id="tab-contacts" aria-controls="pane-contacts" aria-pressed="false" data-text="contacts"></button>
+    </div>
+    <section id="pane-units" class="side-pane" data-label="units">
+      <label class="small"><input type="checkbox" id="multi"> <span data-text="multiSelect"></span></label>
+      <div id="fleet"></div>
+    </section>
+    <section id="pane-contacts" class="side-pane" data-label="contacts" hidden>
+      <div id="contacts"></div>
+    </section>
+  </aside>
+</main>
+<dialog aria-labelledby="dialog-title">
+  <form method="dialog"><h2 id="dialog-title"></h2><button autofocus data-text="closeReference"></button></form>
+  <p id="instructions"></p>
+</dialog>
+</body>
+</html>
