@@ -149,7 +149,12 @@ test("L01 boots only the inventory and Midway data, serving the lobby and enforc
   assert.equal((await request("", 308)).headers.get("location"), prefix + "/");
   const html = await (await request("/?scenarioId=midway-1942", 200)).text();
   const assets = [...html.matchAll(/(?:src|href)="\/play\/midway(\/[^"]+\.(?:js|ico))"/g)];
-  assert.equal(assets.length, 9);
+  assert.deepEqual(assets.map(([, url]) => url), [
+    "/favicon.ico", "/favicon.ico", "/text.js", "/interface.js", "/midway-configuration.js", "/unit-art.js",
+    "/flight-operations.js", "/aeronaval-engine.js", "/engine.js", "/room-transport.js", "/game.js"
+  ]);
+  await request("/v07/session.js", 404);
+  await request("/midway-v07-assets/manifest.json", 404);
   for (const [, route] of assets) {
     const source = await (await request(route, 200)).arrayBuffer();
     assert.ok(source.byteLength);

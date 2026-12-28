@@ -1,0 +1,163 @@
+import { createBoard } from "./board.js";
+import { createRoomControls } from "./room-controls.js";
+import { lobby, localize } from "./lobby.js";
+import { seatDialogs } from "./seat.js";
+
+const installed = document.body.dataset.installed === "true";
+const base = MidwayBasePath;
+const scenarioId = MidwayIdentity.scenario.id;
+const query = "?scenarioId=" + encodeURIComponent(scenarioId);
+const roomId = /^\/partida\/([a-f0-9]{24})$/.exec(location.pathname.slice(base.length))?.[1];
+const roomPath = id => base + "/partida/" + id + query;
+const bookmark = path => "#play=" + encodeURIComponent(path);
+const demo = location.pathname === base + "/demo";
+const embedded = window.frameElement?.hasAttribute("data-demo-frame") &&
+  (parent.location.hash.startsWith("#play=") || parent.location.hash === "#midway-demo");
+let link = (installed ? /^#(invite|return)=([a-f0-9]{64})$/ : /^#(invite)=([a-f0-9]{48})$/).exec(location.hash);
+
+if (installed && window === top && roomId && (!location.hash || link)) {
+  location.replace("/" + bookmark(roomPath(roomId)) + (link ? "&" + link[1] + "=" + link[2] : ""));
+} else {
+  start();
+}
+
+function start() {
+  let pendingLink = roomId && link ? { [link[1]]: link[2] } : null;
+  link = null;
+  if (roomId && location.hash) history.replaceState(null, "", roomPath(roomId));
+  if (roomId) window.addEventListener("hashchange", () => {
+    if (location.hash) location.reload();
+  });
+  const controlView = installed && roomId ? crypto.randomUUID() : null;
+  const myGames = () => { window.top.location.href = "/#my-games"; };
+  function navigate(path) {
+    if (embedded) parent.location.hash = bookmark(path);
+    else location.assign(path);
+  }
+
+  let view, dialogs, controls, newPath, admitted = false;
+  function dispose() {
+    transport.stop();
+    controls?.clear();
+    dialogs?.clear();
+    view?.destroy();
+    view = null;
+    document.body.hidden = true;
+  }
+  function closed(reason, retry) {
+    dispose();
+    if (retry) return location.reload();
+    if (installed && roomId && ["missing", "play_session_closed"].includes(reason)) return myGames();
+    if (reason === "play_session_closed") return navigate(newPath);
+    if (embedded) {
+      if (reason === "logout") parent.history.replaceState(null, "", "#scenarios-title");
+      return parent.location.reload();
+    }
+    if (reason === "session_expired") return location.reload();
+    location.replace(base + (reason === "logout" ? "/login" : "/") + query);
+  }
+  const redraw = () => controls?.render();
+  const transport = createMidwayRoomTransport({
+    basePath: base, roomId, identity: MidwayIdentity, boundRoomId: MidwayRoomId,
+    controlView, installed, preview: Midway.previewBoard
+  }, {
+    snapshot: state => dialogs.snapshot(state),
+    boardSnapshot(model, change) {
+      if (change.newEpoch) controls.clear();
+      if (change.changed) view.boardSnapshot(model);
+      else controls.render(model);
+    },
+    closed, navigate, commandStarted: redraw, commandFinished: redraw, disconnected: redraw,
+    sessionPending: (...args) => dialogs.sessionPending(...args),
+    sessionFailed: () => dialogs.sessionFailed(),
+    controlConflict: payload => dialogs.controlConflict(payload),
+    // M07-22 owns the chat editor. The projected window is read-only here.
+    chatMessage() {}, chatReady() {}
+  });
+  const { request, api, leavePrivateView } = transport;
+  async function games() {
+    const list = await request(base + "/api/partidas").catch(() => null);
+    if (list?.status === 401) return leavePrivateView();
+    if (!list?.ok) return null;
+    return list.data.games.filter(game => game.scenario?.id === scenarioId && /^[a-f0-9]{24}$/.test(game.id));
+  }
+  localize(MidwayText.getLanguage());
+  const home = lobby({ transport, connect, roomId, roomPath, navigate, games, demo });
+  if (roomId) {
+    dialogs = seatDialogs({ installed, roomId, roomPath, games, navigate, myGames, transport, enter, redraw, dispose });
+    window.addEventListener("pagehide", () => {
+      if (controlView && admitted && !transport.leaving) {
+        request(api + "/release-control", {}, { keepalive: true }).catch(() => {});
+      }
+      dispose();
+    });
+  }
+  window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+
+  async function enter(snapshot) {
+    pendingLink = null;
+    // Admission may have used public sign-in assets. Rebind the saved scenario
+    // and both format versions before presenting any seat data.
+    if (!MidwayRoomId) return location.replace(roomPath(roomId));
+    admitted = true;
+    document.getElementById("language").value = MidwayText.getLanguage();
+    document.getElementById("online-lobby").remove();
+    document.body.classList.remove("lobby");
+    await transport.enterBoard(snapshot);
+  }
+
+  async function join() {
+    const entry = { enterControl: true };
+    const read = () => request(api + "/estado", undefined, entry);
+    let result = pendingLink ? await request(api + "/entrar", pendingLink, { enterControl: Boolean(MidwayRoomId) })
+      : await read();
+    if (pendingLink && controlView && result.ok && MidwayRoomId) result = await read();
+    if (result.data.error === "play_session_closed") {
+      if (transport.hasPendingRenewal) return leavePrivateView("play_session_closed");
+      result = await request(api + "/entrar", {});
+    }
+    if (result.status === 401 && !pendingLink) {
+      for (const previous of MidwayPreviousBasePaths) {
+        const migration = await request(previous + "/api/partida/" + roomId + "/migrar",
+          { prepare: transport.hasViewTag }).catch(() => null);
+        if (!migration?.ok) continue;
+        if (migration.status === 202 && !(await request(api + "/migrar", {})).ok) continue;
+        result = await read();
+        if (result.status !== 401) break;
+      }
+    }
+    if (result.ok) return enter(result.data);
+    home.status(result.status === 401 ? "onlineNoSeat" : result.data.error === "access" ? "accountRoomDenied" :
+      result.data.error === "invitation_limit" ? "onlineInvitationLimit" :
+      result.data.error === "invitation_scenario" ? "onlineInvitationScenario" :
+      pendingLink?.return ? "returnDenied" : pendingLink && result.status === 403 ? "onlineLinkInvalid" : "onlineUnavailable");
+  }
+
+  async function connect() {
+    try {
+      const result = await request(base + "/api/access");
+      if (!result.ok || result.data.scenarioId !== scenarioId) throw new Error("Scenario access unavailable");
+      const access = result.data;
+      newPath = base + (access.modes.length === 1 && access.modes[0] === "demo" ? "/demo" : "/") + query;
+      await home.show(access, !access.signedIn ? pendingLink?.return ? "returnSignIn" :
+        pendingLink ? "invitationSignIn" : "signInToPlay" : roomId ? "onlineConnecting" : "");
+      if (!roomId || !access.signedIn || transport.leaving) return;
+      if (MidwayRoomId) {
+        controls = createRoomControls({
+          board: transport.board, available: () => ({ active: dialogs.active(), connected: transport.connected }),
+          switchGame: installed ? dialogs.switchGame : null,
+          newGame: () => dialogs.newGame(newPath)
+        });
+        view = await createBoard(base + "/midway-v07-assets/", { chartPort: transport.board });
+        view.bindRoomControls(controls);
+      }
+      await join();
+    } catch {
+      if (!transport.leaving) {
+        if (admitted) leavePrivateView();
+        else home.status("onlineUnavailable");
+      }
+    }
+  }
+  connect();
+}

@@ -1,0 +1,21 @@
+body.lobby { display: block; height: auto; overflow: auto }
+.lobby > header, .lobby > main { display: none }
+#online-lobby { width: min(38rem, 96%); margin: 2rem auto; padding: 1.2rem }
+.lobby-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem }
+#online-lobby form, #my-games, #home-link, #invitation, #switch-list li, dialog p, dialog .controls { margin-top: .65rem }
+#online-lobby form { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .6rem }
+#online-lobby input { padding: .45rem }
+#online-lobby button, #my-games-list a { grid-column: 1 / -1; display: block; padding: .65rem }
+#lobby-status:not(:empty), #mode-hint { margin-block: .65rem }
+#home-link { display: inline-block }
+a { color: var(--teal) }
+button:disabled, select:disabled { opacity: .7; cursor: default }
+#room-status { margin: 0; color: var(--gold); font-size: .85rem; grid-column: 1 / -1 }
+#room-status:empty { display: none }
+#room-edition { overflow-wrap: anywhere }
+#play-session-time { color: var(--gold); font-variant-numeric: tabular-nums }
+#switch-list button { width: 100%; text-align: left }
+#invite-url { min-width: 0; width: 100%; padding: .4rem }
+@media (width < 420px) {
+  #online-lobby form { grid-template-columns: minmax(0, 1fr) }
+}

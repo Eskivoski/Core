@@ -15,8 +15,7 @@ const { openRoom } = require("./fixtures/g01/midway.cjs");
 const handle = /^c-[a-f0-9]{32}$/;
 const sides = ["us", "jp"];
 const definition = "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279";
-const script = fs.readFileSync(require.resolve("../interface/web/game.js"), "utf8")
-  .split("(function mountLegacyBoard()")[0];
+const script = fs.readFileSync(require.resolve("../interface/web/room-transport.js"), "utf8");
 const project = runInNewContext(script + "\nprojectMidwayBoard", { structuredClone });
 const envelope = ({ epoch, revision }, cmd) => ({ epoch, revision, cmd, id: randomUUID() });
 

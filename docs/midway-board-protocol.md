@@ -2,11 +2,11 @@
 
 [M07-03](https://github.com/Eskivoski/Coordination/issues/5) · [Action map](midway-board-actions.md) · [Service access](../server/README.md) · [Reproduction](../tests/midway-board-protocol.test.cjs)
 
-This is the boundary for the replacement presentation. The only mounted board is still E01. M07-16 owns the new shell. The interface below describes the current room rules, including recovered rooms. The v.07 HTML and the approved v.08 colors do not select a rules revision.
+This is the boundary for the replacement presentation. E01 remains the default. The [local session host](../interface/web/v07/session.js) uses the M07-16 shell for isolated testing. The interface below describes the current room rules, including recovered rooms. The v.07 HTML and the approved v.08 colors do not select a rules revision.
 
 ## Connect once per seat
 
-The room shell owns `createMidwayRoomTransport` in [game.js](../interface/web/game.js), account access, control transfers, invitations, session warnings, switching and authorized history. Keep its existing request and lifecycle callbacks. Supply `preview: Midway.previewBoard` from the public, room-matched preview library and a `view.boardSnapshot(model, change)` callback. The presentation receives only that callback's values and `transport.board`. For example, an editor can use the following flow.
+The room shell owns `createMidwayRoomTransport` in [room-transport.js](../interface/web/room-transport.js), account access, control transfers, invitations, session warnings, switching and authorized history. Keep its existing request and lifecycle callbacks. Supply `preview: Midway.previewBoard` from the public, room-matched preview library and a `view.boardSnapshot(model, change)` callback. The presentation receives only that callback's values and `transport.board`. For example, an editor can use the following flow.
 
 ```js
 // Keep the snapshot that opened the editor. A tick alone does not invalidate it.
