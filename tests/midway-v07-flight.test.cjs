@@ -139,8 +139,14 @@ test("formation speed and consumption rise when the limiting aircraft finishes c
 test("a transfer forecast projects both decks through preparation and spends fuel only in the air", () => {
   const s = game();
   const g = s.flights["enterprise-sbd-1"];
+  // Clear a patrol from the destination before measuring the moving transfer.
+  const patrol = s.flights["hornet-wildcat-1"];
+  assert.deepEqual(M.order(s, "us", [patrol.id], { kind: "patrol" }), [patrol.id]);
+  while (s.time < 7 && patrol.state !== "air") M.tick(s);
+  assert.equal(patrol.state, "air");
   s.bases.enterprise.route = [point(215)];
   Object.assign(s.bases.hornet, { pos: point(228), route: [point(225), point(238)] });
+  const start = s.time;
   const order = { kind: "transfer", target: "hornet" };
   const trip = M.flightEstimate(s, g, order);
   const speed = M.TYPES.sbd.cruise / 60;
@@ -158,28 +164,44 @@ test("a transfer forecast projects both decks through preparation and spends fue
     unit ??= g.elements[0];
   }
   assert.equal(g.base, "hornet");
-  close(s.time, trip.eta, step);
+  close(s.time - start, trip.eta, step);
   // The landing check runs before movement and skips the final tick of burn.
   close(M.TYPES.sbd.fuel - unit.fuel, (approach - step) * speed * 1.1);
 });
 
-test("v.07 passive-seat flights keep finite positions and bounded fuel in full and demo games", t => {
+test("v.07 full and demo runs conserve survivors and keep fuel and deck loads within limits", t => {
   for (const human of ["us", "jp"]) for (const demo of [false, true]) {
     const s = M.create({ human, computerSide: M.other(human), demo });
     s.randomState = 1642;
     M.start(s);
-    let steps = 0;
+    let steps = 0, strength = demo ? 210 : 566;
     while (s.phase === "play" && steps < 1680) {
       M.tick(s);
-      for (const g of Object.values(s.flights)) for (const e of g.elements) {
-        assert.ok(Number.isFinite(e.pos.x) && Number.isFinite(e.pos.y));
-        assert.ok(e.fuel >= 0 && e.fuel <= M.TYPES[g.type].fuel);
+      let airborne = 0, survivors = 0, initial = 0, parked = 0;
+      for (const g of Object.values(s.flights)) {
+        initial += g.initial;
+        survivors += g.count;
+        for (const e of g.elements) {
+          assert.ok(Number.isFinite(e.pos.x) && Number.isFinite(e.pos.y));
+          assert.ok(e.fuel >= 0 && e.fuel <= M.TYPES[g.type].fuel);
+          if (e.status === "air") airborne += e.count;
+        }
       }
+      for (const base of Object.values(s.bases)) {
+        const load = M.aboard(s, base);
+        assert.ok(load >= 0 && load <= M.carrierCapacity(base));
+        if (base.hp <= 0) assert.equal(load, 0);
+        parked += load;
+      }
+      assert.equal(initial, demo ? 210 : 566);
+      assert.ok(survivors <= strength);
+      assert.equal(airborne + parked, survivors);
+      strength = survivors;
       steps++;
     }
     assert.equal(s.phase, "end");
     assert.equal(s.time, steps * step);
     assert.ok(s.time <= (demo ? 360 : 420));
-    t.diagnostic([human, demo ? "demo" : "full", steps, s.time, JSON.stringify(s.results)].join(" "));
+    t.diagnostic([human, demo ? "demo" : "full", steps, s.time, strength, JSON.stringify(s.results)].join(" "));
   }
 });

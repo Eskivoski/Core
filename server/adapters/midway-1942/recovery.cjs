@@ -51,6 +51,53 @@ function validState(state, mode, { deployment, units }, retired, engine) {
     Array.isArray(state.engagements) && Array.isArray(state.reports) && Array.isArray(state.audit);
 }
 
+// A 6/5 checkpoint has no authoritative saved occupancy. Verify the roster,
+// partial landings and service clocks before deriving each physical load.
+function validDeckLoads(state, engine, deployment, organized) {
+  const remaining = new Map(deployment.groups.map(g => [g.id, state.demo ? g.demoCount ?? 0 : g.count]));
+  const elements = new Set();
+  const nonnegative = n => Number.isFinite(n) && n >= 0;
+  const midway = state.bases.midway;
+  if (!Array.isArray(midway.runways) || midway.runways.length !== 3 ||
+      !midway.runways.every(n => nonnegative(n) && n <= 100) || !nonnegative(midway.runwayRepairAt) ||
+      !Number.isSafeInteger(midway.launchBatchSize) || midway.launchBatchSize < 0 ||
+      !nonnegative(midway.nextLaunchBatch)) return false;
+  for (const g of Object.values(state.flights)) {
+    const entry = g.lineage?.entryId ?? g.id;
+    if (!remaining.has(entry) || !Number.isSafeInteger(g.initial) || g.initial <= 0 ||
+        !Number.isSafeInteger(g.count) || g.count < 0 || g.count > g.initial ||
+        !["ready", "launching", "service", "air", "lost"].includes(g.state) ||
+        (g.state === "lost") !== (g.count === 0)) return false;
+    if (g.lineage && !organized) {
+      const parent = state.flights[g.lineage.parentId];
+      if (!g.name?.diverted || !parent || (parent.lineage?.entryId ?? parent.id) !== entry ||
+          g.id.replace(/d[1-9]\d*$/, "") !== parent.id || g.id === parent.id ||
+          g.origin !== parent.origin || g.type !== parent.type) return false;
+    }
+    remaining.set(entry, remaining.get(entry) - g.initial);
+    if (g.state === "launching" && (!g.order || !nonnegative(g.launchReadyAt) || g.until < g.launchReadyAt)) return false;
+    if (g.state !== "air" && g.state !== "lost") {
+      if (g.elements.length || !nonnegative(g.until) || state.bases[g.base].hp <= 0 ||
+          !engine.compatibleLandingBase(state, g, state.bases[g.base])) return false;
+      continue;
+    }
+    let survivors = 0;
+    for (const e of g.elements) {
+      if (!isRecord(e) || e.group !== g.id || typeof e.id !== "string" || elements.has(e.id) ||
+          !Number.isSafeInteger(e.count) || e.count < 0 || !["air", "landed", "lost"].includes(e.status) ||
+          (e.status === "lost") !== (e.count === 0)) return false;
+      elements.add(e.id);
+      if (e.status === "landed" && (!nonnegative(e.serviceRemaining) || !nonnegative(e.landedAt) ||
+          e.landedAt > state.time || !engine.compatibleLandingBase(state, g, state.bases[e.landing]) ||
+          state.bases[e.landing].hp <= 0)) return false;
+      survivors += e.count;
+    }
+    if (survivors !== g.count) return false;
+  }
+  return [...remaining.values()].every(n => n === 0) && Object.values(state.bases).every(b =>
+    nonnegative(b.disabledUntil) && engine.aboard(state, b) <= engine.carrierCapacity(b));
+}
+
 function validFlightProfiles({ flights, time }) {
   const validLevel = level => Number.isInteger(level) && level >= 0 && level <= 2;
   return Object.values(flights).every(g =>
@@ -175,8 +222,9 @@ function validHistory(history, state, deployment, retired, engine) {
     const flights = new Set();
     for (const group of frame.flights) {
       if (!isRecord(group) || typeof group.id !== "string" || flights.has(group.id) ||
-          (!retired && group.lineage)) return false;
+          (!retired && group.lineage && !engine.aircraftCapacity)) return false;
       const flight = state.flights[group.id] ?? retired?.get(group.id);
+      if (!retired && engine.aircraftCapacity && !isDeepStrictEqual(group.lineage, flight?.lineage)) return false;
       if (!flight || flight.id !== group.id || flight.type !== group.type || flight.side !== group.side ||
           state.bases[group.base]?.side !== group.side ||
           (group.home !== undefined && state.bases[group.home]?.side !== group.side) ||
@@ -203,7 +251,7 @@ function createRecovery(scenario, engine, validateOrganization) {
     // replay passes validation, just like the RNG binding and format markers.
     const mode = legacy ? room.mode ?? "pvp" : room.mode;
     if (!validateOrganization && (Object.hasOwn(room, "organization") ||
-        Object.values(room.state?.flights ?? {}).some(g => g?.lineage))) {
+        (!engine.aircraftCapacity && Object.values(room.state?.flights ?? {}).some(g => g?.lineage)))) {
       throw new Error("Unexpected organization data in a standard Midway room");
     }
     const retired = validateOrganization?.({ scenario, engine }, room);
@@ -214,6 +262,9 @@ function createRecovery(scenario, engine, validateOrganization) {
     if ((!validateOrganization && (Object.hasOwn(room.state, "taskForces") ||
         Object.hasOwn(room.state, "nextTaskForce"))) || !engine.taskForces.valid(room.state, sides)) {
       throw new Error("Invalid Midway task forces");
+    }
+    if (engine.aircraftCapacity && !validDeckLoads(room.state, engine, scenario.deployment, Boolean(retired))) {
+      throw new Error("Invalid Midway aircraft inventory or service queue");
     }
     if (engine.draftFlight && !validFlightProfiles(room.state)) throw new Error("Invalid Midway flight profiles");
     if (engine.draftMissions && !validMissionState(room.state, engine)) throw new Error("Invalid Midway mission state");

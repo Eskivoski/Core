@@ -53,7 +53,10 @@ function serverOperations({ groupingEnabled = false } = {}) {
         return action(room, side, cmd);
       };
     },
-    capture: compile(block("function capture(room) {") + "\nreturn capture;", ["contextOf"]),
+      visible: compile(source.slice(source.indexOf("const fields = (object, keys)"), source.indexOf("function capture(room) {")) +
+        "\nreturn visibleState;", ["contextOf", "projectCounters", "projectClassifications", "createHmac"]),
+      capture: compile(block("function deckOccupancy(M, s, b) {") + "\n" + block("function capture(room) {") +
+        "\nreturn capture;", ["contextOf"]),
     persist: compile(block("function persist(room) {") + "\nreturn persist(room);", ["room", "dataDir", "fs", "v8", "path"]),
     load: compile(block("function pauseForDisconnect(room) {") + "\n" +
       block('for (const name of fs.readdirSync(dataDir).filter(name => /^[a-f0-9]{24}\\.bin$/.test(name))) {'),

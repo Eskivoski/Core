@@ -33,7 +33,7 @@ function available(context, room, side) {
       !(s.phase === "play" || (s.phase === "setup" && !room.ready[side]))) return [];
   const eligible = entries(context, s.demo);
   const bases = Object.values(s.bases).filter(b => b.side === side && engine.facility(s, b));
-  const space = new Set(bases.filter(b => engine.aboard(s, b) < engine.carrierCapacity(b)).map(b => b.id));
+  const space = new Map(bases.map(b => [b.id, engine.carrierCapacity(b) - engine.aboard(s, b)]));
   const ready = Object.values(s.flights).filter(g => {
     const entry = eligible.get(entryOf(g));
     return entry?.side === side && g.side === side && g.type === entry.type && g.origin === entry.origin &&
@@ -47,9 +47,9 @@ function available(context, room, side) {
     const peers = ready.filter(other => other !== g && entryOf(other) === entryOf(g) && other.home === g.home)
       .map(other => other.id);
     const targets = { merge: peers, reorganize: g.count > 1 ? peers : [] };
-    const assignments = s.phase === "play" ? bases.filter(b => space.has(b.id) &&
+    const assignments = s.phase === "play" ? bases.filter(b => space.get(b.id) >= (engine.aircraftCapacity ? g.count : 1) &&
       engine.validOrder(s, g, { kind: "transfer", target: b.id })).map(b => b.id) : [];
-    if (g.count > 1 && space.has(g.base)) actions.push("split");
+    if (g.count > 1 && (engine.aircraftCapacity || space.get(g.base) > 0)) actions.push("split");
     if (targets.reorganize.length) actions.push("reorganize");
     if (assignments.length) actions.push("reassign");
     if (peers.length) actions.push("merge");

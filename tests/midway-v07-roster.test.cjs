@@ -164,6 +164,8 @@ test("a flown preview transfer changes base and home while retaining the origina
   const group = state.flights["yorktown-wildcat-1"];
   const { id, name, count, origin } = structuredClone(group);
   assert.ok(engine.start(state));
+  // Hornet starts with nine free places. Launch its CAP before the 13 arrive.
+  assert.deepEqual(engine.order(state, "us", ["hornet-wildcat-1"], { kind: "patrol" }), ["hornet-wildcat-1"]);
   assert.deepEqual(engine.order(state, "us", [id], { kind: "transfer", target: "hornet" }), [id]);
   assert.equal(group.home, origin);
   for (let tick = 0; group.home !== "hornet" && tick < 240; tick++) engine.tick(state);
