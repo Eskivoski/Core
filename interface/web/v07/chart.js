@@ -1,5 +1,6 @@
 import { distance, inside } from "./camera.js";
 import { shipCardSize, unitStacks } from "./stacks.js";
+import { reportedClass } from "./reports.js";
 
 // Decorative half-degree graticule only. The frame, scale and every order
 // stay in native NM relative to the projected island.
@@ -137,7 +138,7 @@ export function symbolId(unit) {
       return "ww2-pacific." + key;
     }
   }
-  const key = unit.type || unit.unitType || (unit.kind === "naval" || unit.kind === "air" ? "" : unit.id);
+  const key = unit.type || unit.unitType || reportedClass(unit) || (unit.kind === "naval" || unit.kind === "air" ? "" : unit.id);
   return unit.counter?.typeId ?? "ww2-pacific." + key.replace(/Scout$/, "-scout");
 }
 
@@ -503,14 +504,14 @@ export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
   }
   for (const unit of tracks.contacts) {
     if (!unit.pos || unit.sunk || unit.eliminated) continue;
-    const ship = unit.kind === "naval" && Boolean(unit.unitType);
+    const ship = Boolean(reportedClass(unit));
     const enemy = side === "jp" ? "us" : "jp";
     const display = unit.live ? unit.mapPos ?? tracks.positions.get(unit) : null;
     const scale = ship ? .88 : airScale(unit.unitType) * marker * .75;
     const radius = ship ? half : (unit.unitType ? 15 : 7) * marker;
     sprites.push({ unit, pos: unit.pos, p: t.to(display ?? unit.pos), ship, stale: !unit.live,
       color: unit.live ? ui[enemy] : enemy === "us" ? "#638ab0" : "#619276",
-      card: ship ? [unit.label || tr(unit.unitType), ""] : null,
+      card: ship ? [unit.label || tr(reportedClass(unit)), ""] : null,
       heading: ship ? 0 : unit.heading, radius, scale, marker, engaged: !!display, side: enemy, contact: true,
       stackRadius: unit.live && unit.kind === "air" ? (unit.unitType ? 13 * scale : radius) : 0 });
   }

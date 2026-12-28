@@ -19,6 +19,7 @@ async function localHost(t) {
   const files = { "index.html": "text/html", "board.js": "text/javascript", "labels.js": "text/javascript",
     "cards.js": "text/javascript", "chart.js": "text/javascript", "map-events.js": "text/javascript", "camera.js": "text/javascript",
     "orders.js": "text/javascript", "order-plans.js": "text/javascript",
+    "reports.js": "text/javascript", "communications.js": "text/javascript", "report-labels.js": "text/javascript",
     "notes.js": "text/javascript", "deployment.js": "text/javascript", "stacks.js": "text/javascript", "board.css": "text/css" };
   const server = http.createServer((req, res) => {
     if (serveReferenceAsset(req, res, assets, req.url)) return;

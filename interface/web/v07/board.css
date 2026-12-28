@@ -84,6 +84,14 @@ main {
 #log li:not([data-tone]) { color: var(--muted) }
 #log li { border-top: 1px solid #283940; padding: .32rem .08rem; line-height: 1.4; font-size: .82rem; overflow-wrap: anywhere }
 #log time { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: .28rem }
+#log button { text-align: start; padding: 0; background: none; border: 0; line-height: inherit }
+#log button:hover time { text-decoration: underline }
+#urgent-report, #contact-detail { font-size: .8rem; overflow: auto; overflow-wrap: anywhere; padding: .35rem; border-inline-start: 3px solid var(--gold); margin-bottom: .35rem }
+#urgent-report { max-height: 10rem; color: var(--gold) }
+#contact-detail { border-color: var(--teal); max-height: 9rem }
+#urgent-report button, #contact-detail button, #midway-report { font-size: .75rem; padding: .2rem .4rem; margin-block: .16rem }
+#midway-report[aria-pressed=true] { border-color: var(--teal) }
+#chat-error { padding: .25rem .4rem; color: var(--gold) }
 [data-faction=us] { --unit-color: var(--us-panel) }
 [data-faction=jp] { --unit-color: var(--jp-panel) }
 [data-tone=faction], .base-button { color: var(--unit-color) }
@@ -281,7 +289,7 @@ canvas.placing-note, canvas.aiming { cursor: crosshair }
 .chat-bar, .chat-form { display: flex; align-items: center; gap: .4rem; min-height: 30px; padding: .15rem .35rem }
 .map-chat button { padding: .12rem .4rem }
 #chat-preview { color: var(--muted) }
-#chat-panel { position: absolute; right: 0; bottom: 100%; background: var(--panel); border: 1px solid var(--border) }
+#chat-panel { position: absolute; z-index: 5; right: 0; bottom: 100%; background: var(--panel); border: 1px solid var(--border) }
 #chat-messages { height: clamp(4rem,19dvh,7.2rem); padding: .2rem .45rem; overflow: auto; overflow-wrap: anywhere }
 .chat-form input { flex: 1; min-width: 0; padding: .22rem .34rem; background: var(--bg) }
 

@@ -2,6 +2,9 @@ import { languages, labels } from "./labels.js";
 import { symbolId, shipLabel, resolveIcon, projectTracks } from "./chart.js";
 import { createGuide, rosterStatus } from "./cards.js";
 import { createChart } from "./map-events.js";
+import { createReports, reportedClass } from "./reports.js";
+import { reportLabels } from "./report-labels.js";
+import { createAlarm, createChat } from "./communications.js";
 
 const byId = id => document.getElementById(id);
 const all = selector => document.querySelectorAll(selector);
@@ -24,13 +27,6 @@ function speedOption(clock, speed) {
   return new Option((speed === .5 ? "½" : speed) + "× · " + duration, speed);
 }
 
-function tone(key) {
-  if (["evStart", "evLand", "evLaunch", "evDivert"].includes(key)) return "faction";
-  if (["evStrike", "evHitClosed", "evCruiserAA"].includes(key)) return "result";
-  if (["evStrikeSunk", "evShipSunk", "evFlightDestroyed", "evStrikeDestroyedBase", "evBaseDestroyed"].includes(key)) return "loss";
-  return "notice";
-}
-
 // Only the isolated host supplies the asset route. Importing the module alone
 // neither requests reference media nor opens a room.
 export async function createBoard(assetBase, { chartPort, definition } = {}) {
@@ -46,12 +42,12 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
   const listen = (element, event, handler) =>
     element.addEventListener(event, handler, { signal: lifetime.signal });
   const click = (id, handler) => listen(byId(id), "click", handler);
-  let model, tracks, filter;
+  let model, tracks;
   const tr = (key, ...args) => {
     const index = languages.indexOf(byId("language").value);
     if (key === "setupHint" && chartPort?.command) return labels.chartSetup[index];
     if (key === "navigation") return labels.navigation[index] + " " + labels.chartControls[index];
-    const text = labels[key]?.[index] ?? key;
+    const text = (labels[key] ?? reportLabels[key])?.[index] ?? key;
     return args.length ? text.replace(/\{(\d+)\}/g, (_, i) => args[i]) : text;
   };
   // Only the room-bound public definition can supply performance data.
@@ -113,6 +109,8 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
 
   function name(value) {
     if (!value || typeof value !== "object") return String(value);
+    if (!value.label && reportedClass(value)) return value.unitType ?
+      tr(value.unitType) : tr("possibleShipType", tr(value.observedClass));
     const label = value.title || value.label || value.designation ||
       tr(value.kind === "naval" ? "unknownNaval" : "unknownAircraft");
     return [label, value.number].filter(Boolean).join(" ");
@@ -127,37 +125,6 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
     if (part) parts.push(part.sparse ? String(part.index) : part.index + "/" + part.total);
     if (diverted) parts.push(tr("divertedGroup"));
     return parts.filter(Boolean).join(" · ");
-  }
-
-  function renderReports() {
-    byId("pane-log").dataset.faction = model.side;
-    for (const button of all("#report-filters button")) {
-      button.setAttribute("aria-pressed", button.dataset.tone === filter);
-    }
-    const log = byId("log");
-    log.replaceChildren();
-    for (const event of model.events) {
-      const color = tone(event.key);
-      if (filter && color !== filter) continue;
-      const item = node("li");
-      item.dataset.tone = color;
-      item.append(node("time", time(event.time)), tr(event.key).replace(/\{(\d+)\}/g,
-        (_, index) => name(event.args[index])));
-      log.append(item);
-    }
-    if (!log.childElementCount) log.append(node("li", tr(filter ? "noFilteredReports" : "noReports")));
-  }
-
-  function renderChat() {
-    byId("map-chat").hidden = model.waitingForResume || model.mode !== "pvp";
-    const list = byId("chat-messages");
-    list.replaceChildren();
-    if (byId("map-chat").hidden) {
-      byId("chat-preview").textContent = "";
-      return;
-    }
-    for (const message of model.chat) list.append(node("li", tr(message.side) + " · " + message.text));
-    byId("chat-preview").textContent = list.lastElementChild?.textContent ?? tr("chatEmpty");
   }
 
   function choose(unit, shift, toggle) {
@@ -191,8 +158,22 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
     select: (unit, shift) => choose(unit, shift, false)
   });
 
+  const alarm = createAlarm({ button: byId("detection-alarm"), listen, tr, assets, root });
+  const chat = createChat({ byId, node, listen, port: chartPort, tr });
+  const reports = createReports({ byId, node, listen, model: () => model, tr, name, title, time, chart,
+    select(unit) {
+      if (chart.aiming) return;
+      selected.clear();
+      selected.add(unit.id);
+      if (unit.base) expanded.add(unit.base);
+      byId("tab-units").click();
+      roster();
+    }
+  });
+
   function selection() {
     const units = current();
+    reports.inspect(units[0]);
     byId("selection-detail").textContent = units.map(title).join(" · ");
     byId("close-selection").hidden = !units.length;
     for (const row of all("[data-unit]")) row.setAttribute("aria-pressed", selected.has(row.dataset.unit));
@@ -329,8 +310,7 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
       fleet.replaceChildren(...rows);
       fleet.scrollTop = scroll;
     }
-    const contacts = tracks.contacts.map(c => unitButton(c, "contact",
-      (c.live ? "" : tr("lastPosition") + " · ") + time(c.seen)));
+    const contacts = tracks.contacts.map(c => unitButton(c, "contact", reports.status(c)));
     byId("contacts").replaceChildren(...(contacts.length ? contacts : [node("p", tr("noContacts"), "small")]));
     if (focused && !focus.isConnected) {
       const row = [...all("[data-unit]")].find(item => item.dataset.unit === focused);
@@ -380,8 +360,9 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
     byId("side").replaceChildren(new Option(tr(side), side));
     byId("map-mode").textContent = (phase === "setup" ? tr("deployment") : tr("operationsMap")) + " · " + tr(side);
     guide.render();
-    renderReports();
-    renderChat();
+    reports.render();
+    chat.render(model);
+    alarm.display(model);
     roster();
     roomControls?.render(model);
     overflow();
@@ -400,17 +381,13 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
     dialog.showModal();
   });
   for (const button of all("button[aria-expanded]")) {
-    if (button.id === "toggle-map-notes") continue;
+    if (button.id === "toggle-map-notes" || button.id === "chat-toggle") continue;
     listen(button, "click", () => {
       const panel = byId(button.getAttribute("aria-controls"));
       panel.hidden = !panel.hidden;
       button.setAttribute("aria-expanded", !panel.hidden);
     });
   }
-  for (const button of all("#report-filters button")) listen(button, "click", () => {
-    filter = filter === button.dataset.tone ? null : button.dataset.tone;
-    renderReports();
-  });
   for (const button of all(".side-tabs button")) listen(button, "click", () => {
     for (const tab of all(".side-tabs button")) {
       tab.setAttribute("aria-pressed", tab === button);
@@ -427,7 +404,9 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
     guide.reset();
     fleetOrder = [];
     dragged = null;
-    filter = null;
+    reports.reset();
+    chat.reset();
+    alarm.reset();
     chart.reset();
     dialog.close();
     byId("multi").checked = false;
@@ -451,11 +430,13 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
       return;
     }
     if (model?.epoch !== next.epoch) reset();
+    alarm.snapshot(next);
     model = next;
     tracks = projectTracks(model, selected);
     for (const id of selected) if (!entries().some(unit => unit.id === id)) selected.delete(id);
     document.body.hidden = false;
     render();
   }
-  return { boardSnapshot, destroy, bindRoomControls(controls) { roomControls = controls; } };
+  return { boardSnapshot, destroy, chat, disconnected() { alarm.stop(); chat.status(); },
+    bindRoomControls(controls) { roomControls = controls; } };
 }

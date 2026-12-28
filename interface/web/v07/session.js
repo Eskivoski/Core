@@ -57,7 +57,10 @@ function start() {
     if (reason === "session_expired") return location.reload();
     location.replace(base + (reason === "logout" ? "/login" : "/") + query);
   }
-  const redraw = () => controls?.render();
+  function redraw() {
+    controls?.render();
+    view?.chat.status();
+  }
   const transport = createMidwayRoomTransport({
     basePath: base, roomId, identity: MidwayIdentity, boundRoomId: MidwayRoomId,
     controlView, installed, preview: (seat, draft) => previewOrders(Midway, seat, draft)
@@ -66,13 +69,20 @@ function start() {
     boardSnapshot(model, change) {
       if (change.newEpoch) controls.clear();
       if (change.changed) view.boardSnapshot(model);
-      else controls.render(model);
+      else {
+        controls.render(model);
+        view.chat.status();
+      }
     },
-    closed, navigate, commandStarted: redraw, commandFinished: redraw, disconnected: redraw,
+    closed, navigate, commandStarted: redraw, commandFinished: redraw,
+    disconnected() { view?.disconnected(); redraw(); },
     sessionPending: (...args) => dialogs.sessionPending(...args),
     sessionFailed: () => dialogs.sessionFailed(),
     controlConflict: payload => dialogs.controlConflict(payload),
-    // M07-22 owns the chat editor. The projected window is read-only here.
+    // The projected window is the single source for the history and its sequence.
+    chatSending: value => view?.chat.sending(value),
+    chatSent: () => view?.chat.sent(),
+    chatFailed: () => view?.chat.failed(),
     chatMessage() {}, chatReady() {}
   });
   const { request, api, leavePrivateView } = transport;

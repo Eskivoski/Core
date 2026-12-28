@@ -65,6 +65,11 @@
         <button data-tone="result" data-text="reportResults" data-label="reportResultsFull"></button>
         <button data-tone="loss" data-text="reportLosses" data-label="reportLossesFull"></button>
       </div>
+      <div id="urgent-report" hidden>
+        <p id="urgent-text" role="status"></p>
+        <button id="urgent-locate"></button>
+        <button id="dismiss-urgent" data-label="dismissUrgent">×</button>
+      </div>
       <ol id="log" tabindex="0"></ol>
     </section>
     <section class="box map-key" data-label="mapKey">
@@ -140,15 +145,16 @@
       </div>
       <section id="map-chat" class="map-chat" data-label="chatTitle">
         <div class="chat-bar">
-          <button id="chat-toggle" aria-controls="chat-panel" aria-expanded="false" data-text="chatTitle"></button>
+          <button id="chat-toggle" aria-controls="chat-panel" aria-expanded="false"></button>
           <span id="chat-preview"></span>
         </div>
         <div id="chat-panel" hidden>
-          <ul id="chat-messages" role="log" tabindex="0" data-label="chatHistory"></ul>
-          <div class="chat-form">
-            <input id="chat-input" readonly maxlength="240" data-label="chatInput">
-            <button data-text="chatSend" aria-disabled="true"></button>
-          </div>
+          <ul id="chat-messages" role="log" aria-relevant="additions" tabindex="0" data-label="chatHistory"></ul>
+          <form id="chat-form" class="chat-form" autocomplete="off">
+            <input id="chat-input" readonly maxlength="240" data-label="chatInput" required>
+            <button id="chat-send" data-text="chatSend" aria-disabled="true"></button>
+          </form>
+          <p id="chat-error" class="small" role="status" hidden></p>
         </div>
       </section>
     </div>
@@ -163,6 +169,12 @@
       <div id="fleet"></div>
     </section>
     <section id="pane-contacts" class="side-pane" data-label="contacts" hidden>
+      <div id="contact-detail" hidden>
+        <strong id="contact-name"></strong>
+        <p class="small" id="contact-assessment"></p>
+        <button id="note-contact" data-text="mapNotePlace" hidden></button>
+      </div>
+      <button id="midway-report" hidden></button>
       <div id="contacts"></div>
     </section>
   </aside>
