@@ -94,7 +94,7 @@ test("only the offline preview loads the 6/5 map and resolved deployment", () =>
   const { manifest, map, units, balance, colors, deployment } = preview.scenario;
   assert.equal(manifest.version, 6);
   assert.equal(manifest.rulesVersion, 5);
-  assert.equal(preview.definition.sha256, "707054222e008a6e2d7651793658ac66b88460e2e4e4810640f78b7ffb3a21c1");
+  assert.equal(preview.definition.sha256, "c76f8d2a64bc3d146de76f02a8680077aaca888881ce340ba171209d63833b9d");
   assert.equal(catalog.definitionInfo(preview.definition.sha256), undefined);
   assert.throws(() => createSimulation(preview.scenario), /Unsupported ruleset or version/);
   assert.equal(preview.restore, undefined);
@@ -109,10 +109,13 @@ test("only the offline preview loads the 6/5 map and resolved deployment", () =>
   });
   assert.deepEqual(map.chart, e01.scenario.map.chart);
   assert.deepEqual(colors, e01.scenario.colors);
-  assert.deepEqual(balance, e01.scenario.balance);
+  const { flightProfiles, ...sharedBalance } = balance;
+  assert.deepEqual(sharedBalance, e01.scenario.balance);
+  assert.equal(Object.keys(flightProfiles).length, 16);
   assert.deepEqual(units, e01.scenario.units);
   assert.equal(M.RADAR, e01.engine.RADAR);
-  assert.equal(M.TYPES.pby.fuel, e01.engine.TYPES.pby.fuel);
+  assert.equal(M.TYPES.pby.fuel, 700);
+  assert.equal(e01.engine.TYPES.pby.fuel, 360);
   assert.equal(deployment.groups.length, 57);
   assert.equal(deployment.groups.reduce((n, g) => n + g.count, 0), 566);
   assert.doesNotMatch(preview.clientScript, /aiFormations|stationLane|jp-divided|openingSearch/);
