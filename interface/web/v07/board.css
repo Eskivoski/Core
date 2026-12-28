@@ -187,7 +187,18 @@ canvas.placing-note, canvas.aiming { cursor: crosshair }
 #note-text { white-space: pre-wrap; margin-block: .4rem }
 #note-list { display: grid; gap: .25rem; margin-block-start: .3rem }
 #note-card button, #note-editor button, #map-actions button { padding: .35rem; font-size: .8rem }
-#map-actions:empty { display: none }
+#map-actions:empty, #actions:empty, #actions > :empty { display: none }
+#actions { display: grid; gap: .38rem; grid-template-columns: minmax(0, 1fr) }
+#actions button { padding: .33rem .42rem; font-size: .8rem }
+#actions button:disabled { opacity: .6; cursor: default }
+#actions .controls { gap: .28rem }
+#actions strong { width: 100%; color: var(--teal) }
+.order-detail, .order-forecast, #order-status { white-space: pre-line; font-variant-numeric: tabular-nums }
+.order-forecast, #order-status { border-top: 1px solid var(--border); padding-top: .32rem }
+#order-status { color: var(--gold) }
+.order-point { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem }
+.order-point button { grid-column: 1 / -1 }
+#actions input { min-width: 0; width: 100%; padding: .3rem; font-size: .8rem }
 .aircraft-guide, .map-tool-buttons, #unit-actions { display: flex; flex-direction: column; gap: .3rem }
 .aircraft-guide {
   padding: .3rem;

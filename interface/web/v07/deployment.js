@@ -11,11 +11,11 @@ export function inSector(model, point) {
     Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) <= half + 1e-7;
 }
 
-export function createDeployment({ byId, tr, listen, model, time, port, paint, notes, assets }) {
+export function createDeployment({ byId, tr, listen, model, time, port, paint, notes, assets, onEdit }) {
   const actions = byId("map-actions"), status = byId("map-status");
   const patrols = new Map();
   let selected, draft, pending, notice, search;
-  const editable = () => port?.command && model().phase === "setup" &&
+  const editable = () => port?.command && !model().replay && model().phase === "setup" &&
     !model().waitingForResume && !model().ready[model().side];
   const preview = cmd => port?.preview?.(cmd);
   const patrol = (id, field, pos) => ({ kind: "patrolSetup", id, field, pos });
@@ -32,11 +32,14 @@ export function createDeployment({ byId, tr, listen, model, time, port, paint, n
     const keys = [];
     let message = notice ? tr(notice) : "";
     const unit = selected;
+    if (editable() && !pending && !draft) keys.push("restoreDeployment");
     if (editable() && !pending && unit?.side === model().side) {
       if (draft) {
         if (plotting() && draft.route.length) keys.push("undo", "confirm");
         keys.push("back");
         message ||= tr("mapNoteChoosePoint");
+      } else if (unit.hp > 0 && !unit.island) {
+        keys.push("deploy");
       } else if (patrols.has(unit.id)) {
         keys.push("bearing", "heading");
         const degrees = Math.round(unit.opening.heading * 180 / Math.PI + 450) % 360;
@@ -75,6 +78,7 @@ export function createDeployment({ byId, tr, listen, model, time, port, paint, n
   function refresh() {
     updateSearch();
     controls();
+    onEdit();
     paint();
   }
   function sync(unit) {
@@ -99,7 +103,7 @@ export function createDeployment({ byId, tr, listen, model, time, port, paint, n
     controls();
   }
   async function send(opened, cmd) {
-    if (!editable() || pending || opened.revision !== model().revision || opened.epoch !== model().epoch) return;
+    if (!editable() || pending || port.active?.() === false || opened.revision !== model().revision || opened.epoch !== model().epoch) return;
     pending = cmd;
     draft = notice = null;
     refresh();
@@ -117,7 +121,9 @@ export function createDeployment({ byId, tr, listen, model, time, port, paint, n
   }
   listen(actions, "click", event => {
     const key = event.target.dataset.mapAction;
-    if (!key || !selected) return;
+    if (!key) return;
+    if (key === "restoreDeployment") return send(model(), { kind: key });
+    if (!selected) return;
     if (key === "mapNotePlace") return notes.editAt(position(selected));
     if (!editable() || pending) return;
     const ids = [selected.id];
@@ -139,6 +145,9 @@ export function createDeployment({ byId, tr, listen, model, time, port, paint, n
           (!route.length || distance(route.at(-1), point) > .1) &&
           preview({ kind: "order", id, order: order([...route, point]) })) route.push(point);
       else notice = "chartInvalidPoint";
+    } else if (draft.field === "deploy") {
+      if (inSector(model(), point)) send(draft.opened, { kind: "deploy", id, pos: point });
+      else notice = "deployWithinZone";
     } else {
       const cmd = patrol(id, draft.field, point);
       if (inside(point, model().map) && preview(cmd)) {
@@ -158,6 +167,8 @@ export function createDeployment({ byId, tr, listen, model, time, port, paint, n
   }
   return {
     sync, patrols, position, pick, drop,
+    get draft() { return draft; },
+    get pending() { return !!pending; },
     get search() { return search; },
     get aiming() { return !!draft; },
     canDrag: s => editable() && !pending && !draft && s && s.unit.side === model().side && (s.ship || s.unit.opening),
