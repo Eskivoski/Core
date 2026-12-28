@@ -178,7 +178,8 @@ function buildSimulation(scenario) {
       publicType[field] = value > 0;
     }
     assert.ok(!Object.hasOwn(serverTypes, key), "Duplicate aircraft runtime key: " + key);
-    clientTypes[key] = publicType;
+    clientTypes[key] = rulesVersion === 5 && publicType.fighter
+      ? { ...publicType, fighterAmmoMinutes: balance.airCombat.fighterAmmoMinutes } : publicType;
     serverTypes[key] = { ...publicType, ...coefficients };
   }
 

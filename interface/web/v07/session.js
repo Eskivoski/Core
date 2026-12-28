@@ -148,7 +148,9 @@ function start() {
           switchGame: installed ? dialogs.switchGame : null,
           newGame: () => dialogs.newGame(newPath)
         });
-        view = await createBoard(base + "/midway-v07-assets/", { chartPort: transport.board });
+        view = await createBoard(base + "/midway-v07-assets/", {
+          chartPort: transport.board, definition: MidwayUnitConfiguration
+        });
         view.bindRoomControls(controls);
       }
       await join();

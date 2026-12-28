@@ -222,6 +222,17 @@ test("AI and demo follow room speeds and time, start a separate game and never s
     for (const [mode, side, duration] of [["ai", "us", "140 min"], ["demo", "jp", "2 h"]]) {
       const id = await create(page, mode, side);
       ids.add(id);
+      // Check the real local host's module allowlist, bound 4/3 profiles and
+      // image policy. The candidate's 700 nmi Catalina must not leak here.
+      await view.locator("#toggle-aircraft-guide").click();
+      assert.equal(await view.locator("[data-guide-type]").count(), 16);
+      await view.locator('[data-guide-type="pby"]').click();
+      const facts = await view.locator("#aircraft-card-data").innerText();
+      assert.match(facts, /105 knots/);
+      assert.match(facts, /360 min/);
+      await view.locator("#aircraft-portrait img").evaluate(img => img.decode());
+      await view.locator("#close-aircraft-card").click();
+      await view.locator("#toggle-aircraft-guide").click();
       assert.equal(await view.locator('#speed option[value="1"]').textContent(), "1× · " + duration);
       assert.equal(await view.locator("#speed option").count(), 4);
       assert.ok(await view.locator("#map-chat").isHidden());

@@ -216,6 +216,6 @@ test("v.07 clean board matches reference layout and paints only detached M07-03 
   await paint(null);
   assert.equal(await page.textContent("body"), "");
   for (const request of requests) assert.match(request,
-    /^GET \/(index\.html|board\.css|(board|labels|chart|camera|map-events|deployment|notes)\.js|midway-v07-assets\/(manifest\.json|[a-f0-9]{64}\/flag-(us|jp)\.svg))$/);
+    /^GET \/(index\.html|board\.css|(board|labels|cards|chart|camera|map-events|deployment|notes)\.js|midway-v07-assets\/(manifest\.json|[a-f0-9]{64}\/flag-(us|jp)\.svg))$/);
   assert.deepEqual(errors, []);
 });

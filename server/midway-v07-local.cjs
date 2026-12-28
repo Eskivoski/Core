@@ -10,7 +10,7 @@ function loadBoard(installed) {
   const files = new Map();
   const chartModules = ["camera.js", "map-events.js", "notes.js", "deployment.js"]
     .filter(name => fs.existsSync(path.join(__dirname, "../interface/web/v07", name)));
-  for (const name of [...chartModules, "board.css", "board.js", "chart.js", "labels.js",
+  for (const name of [...chartModules, "board.css", "board.js", "cards.js", "chart.js", "labels.js",
     "session.css", "session.js", "lobby.js", "seat.js", "room-controls.js"]) {
     const type = (name.endsWith(".css") ? "text/css" : "text/javascript") + "; charset=utf-8";
     files.set("/v07/" + name, { type, body: read(name) });
