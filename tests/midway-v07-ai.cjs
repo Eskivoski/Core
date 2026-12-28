@@ -89,13 +89,16 @@ function margin(engine, s) {
   return { full, withoutMidway: forecast() };
 }
 
-test("deck recovery and target fire have distinct first differences with Japan passive", t => {
+test("historical deck, target fire and #203 have distinct first differences with Japan passive", t => {
   const flight = historical(t, "713de0f88ecb4d62453a30ad956ed1eff14d8e87");
   const decks = historical(t, "52e08f44fcaba71b6f70aa9b1ac88474f0159940");
   const beforeAA = historical(t, "04c3ab490277c0a0deb52b7248f0d17f62069768");
   const afterAA = historical(t, "67e73e2ff59045acdcdcbb50d4ab652b098c81ee");
+  // Preserve the complete pre-identification audit and RNG control. The live
+  // comparison in midway-v07-identification.cjs starts at this exact revision.
+  const raids = historical(t, "10c0b1254bb325570b54e211b6d51a6a5b0cd637");
   for (const [seed, minute, target, losses, us] of [[1642, 123, "akagi", 3, 45], [42, 133, "tone", 5, 35]]) {
-    const engines = seed === 1642 ? [flight, decks, beforeAA, afterAA, M] : [beforeAA, afterAA, M];
+    const engines = seed === 1642 ? [flight, decks, beforeAA, afterAA, raids] : [beforeAA, afterAA, raids];
     const states = engines.map(engine => start(engine, "jp", seed));
     const [old, aa, candidate] = states.slice(-3);
     let first;
@@ -116,7 +119,7 @@ test("deck recovery and target fire have distinct first differences with Japan p
           assert.deepEqual(withoutMidway, original);
           assert.equal(full.eta, original.eta);
           assert.equal(full.fuelCost, original.fuelCost);
-          if (engine === M) t.diagnostic(JSON.stringify({ full, withoutMidway }));
+          if (engine === raids) t.diagnostic(JSON.stringify({ full, withoutMidway }));
         }
       }
       if (!first && old.randomState !== aa.randomState) {

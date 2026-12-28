@@ -676,6 +676,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   }
 
   function navalStrikeUnlocked(s, side) {
+    if (expandedMap && s.human === side && s.contactHistory) return s.contactHistory.navalStrike;
     // Retained intel includes lost, expired and sunk contacts.
     return Object.values(s.intel[side]).some(contact =>
       contact.kind === "naval" && (side === "us" || contact.unitType === "carrier"));
@@ -684,6 +685,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   function strikeNeedsContact(s, g) {
     const type = TYPES[g.type];
     if (!type.strike || type.scout || type.fighter || s.bases[g.base].kind !== "carrier") return false;
+    if (expandedMap && s.human === g.side && s.contactHistory) return !s.contactHistory.any;
     return !Object.values(s.intel[g.side]).some(contact => contact.kind === "air" || contact.kind === "naval");
   }
 
@@ -2782,7 +2784,12 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
           ownAir.some(f => searchCanSee(f, b.pos, true)) ||
           ownBases.some(observer => distance(observer.pos, b.pos) <= shipVisualRange(observer)));
         else if (side === "us" && s.bases.midway.hp > 0 && distance(s.bases.midway.pos, b.pos) <= RADAR) {
+          const previous = s.intel[side][b.id];
           const sighting = record(s, side, b.id, "naval", b.pos, null, "radar");
+          if (expandedMap && previous && s.time - previous.seen > STEP) {
+            delete sighting.confusionAt;
+            delete sighting.observedClass;
+          }
           sighting.visualSince = null;
         }
       }
@@ -2809,6 +2816,10 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     const previous = s.intel[side][ship.id];
     const continuous = previous && s.time - previous.seen <= STEP;
     const visualSince = identification ? (continuous && previous.source === "visual" ? previous.visualSince ?? s.time : s.time) : null;
+    if (configuration.rulesVersion === 5) {
+      observeNavalContact(s, side, ship, previous, continuous, visualSince);
+      return;
+    }
     const identified = Boolean(previous?.unitType) || (visualSince != null && s.time - visualSince >= NAVAL_IDENTIFICATION);
     const sighting = record(s, side, ship.id, "naval", ship.pos,
       identified ? ship.name : null, "visual", identified ? ship.kind : null);
@@ -2826,6 +2837,34 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     sighting.maxSpeed = ship.speed;
     updateDamage(s, sighting, ship);
     if (!previous?.unitType) log(s, side, "evShipIdentified", navalReference(sighting));
+  }
+
+  // Only a confirmed class can unlock the carrier reserve. The reported
+  // silhouette is display intelligence, never a target qualification.
+  function observeNavalContact(s, side, ship, previous, continuous, visualSince) {
+    const minutes = visualSince == null ? 0 : s.time - visualSince;
+    let confusionAt = continuous ? previous.confusionAt : undefined;
+    let confirmed = previous?.unitType;
+    if (!confirmed && minutes >= 4) {
+      if (confusionAt == null && !s.idConfusionUsed?.[side] && s.rng() < .05) {
+        s.idConfusionUsed ??= { us: false, jp: false };
+        s.idConfusionUsed[side] = true;
+        confusionAt = s.time;
+      }
+      if (confusionAt == null || s.time - confusionAt >= 2) confirmed = ship.kind;
+    }
+    const named = minutes >= (confusionAt == null ? 6 : 8);
+    const c = record(s, side, ship.id, "naval", ship.pos, named ? ship.name : null, "visual", confirmed);
+    c.visualSince = visualSince;
+    if (confusionAt == null) delete c.confusionAt;
+    else c.confusionAt = confusionAt;
+    if (!confirmed) c.observedClass = confusionAt == null ? "vessel" :
+      ship.kind === "carrier" ? "cruiser" : "carrier";
+    if (named) {
+      c.maxSpeed = ship.speed;
+      updateDamage(s, c, ship);
+      if (!previous?.label) log(s, side, "evShipIdentified", navalReference(c)).position = copy(c.pos);
+    }
   }
 
   function assessMidway(s, observers) {
@@ -2869,7 +2908,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     }
     if (first || (kind === "air" && label && !last?.label)) {
       const key = kind === "naval" ? (source === "radar" ? "evShipRadar" : "evShipSighted") : source === "radar" ? "evRadar" : "evAircraftSighted";
-      log(s, side, key, kind === "air" ? airReference(sighting) : navalReference(sighting));
+      const event = log(s, side, key, kind === "air" ? airReference(sighting) : navalReference(sighting));
+      if (configuration.rulesVersion === 5) event.position = copy(pos);
     }
     return sighting;
   }

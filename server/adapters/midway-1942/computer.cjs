@@ -143,6 +143,13 @@ module.exports = ({
           const sweep = sectorPoint(other(side), clamp(fraction + (fraction < .5 ? .17 : -.17), 0, 1), 70);
           order(s, side, [g.id], { kind: "search", route: [aim, sweep] });
           g.searchSorties++;
+        } else if (splitRaids && g.state === "air") {
+          // v.07 assigns a scout only to the base's leading live objective.
+          // Following a second contact changes subsequent identification rolls.
+          if (objective?.live && !scoutingGroups.some(unit => unit.elements.some(e =>
+            maintainingContact(e) && e.target === objective.id))) {
+            order(s, side, [g.id], { kind: "follow", target: objective.id });
+          }
         } else if (g.state === "air" && !g.elements.some(maintainingContact)) {
           const target = objectives.find(c => c.live && !trackedContacts.has(c.id) && canFollow(s, g, c.id));
           if (target && order(s, side, [g.id], { kind: "follow", target: target.id }).length) {

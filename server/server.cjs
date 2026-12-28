@@ -501,15 +501,20 @@ function visibleState(room, side) {
       }))
     }
   ]));
-  const contacts = Object.values(intel).map(c => {
+  const preview = scenario.manifest.rulesVersion === 5;
+  const history = Object.values(intel);
+  const contacts = (preview ? M.visibleContacts(history, s.time) : history).map(c => {
     const id = contactId(room, side, c.id);
     return [id, { ...fields(c, ["kind", "pos", "label", "source", "seen", "live", "velocity", "unitType",
       "observedClass", "heading", "number", "maxSpeed", "damage", "closed", "assessedAt", "sunk", "sunkAt",
       "eliminated", "observedLosses", "initialCount"]),
+      ...(preview && c.source === "visual" && c.kind === "air" ? fields(c, ["observedLevel"]) : {}),
       airGroup: c.airGroup ? contactId(room, side, "group:" + c.airGroup) : undefined, id }];
   });
   return {
     time: s.time, phase: s.phase, human: side, bases, flights,
+    // Keep mission prerequisites without retaining expired fixes on the 6/5 wire.
+    ...(preview && { contactHistory: { any: history.length > 0, navalStrike: M.navalStrikeUnlocked(s, side) } }),
     ...(M.coordination && { demo: s.demo, coordinated: (s.coordinated ?? [])
       .filter(p => p.side === side).map(p => ({
         ...fields(p, ["id", "wave", "side", "ids", "point", "route", "meetAt", "deadline", "awaiting"]),
@@ -556,7 +561,7 @@ function capture(room) {
     heading: g.elements.find(e => e.status === "air")?.heading ?? 0
   }));
   const contacts = Object.fromEntries(sides.map(side => [side, M.visibleContacts(Object.values(game.intel[side]), game.time)
-    .map(c => ({ ...c, pos: { ...c.pos } }))]));
+    .map(({ confusionAt, ...c }) => ({ ...c, pos: { ...c.pos } }))]));
   const frame = { time: game.time, ships, flights, contacts, midwayIntel: { ...game.midwayIntel } };
   if (game.taskForces) frame.taskForces = sides.flatMap(side => M.taskForces.view(game, side));
   room.history.push(frame);
