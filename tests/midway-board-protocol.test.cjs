@@ -42,6 +42,13 @@ function renderFixture(model) {
     events.map(e => e.time + " " + e.key).join(" "), results?.winner ?? ""].join("\n");
 }
 
+// Opt-in handoff of detached, disposable seat models to the browser comparison.
+function recordFixture(model) {
+  const dir = process.env.M07_BOARD_FIXTURES;
+  if (dir) fs.writeFileSync(path.join(dir, [model.mode, model.side, model.phase].join("-") + ".json"),
+    JSON.stringify(model), { flag: "wx" });
+}
+
 function compareSeats(pair, phase) {
   const [us, jp] = pair;
   assert.notEqual(us.epoch, jp.epoch);
@@ -90,6 +97,7 @@ function compareSeats(pair, phase) {
     }
     const model = project(snapshot);
     assert.deepEqual(model, project(snapshot));
+    recordFixture(model);
     assert.deepEqual(model.events, game.events[side]);
     assert.deepEqual(model.contacts.map(c => c.id), board.visibleContacts);
     for (const field of ["invite", "playSession", "invitationQuota", "replayLosses", "game", "intel", "accepted"]) {
@@ -380,6 +388,7 @@ test("Demo clock and approved colors come from the room and shared scenarios kee
       continue;
     }
     const model = project(data);
+    recordFixture(model);
     assert.equal(model.clock.limitMinutes, 360);
     assert.equal(model.clock.speed, 2);
     assert.equal(model.bases.yorktown.counter.profile.ink, "#193446");

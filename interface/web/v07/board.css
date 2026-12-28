@@ -1,0 +1,240 @@
+:root {
+  --bg: #10191e;
+  --panel: #162329;
+  --border: #30434a;
+  --text: #ecf2ed;
+  --muted: #a4b9b9;
+  --teal: #8edfc8;
+  --gold: #f3c381;
+  --ocean: #c9e0ed;
+  --us-panel: #87c2ff;
+  --jp-panel: #9bd5a8;
+  color-scheme: dark;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  scrollbar-color: #527279 var(--panel);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body, h1, h2, p, ul, ol { margin: 0 }
+ul, ol { padding: 0; list-style: none }
+button, select, input {
+  font: inherit;
+  color: var(--text);
+  background: #203238;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  max-width: 100%;
+}
+button { padding: .48rem .66rem; cursor: pointer; overflow-wrap: anywhere }
+select { padding: .4rem }
+button:hover, select:hover { border-color: var(--teal) }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px }
+button[aria-pressed=true], button[aria-expanded=true] {
+  border-color: var(--teal);
+  color: var(--teal);
+  background: #223e41;
+}
+.primary { color: #102420; background: var(--teal); border-color: var(--teal); font-weight: 730 }
+[aria-disabled=true], input[readonly] { cursor: default }
+button[aria-disabled=true]:not(.primary) { color: var(--muted) }
+.kicker, .toolbar label, .small { font-size: .83rem; color: var(--muted) }
+header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: .35rem;
+  padding: .3rem .7rem;
+  border-bottom: 1px solid var(--border);
+}
+h1 { font: 600 1.5rem Georgia, serif; letter-spacing: .035em }
+h2 { font-size: .95rem }
+.strip, .toolbar, .controls { display: flex; align-items: center; min-width: 0; gap: .35rem }
+.strip { padding-inline: .15rem }
+#clock { font-size: 1.2rem; font-weight: 700; min-width: 5ch; font-variant-numeric: tabular-nums }
+.toolbar { overflow-x: auto; gap: .35rem; padding: .1rem 0; scrollbar-width: thin }
+.toolbar > * { flex: none; white-space: nowrap }
+.strip button, .toolbar select { padding: .32rem .52rem }
+.controls { flex-wrap: wrap; gap: .4rem }
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: .45rem;
+  gap: .45rem;
+}
+.box, dialog { color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: .72rem }
+.orders-pane, .map-area, .side { min-width: 0; min-height: 0; flex-direction: column; gap: .45rem }
+.orders-pane { display: contents }
+#setup { display: flex; justify-content: space-between; align-items: center; gap: .6rem; flex-wrap: wrap }
+#setup p { line-height: 1.45 }
+.report { order: 3; min-height: 0 }
+.report-heading, .selection-heading, dialog form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .3rem;
+  margin-bottom: .3rem;
+}
+.report-heading { flex-wrap: wrap }
+.report-heading button { padding: .18rem .35rem; font-size: .73rem }
+#report-filters { display: flex; flex-wrap: wrap; gap: .12rem; margin-bottom: .35rem }
+#report-filters button { flex: auto; padding: .15rem .19rem; font-size: .65rem }
+#log { max-height: 12rem; overflow: auto }
+#log li:not([data-tone]) { color: var(--muted) }
+#log li { border-top: 1px solid #283940; padding: .32rem .08rem; line-height: 1.4; font-size: .82rem; overflow-wrap: anywhere }
+#log time { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: .28rem }
+[data-faction=us] { --unit-color: var(--us-panel) }
+[data-faction=jp] { --unit-color: var(--jp-panel) }
+[data-tone=faction], .base-button { color: var(--unit-color) }
+[data-tone=notice] { color: var(--gold) }
+[data-tone=result] { color: #d8b8ff }
+[data-tone=loss] { color: #ff8d8d }
+.map-key { order: 3; padding: .45rem .65rem }
+.legend { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .65rem; font-size: .79rem; color: var(--muted) }
+.legend b { display: inline-flex; color: var(--unit-color); font-size: .95em; align-items: center; gap: .32rem }
+.legend img { height: .88rem; outline: 1px solid #fff4; outline-offset: -1px }
+.dash { border-bottom: 1px dashed currentColor; padding-bottom: .08rem }
+
+.map-area { display: flex; order: -1 }
+.map-shell {
+  --tools: min(44%, clamp(10rem, 15vw, 13rem));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--ocean);
+}
+.map-head {
+  display: grid;
+  grid-template-columns: calc((100% - var(--tools) - 44px) / 2) 44px minmax(0,1fr) auto;
+  align-items: center;
+  font-size: .86rem;
+  flex: none;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.map-head span, #chat-preview { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#map-mode { margin-inline: .6rem .15rem }
+#center-map-unit { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: transparent }
+.map-head .small { margin-inline-start: .5rem }
+.map-zoom-controls { display: flex; gap: .25rem; margin-inline: .35rem .6rem }
+.chart-body {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) var(--tools);
+  grid-template-rows: minmax(0,1fr);
+  aspect-ratio: 1.36;
+  min-height: 0;
+  flex: none;
+}
+.map-viewport { position: relative; min-width: 0 }
+canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100% }
+.aircraft-guide, .map-tool-buttons, #unit-actions { display: flex; flex-direction: column; gap: .3rem }
+.aircraft-guide {
+  padding: .3rem;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.aircraft-guide > * { flex: none }
+.map-tool-buttons { align-items: flex-end }
+.map-tool-buttons button { display: grid; place-items: center; padding: .22rem; min-width: 28px }
+#unit-actions { padding: .4rem; gap: .32rem }
+.selection-heading { align-items: start; margin: 0 }
+#close-selection { padding: .08rem .36rem }
+#map-notes button, #aircraft-guide-list { font-size: .74rem }
+#aircraft-guide-list li { display: flex; align-items: center; gap: .3rem; padding: .22rem .1rem }
+.unit-icon { flex: none; width: 23px; height: 19px; fill: currentColor }
+.map-chat { position: relative; flex: none; border-top: 1px solid var(--border); background: var(--panel); font-size: .75rem }
+.chat-bar, #chat-panel { width: min(100%,26rem); margin-inline-start: auto }
+.chat-bar, .chat-form { display: flex; align-items: center; gap: .4rem; min-height: 30px; padding: .15rem .35rem }
+.map-chat button { padding: .12rem .4rem }
+#chat-preview { color: var(--muted) }
+#chat-panel { position: absolute; right: 0; bottom: 100%; background: var(--panel); border: 1px solid var(--border) }
+#chat-messages { height: clamp(4rem,19dvh,7.2rem); padding: .2rem .45rem; overflow: auto; overflow-wrap: anywhere }
+.chat-form input { flex: 1; min-width: 0; padding: .22rem .34rem; background: var(--bg) }
+
+.side { display: flex; order: 4; padding: .45rem }
+.side-tabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .25rem }
+.side-tabs button { padding: .4rem .14rem; font-size: .8rem }
+.side-pane { display: flex; flex-direction: column; max-height: 48vh; min-height: 0; padding: .12rem .2rem .3rem }
+.side-pane label { display: flex; align-items: center; gap: .35rem; padding: .25rem 0 .35rem }
+#fleet, #contacts { display: flex; flex-direction: column; gap: .35rem; overflow: auto }
+#fleet > *, #contacts > * { flex: none }
+.base-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .25rem; margin-top: .25rem }
+.base-toggle { min-width: 2.5rem; padding: .36rem .35rem; font-size: .85rem; color: var(--muted) }
+.unit {
+  display: grid;
+  grid-template-columns: 48px minmax(0,1fr);
+  align-items: center;
+  gap: .5rem;
+  min-height: 60px;
+  padding: 5px .4rem;
+  font-size: .85rem;
+  text-align: left;
+}
+.flight { margin-left: .5rem; border-left: 2px solid #476b70 }
+.unit small { display: block; color: var(--muted); font-size: .74rem }
+.roster-card {
+  display: grid;
+  grid-template-rows: 10px 1fr 10px;
+  justify-items: center;
+  align-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 2px;
+  border: 1px solid #44657c;
+  border-radius: 5px;
+  background: #102e48;
+  color: #f0f5f2;
+  font-size: .625rem;
+  font-weight: 750;
+  line-height: 1;
+}
+.roster-card.jp { background: #123d38; border-color: #44776b }
+.roster-card.surface { background: #f2ecdc; border-color: #cfc8b3; color: #193446 }
+.roster-card.unknown { background: #2c414e; border-color: #587581; color: #d0dce0 }
+.roster-card .unit-icon { width: 37px; height: 24px }
+.roster-card.air .unit-icon { width: 29px; transform: rotate(-90deg) }
+.roster-card span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+dialog { width: min(44rem,94vw); line-height: 1.5 }
+dialog::backdrop { background: #081317ab }
+
+@media (width < 400px) {
+  .map-head { grid-template-columns: minmax(0,1fr) 44px auto }
+  .map-head .small { display: none }
+  .map-zoom-controls button { padding-inline: .35rem }
+  .toolbar > * { white-space: normal }
+}
+@media (width >= 850px) {
+  header { grid-template-columns: clamp(11rem,18vw,16rem) minmax(0,1fr) }
+  .toolbar { gap: .55rem }
+  main { grid-template-columns: minmax(0,1fr) 17rem; grid-template-rows: auto auto auto }
+  .map-area { grid-area: 1 / 1 }
+  .side { grid-area: 1 / 2 / 3 }
+  #setup, #end { grid-area: 2 / 1 }
+  .report { grid-area: 3 / 1 }
+  #log { max-height: 7rem }
+  .map-key { grid-area: 3 / 2 }
+}
+@media (width >= 850px) and (height >= 510px) {
+  .side-pane { flex: 1; max-height: none }
+}
+@media (width >= 1120px) {
+  main { grid-template-columns: clamp(12rem,15vw,16rem) minmax(0,1fr) clamp(16rem,20vw,21rem); grid-template-rows: auto }
+  .orders-pane { display: flex; grid-area: 1 / 1; overflow: auto }
+  .orders-pane > * { flex: none }
+  .report { order: 0; display: flex; flex-direction: column; flex: 1 0 7rem }
+  #log { max-height: none; min-height: 0 }
+  .map-key { margin-top: auto }
+  #setup { align-items: start }
+  .map-area { grid-area: 1 / 2 }
+  .side { grid-area: 1 / 3 }
+}
+@media (width >= 1120px) and (height >= 510px) {
+  body { display: grid; height: 100dvh; grid-template-rows: auto minmax(0,1fr); overflow: hidden }
+  .map-shell { height: 100% }
+  .chart-body { flex: 1; aspect-ratio: auto }
+}
