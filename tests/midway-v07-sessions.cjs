@@ -169,7 +169,13 @@ test("AI and demo follow room speeds and time, start a separate game and never s
       await view.locator("#reset").click();
       await view.locator("#reset-confirm").click();
       await view.locator("#new-room").waitFor();
-      assert.ok(await view.locator("#my-games-list a[href*='" + id + "']").count());
+      // The form can appear before My Games finishes loading.
+      for (const savedId of ids) {
+        const href = prefix + "/partida/" + savedId + "?scenarioId=" + scenarioId;
+        const saved = view.locator(`#my-games-list a[href="${href}"]`);
+        await saved.waitFor();
+        assert.equal(await saved.count(), 1);
+      }
     }
     assert.equal(ids.size, 2);
   }));
