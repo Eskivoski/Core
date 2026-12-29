@@ -153,8 +153,11 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     const { mode, ids } = draft;
     if (!unit || ids.includes(unit.id) || unit.sunk || unit.eliminated) return false;
     const seat = model();
-    if (draft.coordinated) return unit.id === "midway" ? seat.side === "jp" && unit.hp > 0 :
-      seat.contacts.includes(unit) && unit.live && unit.kind === "naval";
+    if (draft.coordinated) {
+      const options = port.preview({ kind: "strikeTargets", ids });
+      return unit.id === "midway" ? options?.midway :
+        options?.naval && seat.contacts.includes(unit) && unit.live && unit.kind === "naval";
+    }
     if (mode === "transfer") return current().some(g => option(g).transfers?.includes(unit.id));
     if (mode === "escort") return seat.flights[unit.id] && unit.count && !profile(unit.type)?.fighter;
     if (unit.id === "midway") return seat.side === "jp" && unit.hp > 0 &&
@@ -398,7 +401,12 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     }
     if (play && groups.length) {
       if (eligible(seat, units, profile)) {
-        button("coordAttack", () => begin("coordPoint", { coordinated: true, edits: new Map() }));
+        const targets = port.preview({ kind: "strikeTargets", ids: selected });
+        const blocked = !targets?.midway && !(targets?.naval &&
+          seat.contacts.some(c => c.live && c.kind === "naval" && !c.sunk && !c.eliminated));
+        button("coordAttack", () => begin("coordPoint", { coordinated: true, edits: new Map() }),
+          tr("coordAttack"), null, blocked);
+        if (blocked) info.push(tr("coordNeedTarget"));
       }
       const scout = any("scout");
       const blocked = options.every(o => o.route === false);
@@ -588,7 +596,7 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
           notice = null;
           update();
         });
-        if (seat.side === "jp" && seat.bases.midway.hp > 0) {
+        if (validTarget(seat.bases.midway)) {
           button("midway", () => target(seat.bases.midway), seat.bases.midway.name);
         }
       }

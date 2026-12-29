@@ -1,5 +1,6 @@
 // Standalone v.07 planning vocabulary in the board's language order.
 export const plannerLabels = {
+  coordNeedTarget: ["No eligible live strike target.", "No hay un objetivo de ataque válido en contacto.", "Kein gültiges Angriffsziel in Sicht.", "当前没有符合条件的攻击目标。", "Nenhum alvo de ataque válido em contato."],
   coordAttack: ["Coordinated strike", "Ataque coordinado", "Koordinierter Angriff", "协同攻击", "Ataque coordenado"],
   coordPickPoint: ["Mark the rendezvous point on the map.", "Marca el punto de reunión en el mapa.", "Sammelpunkt auf der Karte markieren.", "在地图上标记集结点。", "Marque o ponto de encontro no mapa."],
   coordPickTarget: ["Add waypoints if needed, then select the target.", "Marca puntos de paso si los necesitas y selecciona el objetivo.", "Bei Bedarf Wegpunkte setzen und danach das Ziel wählen.", "按需添加航点，然后选择目标。", "Marque pontos de passagem se precisar e selecione o alvo."],

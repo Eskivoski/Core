@@ -190,13 +190,8 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     paint();
   });
   return {
-    sync, paint, target: orders.target,
+    sync, paint, locate, target: orders.target,
     get aiming() { return setup.aiming || orders.aiming; },
-    locate(point) {
-      cancelPointer();
-      camera.center(point);
-      paint();
-    },
     note: point => notes.editAt(point),
     reset() {
       cancelPointer();

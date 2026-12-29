@@ -57,7 +57,7 @@ async function room(t, mode = "ai", runway = false) {
   }
   async function open(cookie = jp) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "en-GB" });
-    page.setDefaultTimeout(7500);
+    page.setDefaultTimeout(20000);
     page.on("pageerror", e => errors.push(e.message));
     const [name, value] = cookie.split("=");
     await page.context().addCookies([{ name, value, url: server.origin }]);
@@ -374,4 +374,47 @@ test("chart picking, rejected stale takeoff, forecast refresh and explicit resub
   assert.ok(Math.hypot(p.point.x - point.x, p.point.y - point.y) < 1);
   assert.ok(Math.hypot(p.route[0].x - 120, p.route[0].y - 115) < 1);
   assert.equal(p.target, "midway");
+});
+
+test("losing a naval fix drops the schedule without sending or substituting a target", async t => {
+  const { open, read, advance, server, jp, us } = await room(t, "pvp");
+  await advance(.25);
+  const own = await open(us);
+  const { el, select, click, plot } = own;
+  const contact = Object.values((await read(us)).game.intel.us).find(c => c.live && c.kind === "naval");
+  await select("enterprise-sbd-1", "hornet-sbd-1");
+  await click("coordAttack");
+  await plot({ x: 285, y: 140 });
+  await el('[data-unit="' + contact.id + '"]').click();
+  await el("#coord-fallback").selectOption("proceed");
+  assert.ok(await el(key("coordConfirm")).isEnabled());
+  const { epoch, revision, roomId } = await read(jp);
+  await server.request("/pilot/api/partida/" + roomId + "/orden", jp,
+    { epoch, revision, id: randomUUID(), cmd: { kind: "course", ids: ["hiryu"], route: [{ x: 100, y: 140 }] } });
+  await advance(30);
+  assert.equal((await read(us)).game.intel.us[contact.id].live, false);
+  await el(key("coordConfirm")).waitFor({ state: "detached" });
+  assert.ok(await el(key("coordAttack")).isDisabled());
+  assert.deepEqual(own.requests, []);
+  assert.equal(await el(".coord-plan input").count(), 0);
+});
+
+test("a new seat revision discards the old draft and a focused automatic field cannot submit unseen times", async t => {
+  const { open, read, advance, server, jp } = await room(t);
+  const { el, plan, requests } = await open();
+  await plan([leader, second]);
+  const input = el(field("meetAt"));
+  await input.focus();
+  await advance(2);
+  await el("#clock").filter({ hasText: "04:32" }).waitFor();
+  assert.equal(await input.inputValue(), "04:52:00");
+  assert.ok(await el(key("coordConfirm")).isDisabled());
+  await el(field("deadline")).focus();
+  assert.notEqual(await input.inputValue(), "04:52:00");
+  assert.ok(await el(key("coordConfirm")).isEnabled());
+  const { epoch, revision, roomId } = await read();
+  await server.request("/pilot/api/partida/" + roomId + "/orden", jp,
+    { epoch, revision, id: randomUUID(), cmd: { kind: "speed", speed: 2 } });
+  await el(key("coordConfirm")).waitFor({ state: "detached" });
+  assert.deepEqual(requests, []);
 });

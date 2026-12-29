@@ -66,12 +66,8 @@ test("v.07 clean board matches reference layout and paints only detached M07-03 
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
   const errors = [], requests = [];
-  const plannerFiles = new Set(["GET /planner.js", "GET /planner-labels.js", "GET /planner.css"]);
   for (const p of [ref, page]) p.on("pageerror", e => errors.push(e.message));
-  page.on("request", r => {
-    const request = r.method() + " " + r.url().slice(origin.length);
-    if (!plannerFiles.has(request)) requests.push(request);
-  });
+  page.on("request", r => requests.push(r.method() + " " + r.url().slice(origin.length)));
   await ref.goto(origin + "/reference");
   await page.goto(origin + "/index.html");
   assert.ok(!requests.some(r => r.includes("assets")));
@@ -220,6 +216,6 @@ test("v.07 clean board matches reference layout and paints only detached M07-03 
   await paint(null);
   assert.equal(await page.textContent("body"), "");
   for (const request of requests) assert.match(request,
-    /^GET \/(index\.html|board\.css|(board|labels|cards|chart|camera|map-events|deployment|notes|stacks|orders|order-plans|reports|communications|report-labels)\.js|midway-v07-assets\/(manifest\.json|[a-f0-9]{64}\/flag-(us|jp)\.svg))$/);
+    /^GET \/(index\.html|(board|planner)\.css|(board|labels|cards|chart|camera|map-events|deployment|notes|stacks|orders|order-plans|planner|planner-labels|reports|communications|report-labels)\.js|midway-v07-assets\/(manifest\.json|[a-f0-9]{64}\/flag-(us|jp)\.svg))$/);
   assert.deepEqual(errors, []);
 });
