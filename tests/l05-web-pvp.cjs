@@ -71,7 +71,7 @@ async function websiteGames(page) {
 
 async function signIn(page, inbox, role, room = null) {
   const email = role + "@example.test";
-  const form = room ? room.locator("#account-login") : page.locator("[data-play-login] .play-login-form");
+  const form = room ? room.locator("#account-login:not([hidden])") : page.locator("[data-play-login] .play-login-form");
   const submit = form.locator("button[type=submit]");
   const code = form.locator("[autocomplete=one-time-code]");
   await form.locator("input[type=email]").fill(email);
@@ -120,7 +120,11 @@ async function responseTo(page, endpoint, action, expected = 200) {
   const [response] = await Promise.all([
     page.waitForResponse(r => new URL(r.url()).pathname.endsWith("/" + endpoint) &&
       r.request().method() === "POST"), action()
-  ]);
+  ]).catch(error => {
+    // Only the fixed operation name is safe to include in a failure report.
+    error.operation = endpoint;
+    throw error;
+  });
   assert.equal(response.status(), expected);
   return response.json();
 }
@@ -287,7 +291,7 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
     await signIn(page, inbox, role);
     assert.ok((await get(page, base + "api/access")).modes.includes("pvp"));
     const us = frame(page);
-    await us.locator("#new-room").waitFor();
+    await us.locator("#new-room:not([hidden])").waitFor();
     await us.locator("#game-mode").selectOption({ label: "Two players" });
     const sides = us.locator("#lobby-side");
     assert.deepEqual(await sides.locator("option").evaluateAll(options =>
@@ -690,6 +694,7 @@ test("Midway HTTPS Play to two-sided replay", { timeout: fast ? 300000 : 2700000
   } catch (error) {
     // Playwright call logs and assertion diffs can contain URLs, codes or private state.
     const location = error.stack?.match(/(?:l05-web-pvp|service)\.cjs:\d+:\d+/)?.[0];
-    throw new Error(stage + " failed at " + (location || "startup") + " (" + error.name + ")");
+    const operation = error.operation ? " POST " + error.operation : "";
+    throw new Error(stage + operation + " failed at " + (location || "startup") + " (" + error.name + ")");
   }
 });

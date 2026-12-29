@@ -355,7 +355,7 @@ dialog { width: min(44rem,94vw); line-height: 1.5 }
 dialog::backdrop { background: #081317ab }
 
 @media (width <= 390px), (pointer: coarse) {
-  #toggle-report-filters, .map-tool-buttons button, #close-selection, #chat-toggle { min-width: 44px; min-height: 44px }
+  #toggle-report-filters, .map-tool-buttons button, #close-selection { min-width: 44px; min-height: 44px }
 }
 @media (width < 400px) {
   .map-head { grid-template-columns: minmax(0,1fr) 44px auto }

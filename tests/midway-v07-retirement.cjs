@@ -71,7 +71,7 @@ test("installed E01 reopens the same private checkpoint with one live module and
     });
     for (const file of oldPaths) assert.equal((await page.request.get(origin + prefix + file)).status(), 404);
     const view = frame(page);
-    async function signIn() {
+    async function signIn(checkLoading = false) {
       await page.goto(origin);
       const consent = page.locator("[data-keep-essential]").first();
       if (await consent.isVisible()) await consent.click();
@@ -83,7 +83,24 @@ test("installed E01 reopens the same private checkpoint with one live module and
       await submit.click();
       await form.locator("[autocomplete=one-time-code]").waitFor();
       await form.locator("[autocomplete=one-time-code]").fill(inbox.get(email));
-      await submit.click();
+      // Session CSS can arrive before the board CSS and the module handlers.
+      const gate = Promise.withResolvers();
+      if (checkLoading) await page.route(origin + prefix + "/v07/board.css", async route => {
+        await gate.promise;
+        await route.continue();
+      }, { times: 1 });
+      try {
+        await submit.click();
+        if (checkLoading) {
+          await page.waitForFunction(() => {
+            const doc = document.querySelector("[data-demo-frame]")?.contentDocument;
+            return doc?.querySelector("#new-room") && !!doc.querySelector('link[href$="/session.css"]')?.sheet;
+          });
+          assert.equal(await view.locator("body[hidden] #new-room[hidden]").count(), 1);
+          assert.equal(await view.locator("#new-room, #account-login, #pilot-login").evaluateAll(forms =>
+            forms.some(form => form.getClientRects().length > 0)), false, "No interactive forms before admission");
+        }
+      } finally { gate.resolve(); }
       // Wait for admission, not transient visibility while the lobby styles load.
       await view.locator("#new-room:not([hidden]):visible").waitFor();
       checkRequests();
@@ -126,7 +143,7 @@ test("installed E01 reopens the same private checkpoint with one live module and
       assert.equal(await live.evaluate(() => MidwayIdentity.definition.sha256), definition);
       t.diagnostic(requests.length + " unique module/style requests, one session and board, nine single handlers");
     }
-    await signIn();
+    await signIn(true);
     const id = await create(page, "ai", "jp");
     await check();
     const api = prefix + "/api/partida/" + id;
