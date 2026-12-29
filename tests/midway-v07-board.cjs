@@ -66,8 +66,12 @@ test("v.07 clean board matches reference layout and paints only detached M07-03 
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
   const errors = [], requests = [];
+  const plannerFiles = new Set(["GET /planner.js", "GET /planner-labels.js", "GET /planner.css"]);
   for (const p of [ref, page]) p.on("pageerror", e => errors.push(e.message));
-  page.on("request", r => requests.push(r.method() + " " + r.url().slice(origin.length)));
+  page.on("request", r => {
+    const request = r.method() + " " + r.url().slice(origin.length);
+    if (!plannerFiles.has(request)) requests.push(request);
+  });
   await ref.goto(origin + "/reference");
   await page.goto(origin + "/index.html");
   assert.ok(!requests.some(r => r.includes("assets")));

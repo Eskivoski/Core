@@ -66,13 +66,13 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     if (!draft?.members) return current();
     return draft.members.map(id => model().flights[id]).filter(Boolean);
   }
-  function stamp() {
+  function stamp(revision = model().revision) {
     const seat = model();
     const groups = current();
     const offers = draft.mode === "organization" ? organizationChoices(seat, groups[0]) : null;
     const members = draft.members ? waveIds(draft.wave, draft.mode === "retarget") : null;
     const forces = !groups[0]?.type ? navalSelection(seat, ids()).forces.map(f => [f.number, f.memberIds]) : null;
-    return JSON.stringify([seat.epoch, seat.revision, seat.phase, members, forces, offers,
+    return JSON.stringify([seat.epoch, revision, seat.phase, members, forces, offers,
       groups.map(g => [g.id, g.counter?.part, g.base, g.package, g.order?.escortPackage,
         g.count, g.hp > 0, g.order?.coordination, g.type === "kate" && g.state === "air"])]);
   }
@@ -123,7 +123,16 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     const missing = accepted && expected.filter(id => !accepted.includes(id));
     const list = values => values.map(id => title(opened.flights[id] ?? opened.bases[id] ?? id)).join(", ");
     if (result?.status !== "accepted") {
-      if (submitted && result?.status === "rejected" && lastSelection === selection) draft = submitted;
+      // The room consumes one revision even on a 422. Reopen for explicit
+      // review only if that was the sole change to this seat and selection.
+      if (submitted && result?.status === "rejected" && lastSelection === selection &&
+          model().revision === opened.revision + 1) {
+        draft = submitted;
+        if (stamp(opened.revision) === draft.stamp) {
+          draft.opened = model();
+          draft.stamp = stamp();
+        }
+      }
       const key = { conflict: "onlineStateChanged", rejected: "onlineRejected",
         blocked: "cannotOrder", unavailable: "cannotOrder" }[result?.status] ?? "unknownOrder";
       notice = () => tr(key);
@@ -184,14 +193,14 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
   function append(point) {
     if (!canEdit() || !canPlot()) return;
     const { route } = draft;
+    const limit = draft.coordinated ? 31 : 32;
     notice = null;
     if (!inside(point, model().map)) notice = () => tr("navalRouteInvalid");
     else if (draft.mode === "coordPoint") {
       draft.point = point;
       draft.mode = "coordTarget";
       byId("tab-contacts").click();
-    }
-    else if (route.length >= (draft.coordinated ? 31 : 32)) notice = () => tr("waypointLimit", draft.coordinated ? 31 : 32);
+    } else if (route.length >= limit) notice = () => tr("waypointLimit", limit);
     else if ((route.length || draft.point) && distance(route.at(-1) ?? draft.point, point) <= .1) notice = () => tr("waypointDuplicate");
     else {
       route.push(point);
@@ -359,6 +368,14 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     const choice = (key, extra, text) => button(key, () => begin(key, extra), text);
     const selected = ids();
     const immediate = (key, cmd) => button(key, () => send(cmd));
+    if (play && seat.capabilities.coordination && seat.coordinated?.some(p =>
+        p.side === seat.side && p.ids.some(id => selected.includes(id)))) {
+      // Reserved members cannot accept ordinary missions or profile edits.
+      // Only a queued launch can still be cancelled independently.
+      const queued = groups.filter(g => g.state !== "air" && g.order?.coordination);
+      if (queued.length) button("cancel", () => send({ kind: "cancel", ids: queued.map(g => g.id) }, queued));
+      return;
+    }
     const options = groups.map(option);
     const any = role => groups.some(g => profile(g.type)?.[role]);
     const kate = missions && groups.some((g, i) => g.type === "kate" && g.state !== "air" && options[i].route);

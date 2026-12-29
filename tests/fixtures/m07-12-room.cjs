@@ -14,6 +14,12 @@ const preview = createMapPreview(process.env.LIBRARY_DIR);
 const { scenario, engine } = preview;
 const format = createRoomFormat(scenario, createRecovery(scenario, engine));
 const main = { id: scenario.manifest.id, base: "/pilot" };
+if (process.env.MIDWAY_V07_LOCAL_BOARD === "1") {
+  const { assetDirectory, loadReferenceAssets } = require("../../server/midway-v07-assets.cjs");
+  const fs = require("node:fs"), path = require("node:path");
+  main.referenceAssets = loadReferenceAssets(name =>
+    fs.readFileSync(path.join(process.env.LIBRARY_DIR, assetDirectory, name)));
+}
 main.current = { ...preview, format, route: main };
 mock.method(catalog, "createCatalog", () => ({
   main, bases: { [main.id]: main.base }, resolve: path => ({ route: main, path }),
@@ -25,6 +31,7 @@ mock.method(engine, "create", options => {
   s.randomState = 1642;
   // A radar contact for the US seat, independent of AI contact timing.
   if (!s.computerSide) s.bases.hiryu.pos = { x: 158, y: 140 };
+  if (process.env.M07_RUNWAY === "1") Object.assign(s.bases.midway, { runways: [100, 0, 0], runwayRepairAt: 100 });
   return s;
 });
 process.env.M07_SERVER = require.resolve("../../server/server.cjs");

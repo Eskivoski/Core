@@ -13,11 +13,12 @@ export function strikeTime(minutes) {
 
 function plansFor(seat) {
   if (!seat.capabilities.coordination || seat.phase !== "play" || seat.replay) return [];
-  return seat.coordinated.filter(plan => plan.side === seat.side);
+  return (seat.coordinated ?? []).filter(plan => plan.side === seat.side);
 }
 
 export function eligible(seat, groups, profile) {
-  if (!seat.capabilities.coordination || groups.length < 2 || groups.length > 100) return false;
+  if (!seat.capabilities.coordination || seat.phase !== "play" || seat.replay ||
+      groups.length < 2 || groups.length > 100 || new Set(groups.map(g => g.id)).size !== groups.length) return false;
   const reserved = new Set(plansFor(seat).flatMap(p => p.ids));
   return new Set(groups.map(g => g.base)).size > 1 &&
     groups.some(g => profile(g.type)?.strike) && groups.every(g =>
@@ -40,11 +41,11 @@ export function schedule(seat, draft, preview) {
     else request[key] = value;
   }
   const plan = preview({ ...request, launches });
-  if (!plan || plan.rows.length !== ids.length || plan.rows.some((row, i) => row.id !== ids[i])) {
+  if (!plan || !Array.isArray(plan.rows) || plan.rows.length !== ids.length || plan.rows.some((row, i) => row.id !== ids[i])) {
     return { invalid, reason: "coordInvalid" };
   }
   const { first, meetAt, deadline, rows } = plan;
-  if (!onClock(meetAt) || meetAt < first) invalid.set("meetAt", "coordTooEarly");
+  if (!onClock(meetAt) || meetAt < first) invalid.set("meetAt", finite(first) ? "coordTooEarly" : "coordPreparation");
   if (!onClock(deadline) || deadline < meetAt) invalid.set("deadline", "coordDeadlineInvalid");
   for (const row of rows) {
     if (!invalid.has(row.id) && row.reason) invalid.set(row.id, row.reason);
@@ -95,7 +96,7 @@ export function createPlanner({ byId, node, listen, model, title, tr, port, loca
   }
 
   listen(editor, "input", event => {
-    if (!editing || !canEdit()) return;
+    if (!editing) return;
     const input = event.target;
     if (input === select) editing.fallback = select.value;
     else if (input.dataset.coordTime) editing.edits.set(input.dataset.coordTime,
@@ -142,18 +143,21 @@ export function createPlanner({ byId, node, listen, model, title, tr, port, loca
       const value = group ? row?.launchAt : plan?.[key];
       const bad = invalid.get(key);
       const shown = draft.edits.has(key) ? draft.edits.get(key) : value;
-      const name = group ? title(group) + " · " + seat.bases[group.base].name : "";
-      heading.textContent = name;
+      const base = group && seat.bases[group.base].name;
+      const name = group && title(group);
+      heading.textContent = group ? name.startsWith(base + " ") ? name : name + " · " + base : "";
       text.textContent = tr(group ? "coordTakeoff" : key === "meetAt" ? "coordMeeting" : "coordDeadline");
-      input.setAttribute("aria-label", [name, text.textContent].filter(Boolean).join(" · "));
+      input.setAttribute("aria-label", [heading.textContent, text.textContent].filter(Boolean).join(" · "));
       input.setAttribute("aria-invalid", String(!!bad));
       const expected = finite(shown) ? Math.round((shown + startMinutes) * 60000) : NaN;
       if (!Object.is(input.valueAsNumber, expected)) {
         if (input === document.activeElement) aligned = false;
         else input.value = finite(shown) ? strikeTime(shown) : "";
       }
-      detail.textContent = row && finite(row.arrival) && !bad ?
-        tr("coordArrivalFuel", strikeTime(row.arrival), finite(row.margin) ? +row.margin.toFixed(2) : "—") : "";
+      const margin = row?.margin;
+      const reserve = !finite(margin) ? "—" : margin > 0 && margin < .01 ? "<0.01" : +margin.toFixed(2);
+      detail.textContent = row && finite(row.arrival) && (!bad || bad === row.reason) ?
+        tr("coordArrivalFuel", strikeTime(row.arrival), reserve) : "";
       reason.textContent = bad ? tr(bad) : "";
     }
     const message = tr(reason ?? "coordEarly");
