@@ -538,6 +538,7 @@ function visibleState(room, side) {
 function capture(room) {
   const { engine: M, sides, scenario } = contextOf(room);
   const game = room.state;
+  const v07 = scenario?.manifest.rulesVersion === 5;
   const ships = Object.values(game.bases).map(b => ({
     id: b.id, side: b.side, name: b.name, kind: b.kind, island: b.island,
     ...(M.aircraftCapacity && deckOccupancy(M, game, b)),
@@ -557,6 +558,8 @@ function capture(room) {
     until: g.until,
     airborne: g.elements.filter(e => e.status === "air").map(e => ({
       pos: { ...e.pos }, heading: e.heading, fuel: e.fuel, count: e.count, kind: e.kind, engaged: Boolean(e.engagement),
+      // A returning bomber may still have its original attack mission.
+      ...(v07 && typeof e.returning === "boolean" ? { returning: e.returning } : {}),
       ...(M.draftMissions && e.ammo !== undefined ? { ammo: e.ammo } : {}),
       ...(M.draftFlight ? { level: e.level, levelTarget: e.levelTarget, levelChangeAt: e.levelChangeAt,
         maxSpeed: Boolean(g.maxSpeed) } : {})
@@ -565,7 +568,7 @@ function capture(room) {
   }));
   const contacts = Object.fromEntries(sides.map(side => [side, M.visibleContacts(Object.values(game.intel[side]), game.time)
     .map(({ confusionAt, ...c }) => {
-      if (scenario?.manifest.rulesVersion === 5) delete c.visualSince;
+      if (v07) delete c.visualSince;
       return { ...c, pos: { ...c.pos } };
     })]));
   const frame = { time: game.time, ships, flights, contacts, midwayIntel: { ...game.midwayIntel } };

@@ -27,6 +27,8 @@ A solo decision stops at its deadline. Waiting extends from the decision time by
 
 The session checks the completed phase before requesting `GET repeticion`. The server independently checks access and returns 403 before end. The transport binds the entire identity. The shell checks the terminal time and creates a display recording for the viewer or download. It omits room and account identifiers, credentials, private charts, chat, simulation state, audit and hidden observation clocks. It substitutes recording-local contact handles. A completed recording contains **both sides**. CPU and human orders remain in the private room audit for deterministic comparisons.
 
+In 6/5 each airborne sample can carry a boolean `returning`. A bomber may still have `kind: "attack"` on its way home. Combat takes priority on the card. Otherwise the card shows **Returning** when every airborne element is returning and a mission only when all elements explicitly report `false` and agree on the mission. Mixed or missing evidence gives **Airborne**, including older 6/5 and standalone v.07 samples. The field is optional so a restored room can keep its existing history and append new samples without changing file versions. E01 and earlier captures are unchanged.
+
 | Input | Read-only behavior |
 | --- | --- |
 | `Midway-room-replay`, version 1 | Header carries scenario, definition, save and history versions, human side, result and terminal time. Supports scenario/rules 1/1, 2/1, 3/2, 4/3 and isolated 6/5 with matching 1/1 or 2/2 save/history. Map dimensions follow that family. |

@@ -29,7 +29,7 @@ export function replayTime(minutes) {
     .map(n => String(n).padStart(2, "0")).join(":");
 }
 
-function validateFrame(frame, previous) {
+function validateFrame(frame, previous, v07) {
   check(tick(frame?.time) && frame.time >= previous && list(frame.ships, 16) &&
     list(frame.flights, 512) && frame.flights.length && record(frame.midwayIntel) &&
     Object.values(frame.midwayIntel).every(scalar));
@@ -58,6 +58,7 @@ function validateFrame(frame, previous) {
       ["ready", "launching", "service", "air", "lost"].includes(g.state) &&
       (g.pos == null || point(g.pos)) && (g.lostPosition == null || point(g.lostPosition)) &&
       list(g.airborne, 128) && g.airborne.every(e => point(e?.pos) && (e.mapPos == null || point(e.mapPos)) &&
+        (!v07 || !Object.hasOwn(e, "returning") || typeof e.returning === "boolean") &&
         finite(e.heading ?? g.heading) && finite(e.fuel) && Number.isInteger(e.count) && e.count > 0 &&
         (e.ammo == null || finite(e.ammo)) && text(e.kind)));
     ids.add(g.id);
@@ -90,9 +91,10 @@ export function validateReplay(data) {
       [1, 2].includes(data.saveVersion) && data.saveVersion === data.historyVersion);
   }
   check(list(data.frames, 4096) && data.frames.length && data.frames[0]?.time === 0 && list(data.reports, 50000));
+  const v07 = data.format === prototype || data.scenario.version === 6;
   let previous = 0;
   for (const frame of data.frames) {
-    validateFrame(frame, previous);
+    validateFrame(frame, previous, v07);
     previous = frame.time;
   }
   if (data.format === format) check(data.endTime === previous);
