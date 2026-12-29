@@ -28,19 +28,6 @@ button, select, summary { cursor: pointer; min-height: 44px; padding: 9px 12px; 
 button, label, legend { font-weight: bold }
 button:enabled:hover, select:hover, summary:hover { background-color: #e2efea }
 :focus-visible, #choices label:has(:focus-visible) { outline: 3px solid #a34a10; outline-offset: 2px }
-.controls button { font-size: 1.4rem; width: 44px; padding: 0 }
-#map-contrast {
-  display: flex; align-items: center; justify-content: center; gap: .4rem;
-  min-width: 44px; width: auto; padding: 0 10px; font-size: 1rem;
-}
-#map-contrast svg { width: 20px; height: 20px; fill: currentColor }
-#map-contrast[aria-pressed=true] { color: white; background: var(--accent) }
-#map-contrast[aria-pressed=true] svg { transform: rotate(180deg) }
-#scale { width: 4rem; text-align: center; font-variant-numeric: tabular-nums }
-#map {
-  --ocean: #c9e0ed; --map-ink: #37525c; --selection: #111820; --us: #10417b; --jp: #216340;
-  width: 100%; height: clamp(320px, 42vh, 500px); display: block; cursor: pointer; touch-action: manipulation;
-}
 #roster { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 172px), 1fr)); gap: 8px }
 #roster button { display: flex; text-align: left; gap: 10px; align-items: center; padding: 10px; overflow-wrap: anywhere }
 #roster button[aria-pressed=true] { border-color: var(--accent); background: #e3f0ec; box-shadow: inset 0 0 0 1px var(--accent) }
@@ -79,14 +66,10 @@ fieldset { padding: 0; min-width: 0; border: 0; margin-top: 16px }
   .panel { padding: 16px }
   #roster { grid-template-columns: 1fr 1fr }
   #roster button { padding: 8px; gap: 6px; font-size: .94rem }
-  #map { height: 300px }
   .bar { padding: 6px 12px }
   #seat { padding-left: 8px }
 }
 @media (max-width: 440px) {
-  #map-contrast span { display: none }
-  .controls:has(#map-contrast) { gap: 4px }
-  .controls:has(#map-contrast) #scale { width: 3.2rem }
 }
 @media (max-width: 359px) {
   #roster button { flex-direction: column; text-align: center }

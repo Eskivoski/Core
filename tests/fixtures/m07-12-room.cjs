@@ -14,7 +14,7 @@ const preview = createMapPreview(process.env.LIBRARY_DIR);
 const { scenario, engine } = preview;
 const format = createRoomFormat(scenario, createRecovery(scenario, engine));
 const main = { id: scenario.manifest.id, base: "/pilot" };
-if (process.env.MIDWAY_V07_LOCAL_BOARD === "1") {
+if (process.env.MIDWAY_V07_REFERENCE_ASSETS === "1") {
   const { assetDirectory, loadReferenceAssets } = require("../../server/midway-v07-assets.cjs");
   const fs = require("node:fs"), path = require("node:path");
   main.referenceAssets = loadReferenceAssets(name =>

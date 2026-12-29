@@ -66,13 +66,8 @@ function compatible() {
     u.counter.assignmentId === selected.counter.assignmentId);
 }
 
-function draw() {
-  labChart.show(units, view.bases, view.side, idOf(selected));
-}
-
 function select(unit) {
   selected = unit;
-  draw();
   for (const button of byId("roster").children) {
     button.setAttribute("aria-pressed", String(button.dataset.id === idOf(unit)));
   }
@@ -117,7 +112,11 @@ function show(message = "") {
     const button = document.createElement("button");
     button.dataset.id = idOf(unit);
     button.setAttribute("aria-pressed", String(unit === selected));
-    button.innerHTML = labChart.markup(unit);
+    const identity = label("span", nameOf(unit));
+    const home = baseName(unit.counter.assignmentId);
+    identity.append(label("small", home));
+    button.setAttribute("aria-label", nameOf(unit) + " · Assignment: " + home + " · " + unit.elements.length);
+    button.append(identity);
     const info = label("span", unit.elements.length + (unit.elements.length === 1 ? " element" : " elements"));
     info.append(label("small", "Entry " + (entryIds.indexOf(unit.counter.entryId) + 1)));
     button.append(info);
@@ -181,13 +180,5 @@ form.onsubmit = async event => {
 byId("choices").onchange = updateHint;
 action.onchange = edit;
 frame.onchange = () => show();
-byId("map").onclick = event => {
-  const id = labChart.pick(event);
-  const unit = units.find(u => idOf(u) === id);
-  if (unit) select(unit);
-};
-byId("out").onclick = () => labChart.zoom(1 / 1.5);
-byId("in").onclick = () => labChart.zoom(1.5);
-window.addEventListener("resize", () => { if (selected) draw(); });
 window.addEventListener("hashchange", () => location.reload());
 request("/view").then(next => apply(next)).catch(fail);

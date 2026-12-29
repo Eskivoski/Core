@@ -1,5 +1,7 @@
 # L03 · Reproducible Midway runtime
 
+The [M07-27 private candidate](master/BOARD-RETIREMENT.md) requires the full v.07 client inventory. A current 4/3 package also requires the verified media manifest. Use its own trusted tools and digest for each earlier package. Keep the candidate private.
+
 Run Node 24 from a trusted Core checkout outside both trees. First
 [export V05](v05-pilot-release.md) from the reviewed commits including
 the Core service and Website inventories. Retain the SHA-256 printed by

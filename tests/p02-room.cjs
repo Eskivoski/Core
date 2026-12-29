@@ -7,7 +7,7 @@ const path = require("node:path");
 const v8 = require("node:v8");
 const { serverOperations } = require("../scripts/measure-midway-rooms.cjs");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
-const { chartFlightFields, library, localServer, midway } = require("./scenario-fixture.cjs");
+const { chartFlightFields, library, localServer, midway, variant, synthetic } = require("./scenario-fixture.cjs");
 
 const seats = {
   us: { flight: "midway-avenger-1", type: "avenger", carrier: "yorktown", name: "Yorktown" },
@@ -53,8 +53,9 @@ async function exercise(t) {
   const capture = ops.capture(catalog.context);
   const server = await localServer(t, { prepare({ root }) {
     const catalogFile = path.join(root, "catalog.json");
-    fs.writeFileSync(catalogFile, JSON.stringify([{ id: midway, launchBase: "./" }]));
-    return { catalogFile };
+    fs.writeFileSync(catalogFile, JSON.stringify([{ id: midway, launchBase: "./" },
+      { id: synthetic, launchBase: "test/", libraryDir: variant(root, "secondary", 2, 2) }]));
+    return { catalogFile, settings: { MIDWAY_V07_REFERENCE_ASSETS: "1" } };
   } });
   const cookies = { us: await server.login("host"), jp: await server.login("one") };
   const { data: { id, scenario: { rulesVersion } } } = await server.request("/pilot/api/partidas", cookies.us,

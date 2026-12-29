@@ -9,7 +9,6 @@ const midwayAdapter = {
   createSimulation(scenario) {
     return {
       ...midway.createSimulation(scenario),
-      art: "const MidwayUnitArt = " + JSON.stringify(scenario.artwork) + ";\n",
       projectCounters: (bases, flights) => projectCounters(scenario, bases, flights)
     };
   }

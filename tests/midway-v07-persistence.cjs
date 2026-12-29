@@ -51,7 +51,7 @@ async function rehearsal(t, mode) {
     serverFile: require.resolve("./fixtures/m07-12-room.cjs"),
     prepare({ root }) {
       step = path.join(root, "ticks");
-      return { settings: { MIDWAY_V07_LOCAL_BOARD: "1", M07_STEP: step,
+      return { settings: { MIDWAY_V07_REFERENCE_ASSETS: "1", M07_STEP: step,
         M07_TEST_CLOCK: path.resolve(process.env.COORDINATION_DIR || path.join(__dirname, "../../Coordination"),
           "Scenarios/Midway-v07-baseline/server-clock.cjs") } };
     }

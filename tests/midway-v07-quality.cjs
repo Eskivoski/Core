@@ -17,7 +17,7 @@ test("board translations have all five values and matching placeholders", async 
   const { reportLabels } = await import("../interface/web/v07/report-labels.js");
   const slots = text => [...text.matchAll(/\{\d+\}/g)].map(m => m[0]).sort();
   const source = fs.readFileSync(path.join(__dirname, "../interface/web/text.js"), "utf8")
-    .replace("return { tr, groupName,", "return { catalog, tr, groupName,");
+    .replace("return { tr, setLanguage,", "return { catalog, tr, setLanguage,");
   const sessionLabels = vm.runInNewContext(source + "\nMidwayText.catalog", {
     localStorage: { getItem() { return null; } }, document: {}
   });

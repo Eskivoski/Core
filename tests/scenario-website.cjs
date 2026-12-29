@@ -17,6 +17,8 @@ const hash = target => "#play=" + encodeURIComponent(target);
 
 async function websiteTest(t) {
   const p = await fixture(t, { website, payments: true });
+  p.overrides.MIDWAY_V07_REFERENCE_ASSETS = "1";
+  await p.start();
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
   t.diagnostic("Chromium " + browser.version());
   const errors = [];
@@ -113,10 +115,13 @@ test("Website #22 and Core share Play, OTP, invites, listing, re-entry and logou
   }
   const guests = await Promise.all([accept("one", invites[0]), accept("two", invites[1])]);
   // A sponsored guest can return to Demo but cannot open the paid lobby.
-  await frame(guests[1]).locator(".new-game-link").click();
+  await frame(guests[1]).locator("#reset").click();
+  await frame(guests[1]).locator("#reset-confirm").click();
   await frame(guests[1]).locator("#new-room").waitFor();
   assert.equal(new URL(guests[1].url()).hash, hash(bases[midway] + "/demo?scenarioId=" + midway));
-  assert.equal(await frame(guests[1]).locator("#game-mode").inputValue(), "demo");
+  const guestModes = frame(guests[1]).locator("#new-room:visible #game-mode");
+  assert.equal(await guestModes.inputValue(), "demo");
+  assert.deepEqual(await guestModes.locator("option:enabled").evaluateAll(nodes => nodes.map(n => n.value)), ["demo"]);
   await frame(guests[1]).locator("#my-games-list a").click();
   await check(guests[1], invites[1]);
   const games = await open(host, "#my-games");
@@ -165,7 +170,8 @@ async function startPlaying(t) {
 
 test("New game updates the Website bookmark and lets the host reopen the very same room", async t => {
   const { page, lobby, bookmark } = await startPlaying(t);
-  await frame(page).locator(".new-game-link").click();
+  await frame(page).locator("#reset").click();
+  await frame(page).locator("#reset-confirm").click();
   await frame(page).locator("#new-room").waitFor();
   assert.equal(new URL(page.url()).hash, lobby);
   await page.reload();
@@ -191,8 +197,10 @@ test("signing in inside the original Midway demo also refreshes Website", async 
 for (const view of ["Play", "legacy Midway"]) {
   test("signing out inside the " + view + " lobby clears the Website account and bookmark", async t => {
     const { page } = await startPlaying(t);
-    if (view === "Play") await frame(page).locator(".new-game-link").click();
-    else await page.goto(new URL("#midway-demo", page.url()).href);
+    if (view === "Play") {
+      await frame(page).locator("#reset").click();
+      await frame(page).locator("#reset-confirm").click();
+    } else await page.goto(new URL("#midway-demo", page.url()).href);
     await frame(page).locator("#my-games-list a").waitFor();
     await page.locator("[data-pilot-logout]").waitFor();
     await frame(page).locator("#account-logout").click();
@@ -225,7 +233,8 @@ test("a dropped poll retries the same room and a denied poll closes it without J
 test("a stale lobby cannot create a game as the next signed-in account", async t => {
   const { page, post, p } = await startPlaying(t);
   const game = frame(page);
-  await game.locator(".new-game-link").click();
+  await game.locator("#reset").click();
+  await game.locator("#reset-confirm").click();
   await game.locator("#my-games-list a").waitFor();
   await game.locator("#game-mode").selectOption("demo");
   assert.equal((await post("/pilot/api/access/email/logout", {})).status(), 200);
@@ -244,7 +253,8 @@ test("a stale lobby cannot create a game as the next signed-in account", async t
 for (const reason of ["logout", "revocation"]) {
   test("returning to an open lobby drops the private game list after " + reason, async t => {
     const { p, page, post } = await startPlaying(t);
-    await frame(page).locator(".new-game-link").click();
+    await frame(page).locator("#reset").click();
+    await frame(page).locator("#reset-confirm").click();
     await frame(page).locator("#my-games-list a").waitFor();
     if (reason === "logout") {
       assert.equal((await post("/pilot/api/access/email/logout", {})).status(), 200);
@@ -264,7 +274,8 @@ for (const reason of ["logout", "revocation"]) {
 test("the lobby retries a dropped session check without fetching the game list again", async t => {
   const { page, lobby } = await startPlaying(t);
   const game = frame(page);
-  await game.locator(".new-game-link").click();
+  await game.locator("#reset").click();
+  await game.locator("#reset-confirm").click();
   await game.locator("#my-games-list a").waitFor();
   let listRequests = 0;
   page.on("request", req => {
@@ -284,7 +295,8 @@ test("the lobby retries a dropped session check without fetching the game list a
 test("a visible lobby clears its list after logout in another Website tab without a focus event", async t => {
   const { p, page } = await startPlaying(t);
   const lobby = frame(page);
-  await lobby.locator(".new-game-link").click();
+  await lobby.locator("#reset").click();
+  await lobby.locator("#reset-confirm").click();
   await lobby.locator("#my-games-list a").waitFor();
 
   const other = await page.context().newPage();
@@ -365,6 +377,7 @@ for (const pilot of [true, false]) {
     p.store.references[digest(reference)] = { accountId: p.hostId, expiresAt: Date.now() + 3600000 };
     p.store.legacyRooms = { [id]: { us: p.hostId } };
     p.saveStore();
+    p.overrides.MIDWAY_V07_REFERENCE_ASSETS = "1";
     await p.start();
     const api = p.origin + "/pilot/api/partida/" + id;
     if (!pilot) {

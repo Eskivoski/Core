@@ -8,7 +8,7 @@ const { verifySource, readManifest, verifyTree, readLibraryInventory,
 const { createCatalog } = require("../server/scenario-catalog.cjs");
 const { instances } = require("../server/adapters/midway-1942/content.cjs");
 const { assetDirectory, loadReferenceAssets } = require("../server/midway-v07-assets.cjs");
-
+const { boardFiles } = require("../server/midway-board.cjs");
 const format = "eskivoski.midway.runtime.v1";
 // Only reviewed release definitions are eligible, even if a candidate
 // supplies a consistent manifest for a different simulation.
@@ -30,13 +30,13 @@ const allowed = {
   Core: new Set([
     "engine/modules/aeronaval/flight-operations.js", "engine/modules/aeronaval/formation-route.js",
     "engine/modules/aeronaval/midway-engine.js", "engine/modules/aeronaval/naval-task-forces.js",
-    "interface/web/engine.js", "interface/web/favicon.ico", "interface/web/game.js",
-    "interface/web/index.html", "interface/web/interface.js", "interface/web/room-transport.js",
+    "interface/web/engine.js", "interface/web/favicon.ico", ...boardFiles,
+    "interface/web/room-transport.js",
     "interface/web/text.js",
     ...["computer", "content", "counters", "operational-groups", "organization", "organization-recovery",
       "recovery", "simulation"].map(name => "server/adapters/midway-1942/" + name + ".cjs"),
     ...["invitations", "paypal", "policy", "supabase"].map(name => "server/authorization/" + name + ".cjs"),
-    "server/map-chart.cjs", "server/midway-service.cjs", "server/midway-v07-assets.cjs", "server/room-format.cjs",
+    "server/map-chart.cjs", "server/midway-board.cjs", "server/midway-service.cjs", "server/midway-v07-assets.cjs", "server/room-format.cjs",
     "server/rooms/midway-organization.cjs", "server/scenario-adapters.cjs",
     "server/scenario-catalog.cjs", "server/scenario-content.cjs", "server/scenario-roles.cjs", "server/server.cjs"
   ]),
@@ -116,6 +116,9 @@ function selectLibrary(root, files, expected) {
     }
   }
   const referenceAssets = "Library/" + assetDirectory;
+  if (expected.scenario.version === 4 && !Object.hasOwn(files, referenceAssets + "manifest.json")) {
+    fail("Missing Midway resource: " + referenceAssets + "manifest.json");
+  }
   if (Object.hasOwn(files, referenceAssets + "manifest.json")) {
     loadReferenceAssets(file => {
       const key = referenceAssets + file;
@@ -163,7 +166,9 @@ function selectLibrary(root, files, expected) {
 
 function checkComponents(root, files, origins) {
   const paths = origins ? [...origins.keys()] : Object.keys(files);
-  for (const key of ["Core/server/midway-service.cjs", "Core/server/server.cjs", "Core/interface/web/index.html",
+  for (const key of ["Core/server/midway-service.cjs", "Core/server/server.cjs", "Core/server/midway-board.cjs",
+    ...["interface/web/engine.js", "interface/web/favicon.ico", "interface/web/room-transport.js",
+      "interface/web/text.js", ...boardFiles].map(file => "Core/" + file),
     "Core/engine/modules/aeronaval/midway-engine.js", "Core/engine/modules/aeronaval/flight-operations.js",
     "Website/index.html", "Website/site.js", "Website/styles.css"]) {
     if (!paths.includes(key)) fail("Missing runtime entry: " + key);

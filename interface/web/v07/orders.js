@@ -549,6 +549,7 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     if (draft?.mode !== "coordPlan" && !planner.editor.hidden) planner.hide();
     byId("map-actions").hidden = !!draft || !!pending;
     panel.hidden = !writable || !first || first.side !== seat.side || !!pending || setup.pending;
+    panel.disabled = panel.hidden;
     status.hidden = !writable || !notice && !pending;
     status.textContent = status.hidden ? "" : pending ? tr("organizationWaiting") : notice();
     if (panel.hidden) return;

@@ -25,7 +25,7 @@ async function room(t, mode = "ai", runway = false) {
     prepare({ root }) {
       step = path.join(root, "ticks");
       const coordination = process.env.COORDINATION_DIR || path.join(__dirname, "../../Coordination");
-      return { settings: { MIDWAY_V07_LOCAL_BOARD: "1", M07_STEP: step, M07_RUNWAY: runway ? "1" : "0",
+      return { settings: { MIDWAY_V07_REFERENCE_ASSETS: "1", M07_STEP: step, M07_RUNWAY: runway ? "1" : "0",
         M07_TEST_CLOCK: path.resolve(coordination, "Scenarios/Midway-v07-baseline/server-clock.cjs") } };
     }
   });

@@ -27,7 +27,7 @@ async function rehearsal(run, setup) {
         return route.abort();
       });
       context.on("request", req => {
-        if (["/game.js", "/interface.js"].some(file => new URL(req.url()).pathname === prefix + file)) {
+        if (["/game.js", "/interface.js", "/unit-art.js"].some(file => new URL(req.url()).pathname === prefix + file)) {
           errors.push("Legacy board request");
         }
       });
@@ -60,7 +60,6 @@ async function rehearsal(run, setup) {
     } finally { await browser.close(); }
     assert.deepEqual(errors, []);
   }, { prepareSource({ scratch, env, root }) {
-    env.MIDWAY_V07_REFERENCE_ASSETS = env.MIDWAY_V07_LOCAL_BOARD = "1";
     // Only the isolated service's wall time changes. The simulation interval,
     // lease duration, identity, control checks and browser remain unmodified.
     clock = path.join(scratch, "time");
@@ -76,6 +75,7 @@ async function rehearsal(run, setup) {
 
 async function create(page, mode, side, speed = 4) {
   const view = frame(page);
+  await view.locator("#new-room:visible").waitFor();
   await view.locator("#game-mode").selectOption(mode);
   await view.locator("#lobby-side").selectOption(side);
   await view.locator("#lobby-speed").selectOption(String(speed));

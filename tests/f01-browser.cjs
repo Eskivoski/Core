@@ -40,13 +40,13 @@ async function fleet(page, p, room, side) {
   assert.equal(view.game.bases[enemy], undefined);
   assert.deepEqual(view.game.intel, { [side]: {} });
   const panel = frame(page);
-  await panel.locator('.base-button[data-key="' + own + '"]').waitFor();
-  assert.equal(await panel.locator('.base-button[data-key="' + enemy + '"], [data-aircraft], .orders-buttons').count(), 0);
+  await panel.locator('#fleet [data-unit="' + own + '"]').waitFor();
+  assert.equal(await panel.locator('#fleet [data-unit="' + enemy + '"], #actions button[data-key]').count(), 0);
   assert.equal(await panel.locator("#toggle-aircraft-guide").getAttribute("aria-expanded"), "false");
   await panel.locator("#toggle-aircraft-guide").click();
   await panel.locator(".guide-ship").filter({ hasText: new RegExp(enemy, "i") }).waitFor();
   await panel.locator('[data-guide-type="' + (side === "us" ? "zero" : "wildcat") + '"]').click();
-  await panel.locator(".guide-detail").waitFor();
+  await panel.locator("#aircraft-card").waitFor();
   const after = await state(page, p, room);
   assert.deepEqual(after.game, view.game);
   assert.equal(after.revision, view.revision);

@@ -248,7 +248,6 @@ function buildSimulation(scenario) {
     clientConfig.surfacePalettes = scenario.colors.contacts;
   }
   if (scenario.unitColors) clientConfig.unitColors = scenario.unitColors;
-  if (scenario.historicalInset !== undefined) clientConfig.historicalInset = scenario.historicalInset;
 
   return {
     engine,

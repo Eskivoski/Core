@@ -66,7 +66,7 @@ function install(t) {
   }
   assert.deepEqual(files, [...new Set(files)].sort());
   for (const name of files) {
-    assert.match(name, /^(engine\/modules\/aeronaval|interface\/web|server(?:\/(?:authorization|adapters\/midway-1942|rooms))?)\/[\w-]+\.\w+$/);
+    assert.match(name, /^(engine\/modules\/aeronaval|interface\/web(?:\/v07)?|server(?:\/(?:authorization|adapters\/midway-1942|rooms))?)\/[\w-]+\.\w+$/);
     assert.doesNotMatch(name, /pilot|lifecycle|capabilities/);
     copy(path.join(__dirname, ".."), "Core", name);
   }
@@ -150,10 +150,10 @@ test("L01 boots only the inventory and Midway data, serving the lobby and enforc
   const html = await (await request("/?scenarioId=midway-1942", 200)).text();
   const assets = [...html.matchAll(/(?:src|href)="\/play\/midway(\/[^"]+\.(?:js|ico))"/g)];
   assert.deepEqual(assets.map(([, url]) => url), [
-    "/favicon.ico", "/favicon.ico", "/text.js", "/interface.js", "/midway-configuration.js", "/unit-art.js",
-    "/flight-operations.js", "/aeronaval-engine.js", "/engine.js", "/room-transport.js", "/game.js"
+    "/favicon.ico", "/midway-configuration.js", "/text.js", "/room-transport.js",
+    "/flight-operations.js", "/aeronaval-engine.js", "/engine.js", "/v07/session.js"
   ]);
-  await request("/v07/session.js", 404);
+  for (const retired of ["/game.js", "/interface.js", "/unit-art.js"]) await request(retired, 404);
   await request("/midway-v07-assets/manifest.json", 404);
   for (const [, route] of assets) {
     const source = await (await request(route, 200)).arrayBuffer();
@@ -234,6 +234,7 @@ test("L01 rejects unsafe routes, local modes and invalid private inputs before w
     assert.ok(!result.stdout.includes("listening"), label);
     assert.deepEqual(snapshot(p.root), before, label);
   }
+  reject({ MIDWAY_V07_REFERENCE_ASSETS: "1" }, "Reference assets require loopback");
   for (const [name, values] of Object.entries({
     PUBLIC_ORIGIN: ["", "http://example.test", "https://example.test/path", "https://user@example.test"],
     PUBLIC_BASE_PATH: ["", "/other", prefix + "/"],

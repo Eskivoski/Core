@@ -83,10 +83,8 @@ async function startPlayers(t, p) {
       await panel.waitFor();
       await panel.scrollIntoViewIfNeeded();
       const names = { us: "United States", jp: "Japan" };
-      assert.equal(await panel.locator(".result").innerText(),
-        results.winner === "draw" ? "Draw" : "Victory for " + names[results.winner]);
-      assert.equal(await panel.locator(".small").first().innerText(),
-        "United States " + results.us + " · Japan " + results.jp);
+      const title = results.winner === "draw" ? "Draw" : "Victory for " + names[results.winner];
+      assert.ok((await panel.innerText()).startsWith(title + " · Japan " + results.jp + " · United States " + results.us));
       await capture(page, "midway-end-" + game.human);
     }
     return snapshots;

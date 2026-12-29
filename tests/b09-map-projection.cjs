@@ -1,15 +1,11 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const v8 = require("node:v8");
 const { chromium } = require("playwright");
 const { library, localServer, midway } = require("./scenario-fixture.cjs");
-const { createCatalog } = require("../server/scenario-catalog.cjs");
-const { serverOperations } = require("../scripts/measure-midway-rooms.cjs");
 
 const air = "battle-of-britain-1940";
 const output = process.env.B09_OUTPUT;
@@ -209,164 +205,9 @@ async function checkBritain(browser, server, sky, metrics, name) {
   }
 }
 
-// Continue a stopped, disposable room through the same engine and capture
-// routines as H06. A moving ship distinguishes the replay frame from live data.
-async function finish(server, source, id) {
-  await server.stop();
-  const catalog = createCatalog({ library: source.dir });
-  const room = v8.deserialize(fs.readFileSync(path.join(server.saves, id + ".bin")));
-  catalog.recover(room, id);
-  const { engine } = catalog.context(room);
-  const ops = serverOperations();
-  const capture = ops.capture(catalog.context);
-  room.paused = false;
-  room.pauseReason = null;
-  const nextFrame = room.history.length;
-  assert.ok(engine.setCourse(room.state, room.state.bases.yorktown, [source.sea.anchor]));
-  let ticks = 0;
-  while (room.state.phase === "play") {
-    assert.ok(++ticks <= engine.LIMIT * 4);
-    engine.tick(room.state);
-    room.version++;
-    if (room.state.phase === "end" || room.state.time % 1 === 0) capture(room);
-  }
-  ops.persist(room, server.saves, fs, v8, path);
-  await server.start();
-  return nextFrame;
-}
-
-function checkScale(view, sea, zoom, metric) {
-  const { edge, width, height, labels, lines } = view;
-  const scale = edge.w / sea.width;
-  near(edge.h / sea.height, scale);
-  near(scale, zoom * Math.min((width - 24) / (sea.width + 16), (height - 16) / (sea.height + 14)));
-  const label = labels.find(l => l.x === 18 && l.y === height - 9);
-  assert.match(label.text, /^\d+ nmi$/);
-  const [a, b] = lines.find(([p, q]) => p.x === 18 && p.y === height - 24 && p.y === q.y);
-  near(distance(a, b) / scale, parseInt(label.text, 10));
-  Object.assign(metric, { zoom, scale, bar: label.text });
-  return p => ({ x: edge.x + p.x * scale, y: edge.y + p.y * scale });
-}
-
-function checkCard(view, ship, expected, metric) {
-  const label = view.labels.find(l => l.text === ship.counter.designation);
-  assert.ok(label, ship.id + " counter missing in " + metric.key);
-  const card = view.cards.find(b => b.x < label.x && label.x < b.x + b.w && b.y < label.y && label.y < b.y + b.h);
-  assert.ok(card && card.x >= 0 && card.y >= 0 && card.x + card.w <= view.width && card.y + card.h <= view.height);
-  const center = { x: card.x + card.w / 2, y: card.y + card.h / 2 };
-  const [start] = view.lines.find(([, end]) => distance(end, center) <= 2) ?? [];
-  assert.ok(start && (Math.abs(start.x - center.x) > card.w / 2 || Math.abs(start.y - center.y) > card.h / 2),
-    "Expected a displaced counter with a guide");
-  const error = distance(start, expected);
-  near(error, 0);
-  assert.ok(view.dots.some(d => distance(d, start) < .01));
-  Object.assign(metric, { id: ship.id, position: ship.pos, start, center, error });
-  return center;
-}
-
-async function measure(page, canvas, scale) {
-  await canvas.scrollIntoViewIfNeeded();
-  const box = await canvas.boundingBox();
-  const x = box.x + box.width / 2, y = box.y + box.height / 2;
-  await page.mouse.move(x - 24, y - 18);
-  await page.mouse.down({ button: "right" });
-  await page.mouse.move(x + 24, y + 18);
-  await page.mouse.up({ button: "right" });
-  const amount = await canvas.evaluate(el => window.drawing(el).labels.find(l => /^\d+\.\d nmi$/.test(l.text))?.text);
-  near(parseFloat(amount), 60 / scale, .15);
-  return amount;
-}
-
-async function navalView(browser, server, metrics, { cookie, id, sea, ships, side, touch, key, frame }) {
-  const { page, press, close } = await open(browser, server, cookie, "/pilot/partida/" + id + "?scenarioId=" + midway, touch);
-  const canvas = page.locator("#map");
-  await canvas.waitFor();
-  if (frame !== undefined) {
-    await press(page.locator("#replay-toggle"));
-    await page.selectOption("#replay-view", side);
-    for (let i = 0; i < frame; i++) await page.locator("#replay-position").press("ArrowRight");
-    assert.equal(await page.inputValue("#replay-position"), String(frame));
-  }
-  const fleet = page.locator("#fleet .base-button");
-  const visible = ships.filter(s => side === "all" || s.side === side);
-  assert.deepEqual((await fleet.evaluateAll(nodes => nodes.map(n => n.dataset.key))).sort(), visible.map(b => b.id).sort());
-  const ship = ships.find(b => b.id === (side === "jp" ? "akagi" : "yorktown"));
-  const row = page.locator('#fleet button[data-key="' + ship.id + '"]');
-  await press(row);
-  const overview = await sample(canvas, key + "-overview", metrics);
-  const project = checkScale(overview, sea, 1, metrics.at(-1));
-  near(distance(project({ x: sea.width / 2, y: sea.height / 2 }), { x: overview.width / 2, y: overview.height / 2 }), 0);
-  assert.deepEqual(ships.find(s => s.island).pos, sea.anchor);
-  assert.ok(overview.dots.some(d => d.radius === 4 && distance(d, project(sea.anchor)) < .01));
-  assert.ok(overview.labels.some(l => l.text === sea.chart.label));
-  assert.ok(overview.labels.some(l => l.text.includes("°")));
-  for (let i = 0; i < 5; i++) await press(page.locator("#zoom-in"));
-  await press(page.locator("#map-center"));
-  let measured;
-  for (const step of ["detail", "resize", "zoom"]) {
-    if (step === "resize") {
-      await page.setViewportSize(touch ? { width: 320, height: 740 } : { width: 1024, height: 768 });
-      await press(page.locator("#map-contrast"));
-    } else if (step === "zoom") await press(page.locator("#zoom-in"));
-    const view = await sample(canvas, key + "-" + step, metrics);
-    const metric = metrics.at(-1);
-    const to = checkScale(view, sea, 8.58 ** ((step === "zoom" ? 6 : 5) / 8), metric);
-    checkCard(view, ship, to(ship.pos), metric);
-    assert.equal(await row.getAttribute("aria-pressed"), "true");
-    if (step === "resize") {
-      await press(page.locator("#close-selection"));
-      assert.equal(await row.getAttribute("aria-pressed"), "false");
-      const cleared = await canvas.evaluate(el => ({ ...window.drawing(el), width: el.width, height: el.height }));
-      const position = checkCard(cleared, ship, to(ship.pos), { key });
-      if (touch) await canvas.tap({ position }); else await canvas.click({ position });
-      assert.equal(await row.getAttribute("aria-pressed"), "true");
-    }
-    if (!touch) {
-      if (!measured) measured = await measure(page, canvas, metric.scale);
-      else assert.ok(view.labels.some(label => label.text === measured), "The same segment must retain its length");
-      metric.measure = measured;
-    }
-  }
-  await close();
-}
-
-async function checkMidway(browser, server, source, metrics, name) {
-  let cookie = await server.login("host");
-  let replayId;
-  for (const side of ["us", "jp"]) {
-    const { data: { id } } = await server.request("/pilot/api/partidas", cookie,
-      { scenarioId: midway, mode: "ai", side, speed: 4 }, 201);
-    replayId ??= id;
-    const api = "/pilot/api/partida/" + id;
-    const state = async () => (await server.request(api + "/estado", cookie)).data;
-    let snapshot = await state();
-    for (const cmd of [{ kind: "ready" }, { kind: "pause", paused: false }]) {
-      const { epoch, revision } = snapshot;
-      snapshot = (await server.request(api + "/orden", cookie, { epoch, revision, cmd, id: randomUUID() })).data;
-    }
-    assert.ok(snapshot.paused);
-    const ships = Object.values(snapshot.game.bases);
-    assert.ok(ships.every(b => b.side === side || b.island));
-    for (const touch of [false, true]) {
-      await navalView(browser, server, metrics, { cookie, id, sea: source.sea, ships, side, touch,
-        key: name + "-play-" + side + (touch ? "-touch" : "-desktop") });
-    }
-    assert.deepEqual((await state()).game, snapshot.game);
-  }
-  const frame = await finish(server, source, replayId);
-  cookie = await server.login("host");
-  const { data: { frames } } = await server.request("/pilot/api/partida/" + replayId + "/repeticion", cookie);
-  const yorktown = frame => frame.ships.find(b => b.id === "yorktown").pos;
-  assert.notDeepEqual(yorktown(frames[0]), yorktown(frames[frame]));
-  for (const side of ["us", "jp", "all"]) {
-    await navalView(browser, server, metrics, { cookie, id: replayId, sea: source.sea, ships: frames[frame].ships,
-      side, touch: side === "jp", key: name + "-replay-" + side, frame });
-  }
-}
-
 for (const changed of [false, true]) {
   const name = changed ? "varied" : "current";
-  test("B09 " + name + " v1 maps keep counters anchored to the authorized projection", async t => {
+  test("B09 " + name + " v1 Britain maps keep counters anchored to the authorized projection", async t => {
     let source;
     const server = await localServer(t, { prepare({ root, users, host, store }) {
       source = inputs(root, changed);
@@ -385,7 +226,6 @@ for (const changed of [false, true]) {
     const metrics = [];
     if (output) fs.mkdirSync(output, { recursive: true });
     await checkBritain(browser, server, source.sky, metrics, name);
-    await checkMidway(browser, server, source, metrics, name);
     t.diagnostic(browser.version() + " · " + metrics.length + " views");
     if (output) write(path.join(output, name + ".json"), { chrome: browser.version(), metrics });
   });

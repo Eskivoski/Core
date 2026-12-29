@@ -48,14 +48,14 @@ async function agree(host, guest, paused, guestView = guest) {
 
 async function split(page) {
   const us = frame(page);
-  await us.locator('#fleet [data-key="yorktown-wildcat-1"]').press("Enter");
-  await us.locator('#actions [data-key="organization"]').press("Enter");
-  await us.locator("#organization-action").selectOption("split");
-  await us.locator("#organization-count").fill("2");
-  const submit = us.locator("#organization-submit");
-  await submit.press("Enter");
-  await us.locator("#organization-review").waitFor();
-  const result = await order(page, () => submit.press("Enter"));
+  await us.locator('#fleet [data-base="yorktown"] .base-toggle').click();
+  await us.locator('#fleet [data-unit="yorktown-wildcat-1"]').press("Enter");
+  const button = key => us.locator('#actions [data-key="' + key + '"]');
+  await button("organization").press("Enter");
+  await button("split").press("Enter");
+  await us.locator("#order-count").fill("2");
+  await button("organizationReview").press("Enter");
+  const result = await order(page, () => button("organizationConfirm").press("Enter"));
   const child = Object.values(result.game.flights).find(f => f.counter?.parentId === "yorktown-wildcat-1");
   assert.equal(child.count, 2);
   return child.id;
@@ -78,9 +78,10 @@ async function exercise(p, pilots) {
   await home(host, p.home);
   await host.locator('[data-scenario-id="' + midway + '"]').press("Enter");
   await signIn(host, "us");
+  await us.locator("#new-room").waitFor();
   await us.locator("#game-mode").selectOption("pvp");
-  await us.locator("#side").selectOption("us");
-  await us.locator("#speed").selectOption("4");
+  await us.locator("#lobby-side").selectOption("us");
+  await us.locator("#lobby-speed").selectOption("4");
   await us.locator("#new-room button").click();
   await us.locator("#invite-url").waitFor();
   const invite = new URL(await us.locator("#invite-url").inputValue());
@@ -106,8 +107,8 @@ async function exercise(p, pilots) {
   await guest.locator("#game-area").waitFor();
   assert.equal(guest.url(), room());
   await us.locator("#invite-url").waitFor({ state: "hidden" });
-  assert.equal(await us.locator("#player-side").innerText(), sideName.us);
-  assert.equal(await guest.locator("#player-side").innerText(), sideName.jp);
+  assert.equal(await us.locator("#side").inputValue(), "us");
+  assert.equal(await guest.locator("#side").inputValue(), "jp");
 
   async function view(page, side) {
     const response = await page.request.get(api() + "estado");
@@ -200,7 +201,9 @@ async function exercise(p, pilots) {
 
   // The host can create another room. The original invitation only
   // entitled the guest to the first one.
-  await us.locator(".new-game-link").click();
+  await us.locator("#reset").click();
+  await us.locator("#reset-confirm").click();
+  await us.locator("#new-room").waitFor();
   await us.locator("#game-mode").selectOption("pvp");
   await us.locator("#new-room button").click();
   await us.locator("#invite-url").waitFor();
@@ -225,7 +228,9 @@ for (const pilots of [false, true]) {
   test("P01 two-profile Play, agreed pause, My Games and restart " + (pilots ? "with both pilots" : "by default"),
     { timeout: 150000 }, async t => {
       const flags = pilots ? ["--organization", "--grouping"] : [];
-      await playtest(t, fixture(t), flags, async p => {
+      const input = fixture(t);
+      input.env.MIDWAY_V07_REFERENCE_ASSETS = "1";
+      await playtest(t, input, flags, async p => {
         try {
           t.diagnostic("Chromium " + browser.version());
           await exercise(p, pilots);

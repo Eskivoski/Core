@@ -32,6 +32,12 @@ const generatedAssets = new Map([
 const dataDir = path.resolve(process.env.DATA_DIR || "./data-014");
 const origin = process.env.PUBLIC_ORIGIN ? new URL(process.env.PUBLIC_ORIGIN).origin : null;
 const secure = origin?.startsWith("https://") ?? false;
+const host = process.env.HOST || "127.0.0.1";
+const referenceMedia = process.env.MIDWAY_V07_REFERENCE_ASSETS === "1";
+// Validate the rights boundary before opening any media or private stores.
+if (referenceMedia && (host !== "127.0.0.1" || !origin || new URL(origin).hostname !== host)) {
+  throw new Error("Reference assets require loopback");
+}
 const basePathPattern = /^(?:\/[a-zA-Z0-9_-]+)+$/;
 const basePath = process.env.PUBLIC_BASE_PATH || "";
 if (basePath && !basePathPattern.test(basePath)) throw new Error("Invalid PUBLIC_BASE_PATH");
@@ -44,7 +50,7 @@ const scenarios = createCatalog({
   file: process.env.SCENARIO_CATALOG_FILE, basePath, singleId: process.env.SCENARIO_ID || "midway-1942",
   library: path.resolve(process.env.LIBRARY_DIR || path.join(__dirname, "../../Library"))
 }, { enableTestCircuit: Boolean(circuitPlayers), enableHistoricalPilot: Boolean(historicalPlayers),
-  enableMidwayV07Assets: process.env.MIDWAY_V07_REFERENCE_ASSETS === "1" });
+  enableMidwayV07Assets: referenceMedia });
 // Only Midway saves may enter the root directory's clock and retention loop,
 // even if a turn-based save is accidentally copied into that directory.
 const catalog = {
@@ -89,7 +95,6 @@ if (Object.values(catalog.bases).some(base => previousBasePaths.includes(base)))
 const proxyIp = canonicalIp(process.env.TRUSTED_PROXY_IP || "");
 if (process.env.TRUSTED_PROXY_IP && !proxyIp) throw new Error("Invalid TRUSTED_PROXY_IP");
 const port = Number(process.env.PORT || 8080);
-const host = process.env.HOST || "127.0.0.1";
 if (supabase && !secure && host !== "127.0.0.1") throw new Error("Supabase sign-in requires HTTPS outside loopback");
 const pilotLogin = process.env.MIDWAY_PILOT_LOGIN === "1";
 if (payments && publicDemo) throw new Error("PayPal access and public demo-only mode cannot both be enabled");
@@ -135,18 +140,15 @@ const epochFor = (room, side) => createHmac("sha256", bootKey)
 const hash = value => createHash("sha256").update(value).digest("hex");
 const speeds = [.5, 1, 2, 4];
 const assets = new Map([
-  ["/", ["index.html", "text/html; charset=utf-8"]],
-  ["/demo", ["index.html", "text/html; charset=utf-8"]],
-  ["/login", ["index.html", "text/html; charset=utf-8"]],
   ["/favicon.ico", ["favicon.ico", "image/x-icon"]],
-  ...["text", "interface", "engine", "room-transport", "game"]
+  ...["text", "engine", "room-transport"]
     .map(name => ["/" + name + ".js", [name + ".js", "text/javascript; charset=utf-8"]])
 ]);
-// An explicit local rehearsal only. Public and packaged routes keep E01.
-const localBoard = process.env.MIDWAY_V07_LOCAL_BOARD === "1";
-if (localBoard && (host !== "127.0.0.1" || !origin || new URL(origin).hostname !== host ||
-    !catalog.main.referenceAssets)) throw new Error("Local board requires loopback and reference assets");
-const candidate = localBoard ? require("./midway-v07-local.cjs").loadBoard(installed) : null;
+const media = Boolean(catalog.main.referenceAssets);
+// An API-only process or another game may run without the Midway client.
+let board;
+const loadBoard = () => board ??= require("./midway-board.cjs").loadBoard(installed, media);
+const pages = new Set(["/", "/demo", "/login"]);
 const websitePreview = process.env.MIDWAY_WEBSITE_PREVIEW_DIR
   ? fs.realpathSync(process.env.MIDWAY_WEBSITE_PREVIEW_DIR) : null;
 const websiteTypes = new Map([
@@ -624,10 +626,12 @@ function snapshot(room, side) {
     playSession: { status: playSessionStatus(entry, now), expiresAt: entry.expiresAt,
       closesAt: entry.closesAt, now },
     game, mode: room.mode, ...roomMetadata(room),
-    ...(candidate && room.seats[side].chart && {
+    ...(room.seats[side].chart && {
       privateChart: room.seats[side].chart, chartRevision: room.seats[side].chartRevision
     }),
-    ...(room.scenario.id === "midway-1942" ? { board: boardOptions(room, M, game) } : {}),
+    // The local aeronaval catalog can also exercise the same renderer with
+    // private test definitions. Keep other clients on their existing protocol.
+    ...(room.scenario.id === "midway-1942" || media ? { board: boardOptions(room, M, game) } : {}),
     epoch: epochFor(room, side), roomId: room.id, version: room.version + (room.seats[side].organization?.size ?? 0),
     revision: room.seats[side].revision, ready: room.ready,
     joined: room.mode !== "pvp" || Boolean(room.seats[M.other(side)]), rivalConnected: isPresent(room, M.other(side)),
@@ -977,10 +981,9 @@ function matchesInput(input, id, roomId) {
     !["scenario", "definition", "saveVersion", "historyVersion"].some(key => Object.hasOwn(input ?? {}, key));
 }
 
-function clientAsset(res, context, pathname, roomId = null) {
-  const { route, clientScript, art, format } = context;
+function clientAsset(res, context, roomId = null) {
+  const { route, clientScript, format } = context;
   res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
-  if (pathname === "/unit-art.js") return res.end(art);
   const values = {
     MidwayBasePath: route.base, MidwayPreviousBasePaths: route === catalog.main ? previousBasePaths : [],
     MidwayScenarioBases: catalog.bases, MidwayIdentity: roomId ? roomMetadata(rooms.get(roomId)) : format.metadata,
@@ -1162,11 +1165,11 @@ async function dispatch(req, res) {
     res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
     return res.end(generatedAssets.get(pathname));
   }
-  if (req.method === "GET" && ["/midway-configuration.js", "/unit-art.js"].includes(pathname)) {
-    return clientAsset(res, route.current, pathname);
+  if (req.method === "GET" && pathname === "/midway-configuration.js") {
+    return clientAsset(res, route.current);
   }
   const page = /^\/partida\/([a-f0-9]{24})$/.exec(pathname);
-  if (page || ["/", "/demo", "/login"].includes(pathname)) {
+  if (page || pages.has(pathname)) {
     const selected = url.searchParams.has("scenarioId");
     if (selected ? url.searchParams.size !== 1 : route !== catalog.main) return json(res, 404, { error: "scenario" });
   }
@@ -1184,36 +1187,35 @@ async function dispatch(req, res) {
       } else if (!(installed ? linkKind(room) : room.invitation)) return json(res, 404, { error: "missing" });
     }
   }
-  if (candidate && route === catalog.main && req.method === "GET" && candidate.files.has(pathname)) {
-    const { type, body } = candidate.files.get(pathname);
+  if (req.method === "GET" && pathname.startsWith("/v07/") && loadBoard().files.has(pathname)) {
+    const { type, body } = board.files.get(pathname);
     if (pathname === "/v07/review.html") {
+      // A detached Midway viewer uses only the main media allowlist. Never
+      // forward a room identifier, query or invitation to that document.
+      if (route !== catalog.main) {
+        res.writeHead(302, { Location: catalog.main.base + pathname });
+        return res.end();
+      }
       res.setHeader("Content-Security-Policy", contentSecurityPolicy + "'self'");
     }
     res.writeHead(200, { "Content-Type": type });
     return res.end(body);
   }
-  const asset = assets.get(page ? "/" : pathname);
+  const asset = assets.get(pathname);
   if (req.method === "GET" && asset) {
-    if (asset[0] === "index.html" && origin && basePath) {
-      res.setHeader("Content-Security-Policy", contentSecurityPolicy + "'self'");
-    }
     res.writeHead(200, { "Content-Type": asset[1] });
-    const file = path.join(__dirname, "../interface/web", asset[0]);
-    if (asset[0] !== "index.html") return res.end(fs.readFileSync(file));
+    return res.end(fs.readFileSync(path.join(__dirname, "../interface/web", asset[0])));
+  }
+  if (req.method === "GET" && (page || pages.has(pathname))) {
+    if (origin && basePath) res.setHeader("Content-Security-Policy", contentSecurityPolicy + "'self'");
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     // The seat cookie is scoped to the room API, never the HTML page.
     // Ask there for the exact assets, with a public login fallback for visitors.
     const resource = name => page ? route.base + "/api/partida/" + page[1] + "/" + name + "?fallback=lobby"
       : route.base + "/" + name;
-    if (candidate && route === catalog.main) {
-      return res.end(candidate.html.replaceAll("{{MIDWAY_BASE_PATH}}", route.base)
-        .replace("{{MIDWAY_CONFIGURATION}}", resource("midway-configuration.js")));
-    }
-    let html = fs.readFileSync(file, "utf8");
-    if (installed) html = html.replace(/<!-- legacy invitation -->[\s\S]*?<!-- end invitation -->/,
-      '<a id="share-games" href="/#my-games" target="_top" data-text="shareGames" hidden>Invite from My Games</a>');
-    return res.end(html.replaceAll("{{MIDWAY_BASE_PATH}}", route.base)
-      .replace("{{MIDWAY_CONFIGURATION}}", resource("midway-configuration.js"))
-      .replace("{{MIDWAY_ART}}", resource("unit-art.js")));
+    return res.end(loadBoard().html.replaceAll("{{MIDWAY_BASE_PATH}}", route.base)
+      .replace("{{MIDWAY_REVIEW_PATH}}", catalog.main.base + "/v07/review.html")
+      .replace("{{MIDWAY_CONFIGURATION}}", resource("midway-configuration.js")));
   }
   if (scenarioId === "midway-1942" && !organizationPolicy.allowsRequest(req)) {
     return json(res, 403, { error: "access" });
@@ -1241,13 +1243,13 @@ async function dispatch(req, res) {
     return json(res, 201, { id: room.id, scenario: room.scenario }, { "Set-Cookie": cookie(room, hostKey) });
   }
 
-  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|switch-room|release-control|renew-play|leave-play|link|delete|orden|checkpoint|repeticion|chat|migrar|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
+  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|switch-room|release-control|renew-play|leave-play|link|delete|orden|checkpoint|repeticion|chat|migrar|midway-configuration\.js)$/.exec(pathname);
   const room = match && rooms.get(match[1]);
   if (!room || contextOf(room).route !== route) return missingRoom(req, res, route, match?.[1]);
   const context = contextOf(room);
   const { engine: M } = context;
   const endpoint = match[2];
-  if (endpoint === "checkpoint" && (!candidate || route !== catalog.main || req.method !== "POST")) {
+  if (endpoint === "checkpoint" && req.method !== "POST") {
     return json(res, 404, { error: "missing" });
   }
   // Parse before checking live permissions so a delayed POST cannot act with
@@ -1354,12 +1356,12 @@ async function dispatch(req, res) {
     }
     if (assetRequest && url.searchParams.get("fallback") === "lobby") {
       // Exactly the same public preview as the login page, no room metadata.
-      return clientAsset(res, route.current, "/" + endpoint);
+      return clientAsset(res, route.current);
     }
     return side ? json(res, 403, { error: "access" }) : json(res, 401, { error: "seat" });
   }
   if (input?.side !== undefined && input.side !== side) return json(res, 403, { error: "seat" });
-  if (assetRequest) return clientAsset(res, context, "/" + endpoint, room.id);
+  if (assetRequest) return clientAsset(res, context, room.id);
   const now = Date.now();
   if (endpoint === "switch-room" && req.method === "POST") {
     if (!installed) return json(res, 404, { error: "missing" });

@@ -6,21 +6,20 @@ const { pilot, circuit } = require("./fixtures/t07/pilot.cjs");
 const { frame, capture, browserTest, play, myGames, reopen, submit, create,
   api, state, sponsoredGame, secondInvitation } = require("./fixtures/t07/browser.cjs");
 
-const flight = (page, id) => frame(page).locator('.flight-button[data-key="' + id + '"]');
+const flight = (page, id) => frame(page).locator('#fleet [data-unit="' + id + '"]');
 
 async function organize(page, room, source, cmd) {
   const panel = frame(page);
-  const expand = panel.locator('[data-key="expand-' + source.base + '"]');
+  const expand = panel.locator('[data-base="' + source.base + '"] .base-toggle');
   if (await expand.getAttribute("aria-expanded") === "false") await expand.click();
   const button = flight(page, source.id);
   if (await button.getAttribute("aria-pressed") !== "true") await button.click();
   await panel.locator('[data-key="organization"]').click();
-  await panel.locator("#organization-action").selectOption(cmd.action);
-  if (cmd.count) await panel.locator("#organization-count").fill(String(cmd.count));
-  if (cmd.to) await panel.locator("#organization-target").selectOption(cmd.to);
-  const confirm = panel.locator("#organization-submit");
-  await confirm.click();
-  await panel.locator("#organization-review").waitFor();
+  const choice = cmd.action + (cmd.to ? ":" + cmd.to : "");
+  await panel.locator('[data-key="' + choice + '"]').click();
+  if (cmd.count) await panel.locator("#order-count").fill(String(cmd.count));
+  await panel.locator('[data-key="organizationReview"]').click();
+  const confirm = panel.locator('[data-key="organizationConfirm"]');
   const { input, result } = await submit(page, room.url("orden"), confirm);
   assert.deepEqual(input.cmd, { kind: "organization", from: source.id, ...cmd });
   assert.equal(result.roomId, room.id);
@@ -47,7 +46,7 @@ async function split(p, host, guest, room) {
     assert.equal(unit.counter.originId, source.counter.originId);
     assert.equal(unit.counter.assignmentId, source.counter.assignmentId);
     assert.equal(unit.counter.part.total, 2);
-    await flight(host, unit.id).locator(".counter-part").filter({ hasText: unit.counter.part.index + "/2" }).waitFor();
+    await flight(host, unit.id).filter({ hasText: unit.counter.part.index + "/2" }).waitFor();
   }
   await capture(host, "04-split");
   const opponent = (await state(guest, p, room)).game;
@@ -68,7 +67,7 @@ async function reunite(p, host, room, { source, child }) {
   assert.equal(whole.counter.part, undefined);
   await flight(host, child.id).waitFor({ state: "detached" });
   await flight(host, source.id).waitFor();
-  assert.equal(await flight(host, source.id).locator(".counter-part").count(), 0);
+  assert.doesNotMatch(await flight(host, source.id).innerText(), /[12]\/2/);
   assert.deepEqual((await state(host, p, room)).game.flights, after.flights);
   await capture(host, "09-reunited");
 }

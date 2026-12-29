@@ -1,5 +1,7 @@
 # Midway web acceptance
 
+For [M07-27](master/BOARD-RETIREMENT.md) use the reviewed E01 definition and a Library export containing the verified v.07 assets. The fixture enables these assets only in its isolated loopback child. Historical inputs without these assets need their original harness. Public media clearance and human acceptance remain separate.
+
 Run [the test](../tests/l05-web-pvp.cjs) from a trusted Core checkout **outside**
 the installation. Use Node 24, Playwright, Chrome and OpenSSL 3. Point
 `NODE_PATH` at the directory containing Playwright if needed. Use a private

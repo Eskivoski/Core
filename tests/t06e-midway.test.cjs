@@ -189,17 +189,19 @@ test("T06E zoom and interleaved orders reveal neither rival members nor extra fr
   assert.doesNotMatch(JSON.stringify(ada), /akagi|A6M2|jp-navy-air/);
   assert.throws(() => room.order("ada", { kind: "zoom", from: us.ref }), /Unknown order/);
 
-  const source = fs.readFileSync(path.join(__dirname, "../interface/web/interface.js"), "utf8");
-  const viewport = runInNewContext(source + "\nEskivoskiInterface").createMapViewport(
-    { width: 390, height: 740 }, scenario.map);
+  const { createCamera } = require("../interface/web/v07/camera.js");
+  const viewport = createCamera({ clientWidth: 390, clientHeight: 740 });
+  viewport.resize(scenario.map);
+  const fit = viewport.projection().scale;
   const scales = [];
   function render() {
-    scales.push(viewport.camera.zoom);
+    scales.push(Math.round(viewport.projection().scale / fit));
     assert.deepEqual(read(room, "ada"), ada);
     assert.deepEqual(read(room, "bea"), bea);
   }
   for (const factor of [3, 2, 0.1]) {
-    viewport.zoomWithButton(factor, () => { viewport.reset(); render(); }, render);
+    viewport.zoomAt(factor);
+    render();
   }
   assert.deepEqual(scales, [3, 6, 1]);
   room.save();

@@ -104,6 +104,8 @@ test("A PvP seat reconnects and retries lost chat and ready responses without du
   { skip: !process.env.CHROME_BIN, timeout: 45000 }, async t => {
     const { chromium } = require("playwright");
     const server = await fixture(t);
+    server.overrides.MIDWAY_V07_REFERENCE_ASSETS = "1";
+    await server.start();
     const us = await server.login("host"), jp = await server.login("one");
     const { data: { id } } = await server.request("/pilot/api/partidas", us,
       { scenarioId: midway, mode: "pvp", side: "us", speed: 1 }, 201);
