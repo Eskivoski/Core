@@ -342,6 +342,140 @@ test("an armed patrol interceptor orbits after destroying its target only under 
   }
 });
 
+function diversion(engine = M) {
+  const s = encounter(engine);
+  s.computerSide = "jp";
+  s.nextAI = 60;
+  const pby = airborne(s, "midway-pby-1", 154, { kind: "orbit" }, 0, engine);
+  pby.posOrder = pby.pos;
+  const zero = airborne(s, "kaga-zero-2", 150, { kind: "patrol", pos: point(150) }, 0, engine);
+  zero.posOrder = zero.pos;
+  engine.tick(s);
+  assert.deepEqual(engine.order(s, "jp", [zero.group], { kind: "intercept", target: pby.id }), [zero.group]);
+  assert.equal(zero.beforeScout.order.kind, "patrol");
+  engine.tick(s);
+  assert.equal(zero.scoutPursuitSince, s.time);
+  return { s, zero, pby };
+}
+
+function engageScout(engine = M) {
+  const { s, zero, pby } = diversion(engine);
+  zero.pos = point(150);
+  pby.pos = point(152.5);
+  pby.motion = { x: 2, y: 0 };
+  const entryFuel = [zero.fuel, pby.fuel];
+  engine.tick(s);
+  assert.equal(zero.engagement.d, pby);
+  return { s, zero, pby, entryFuel };
+}
+
+test("v.07 moves on each flight turn and charges combat fuel once through exit", () => {
+  const { s, zero, pby, entryFuel } = engageScout();
+  const until = zero.engagement.until;
+  const rate = e => M.flightPerformance(s.flights[e.group], e.level, false, true).rate;
+  function checkFuel(minutes) {
+    // The Zero met the scout during its approach. The PBY was already
+    // engaged on its turn and did not fly a separate approach leg.
+    assert.ok(Math.abs(entryFuel[0] - zero.fuel - (.25 + minutes) * rate(zero)) < 1e-9);
+    assert.ok(Math.abs(entryFuel[1] - pby.fuel - minutes * rate(pby)) < 1e-9);
+    assert.equal(zero.ammo, M.fighterAmmo - minutes);
+  }
+  checkFuel(0);
+  assert.deepEqual([zero.pos, pby.pos], [point(150), point(153)]);
+  M.tick(s);
+  checkFuel(.25);
+  assert.deepEqual([zero.pos, pby.pos], [point(150.5), point(153.5)]);
+  assert.deepEqual(zero.motion, { x: 2, y: 0 });
+  assert.equal(zero.heading, 0);
+  advance(s, until - .25);
+  checkFuel(5.75);
+  const positions = [zero.pos, pby.pos];
+  M.tick(s);
+  checkFuel(6);
+  assert.deepEqual([zero.pos, pby.pos], positions);
+  assert.ok(!zero.engagement && !pby.engagement);
+  assert.equal(pby.status, "air");
+  assert.deepEqual([zero.kind, zero.target, zero.returning], ["intercept", pby.id, false]);
+  assert.equal(zero.beforeScout, undefined);
+  assert.equal(zero.scoutPursuitSince, null);
+  assert.equal(zero.automaticIntercept, false);
+  assert.equal(zero.fought.has(pby.id), false);
+  // Losing sight after combat leaves the last sighting to investigate.
+  pby.pos = point(245);
+  M.tick(s);
+  assert.equal(s.intel.jp[pby.id].live, false);
+  assert.deepEqual([zero.kind, zero.target, zero.last], ["intercept", pby.id, positions[1]]);
+});
+
+test("v.07 checks recovery reserve before a further combat drift", () => {
+  for (const extra of [0, .001]) {
+    const { s, zero, pby } = engageScout();
+    const g = s.flights[pby.group];
+    const reserve = M.withReserve(M.flightRendezvous(s, g, pby, s.bases.midway));
+    pby.fuel = reserve + M.flightPerformance(g, pby.level, false, true).rate * .25 + extra;
+    M.tick(s);
+    assert.ok(Math.abs(pby.fuel - reserve - extra) < 1e-9);
+    assert.equal(pby.returning, extra === 0);
+    assert.equal(Boolean(pby.engagement), extra > 0);
+    assert.equal(Boolean(zero.engagement), extra > 0);
+    assert.equal(zero.ammo, M.fighterAmmo - .25);
+    assert.deepEqual(pby.pos, point(extra ? 153.5 : 153));
+    assert.deepEqual(zero.pos, point(extra ? 150.5 : 150));
+  }
+});
+
+test("a scout diversion without combat ends at six minutes or on lost contact", () => {
+  for (const loseContact of [false, true]) {
+    const { s, zero, pby } = diversion();
+    const started = zero.scoutPursuitSince;
+    // Keep visual contact outside interception range until the boundary.
+    const steps = loseContact ? 1 : 23;
+    for (let i = 0; i < steps; i++) {
+      pby.pos = { x: zero.pos.x + 4, y: zero.pos.y };
+      M.tick(s);
+      assert.ok(!zero.engagement);
+    }
+    assert.equal(zero.kind, "intercept");
+    assert.equal(zero.scoutPursuitSince, started);
+    pby.pos = loseContact ? point(245) : { x: zero.pos.x + 4, y: zero.pos.y };
+    M.tick(s);
+    assert.equal(s.time - started, loseContact ? .5 : 6);
+    assert.equal(s.intel.jp[pby.id].live, !loseContact);
+    assert.equal(zero.kind, "patrol");
+    assert.equal(zero.beforeScout, undefined);
+    assert.equal(Boolean(zero.fought?.has(pby.id)), !loseContact);
+    assert.deepEqual(s.flights[zero.group].order, { kind: "patrol", pos: point(150) });
+    assert.equal(s.audit.some(a => a.kind === "airCombat"), false);
+  }
+});
+
+test("E01 retains resolution drift, the saved patrol and the original pursuit timer", () => {
+  const legacy = createCatalog({ library }).main.current.engine;
+  const { s, zero, pby } = engageScout(legacy);
+  const started = zero.scoutPursuitSince;
+  assert.deepEqual([zero.pos, pby.pos], [point(150), point(152.5)]);
+  for (let step = 0; step < 24; step++) legacy.tick(s);
+  assert.deepEqual([zero.pos, pby.pos], [point(162), point(164.5)]);
+  assert.equal(zero.engagement.d, pby);
+  assert.equal(zero.beforeScout.order.kind, "patrol");
+  assert.equal(zero.scoutPursuitSince, started);
+});
+
+test("only older rules start a scout timer for a direct interception without a saved order", () => {
+  const legacy = createCatalog({ library }).main.current.engine;
+  for (const engine of [M, legacy]) {
+    const state = encounter(engine);
+    state.computerSide = "jp";
+    state.nextAI = 60;
+    const scout = airborne(state, "midway-pby-1", 154, { kind: "orbit" }, 0, engine);
+    scout.posOrder = scout.pos;
+    const fighter = airborne(state, "kaga-zero-2", 150, { kind: "intercept", target: scout.id }, 0, engine);
+    engine.tick(state);
+    assert.equal(fighter.kind, "intercept");
+    assert.equal(fighter.scoutPursuitSince, engine === M ? undefined : state.time);
+  }
+});
+
 test("Kate cannot swap loads in flight or drop a torpedo without a live, low approach", () => {
   const s = encounter();
   const kate = "akagi-kate-1", bombs = "soryu-kate-1";

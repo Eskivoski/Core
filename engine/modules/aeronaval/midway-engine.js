@@ -2456,7 +2456,9 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
           if (TYPES[g.type].fighter) e.ammo = Math.max(0, e.ammo - elapsed);
           e.fuel = Math.max(0, e.fuel - elapsed * flightPerformance(g, flightLevel(e), false, true).rate);
           combatMinutes.set(e, elapsed);
-          e.pos = withinMap(point(e.pos.x + fight.velocity.x * elapsed, e.pos.y + fight.velocity.y * elapsed));
+          if (configuration.rulesVersion !== 5) {
+            e.pos = withinMap(point(e.pos.x + fight.velocity.x * elapsed, e.pos.y + fight.velocity.y * elapsed));
+          }
           const recovery = !distanceFuel && e.kind === "escort" && reachable(s, g, e);
           const atReserve = distanceFuel ? recoveryNeeded(s, g, e) === "evEscortFuel"
             : recovery && e.fuel <= withReserve(recovery);
@@ -2527,6 +2529,12 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     if (e.status !== "air" || e.kind !== "intercept" || e.returning) return;
     if (hasAmmo(e) && e.target !== opponent.id) return;
     if (hasAmmo(e) && opponent.status === "air") {
+      if (configuration.rulesVersion === 5) {
+        // The six-minute diversion ends at combat, even if the scout survives.
+        delete e.beforeScout;
+        e.scoutPursuitSince = null;
+        e.automaticIntercept = false;
+      }
       e.fought?.delete(opponent.id);
       return;
     }
@@ -3447,7 +3455,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         return engagePatrol(s, g, e);
       }
       if (target && dogfight(s, e, target)) return null;
-      if (g.side === s.computerSide && TYPES[c.unitType]?.scout) {
+      if (g.side === s.computerSide && TYPES[c.unitType]?.scout &&
+          (configuration.rulesVersion !== 5 || e.beforeScout)) {
         e.scoutPursuitSince ??= s.time;
         if (s.time - e.scoutPursuitSince >= 6) {
           e.fought ??= new Set();
@@ -3578,9 +3587,14 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       if (e.status !== "air") continue;
       const previous = e.pos;
       const flightMinutes = STEP - (combatMinutes.get(e) ?? 0);
-      if (draftMissions && e.engagement) continue;
+      // In v.07 each element drifts only if already engaged on its movement turn.
+      // combatEnd accounts for the time spent fighting, including the exit tick.
+      const drift = configuration.rulesVersion === 5 && e.engagement;
+      if (draftMissions && e.engagement && !drift) continue;
       let performance;
-      if (e.engagement) {
+      if (drift) {
+        e.pos = withinMap(point(e.pos.x + drift.velocity.x * STEP, e.pos.y + drift.velocity.y * STEP));
+      } else if (e.engagement) {
         e.pos = { x: e.pos.x + e.engagement.velocity.x * STEP, y: e.pos.y + e.engagement.velocity.y * STEP };
       } else if (wavePosition) {
         e.pos = copy(wavePosition);
@@ -3609,6 +3623,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       if (e.status !== "air") continue;
       e.motion = { x: (e.pos.x - previous.x) / STEP, y: (e.pos.y - previous.y) / STEP };
       if (Math.hypot(e.motion.x, e.motion.y) > .01) e.heading = Math.atan2(e.motion.y, e.motion.x);
+      if (drift) continue;
       performance ??= currentPerformance(s, g, e);
       // The meeting can occur part-way through a tick. Holding before
       // that instant still costs a full minute rate at individual speed.

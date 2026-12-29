@@ -105,15 +105,33 @@ function checkReleases(core, html, units, results, remaining) {
     results.map(result => Number(result.split("/")[1])));
 }
 
-for (const [seed, minute] of [[7, 345.5], [42, 341.75], [1942, 343.75]]) {
-  test("trace wave membership, roll order and earlier interceptions through divergence on " + seed, t => {
+function checkCombat(core, html, attacker, defender, results) {
+  for (const s of [core, html]) {
+    const pairs = combat(s).filter(a => a[0] === s.time).map(a => a.slice(1, 3));
+    assert.deepEqual(pairs, [[attacker, defender]]);
+    assert.deepEqual(rolls(s), results);
+  }
+}
+
+for (const [seed, gap] of [[7, 345.5], [42, 341.75], [1942, 343.75]]) {
+  test("match the HTML through minute 420 for wave membership, rolls and interceptions on " + seed, t => {
     const core = start(M, seed), html = start(reference, seed);
     const vals = ["akagi-val-1", "akagi-val-2", "kaga-val-1", "kaga-val-2"];
-    while (core.time < minute) {
+    for (let time = .25; time <= 420; time += .25) {
       M.tick(core);
       reference.tick(html);
-      assert.equal(core.time, html.time);
-      if (core.time < minute) assert.equal(core.randomState, html.randomState);
+      assert.equal(core.time, time);
+      assert.equal(html.time, time);
+      assert.equal(core.randomState, html.randomState, "random state at " + time);
+      assert.equal(core.bases.midway.installations, html.bases.midway.installations);
+      assert.deepEqual(rolls(core), rolls(html), "roll order at " + time);
+      if (time === gap || (seed === 1942 && time === 344)) {
+        // The pre-fix encounter here consumed four draws even without casualties.
+        for (const s of [core, html]) {
+          assert.deepEqual(combat(s).filter(a => a[0] === time), []);
+          assert.deepEqual(rolls(s), []);
+        }
+      }
       if (seed === 7 && core.time === 241.75) {
         checkReleases(core, html, ["soryu-kate-1", "hiryu-kate-1"], ["2/2", "2/1"], 55);
         const at = s => s.audit.filter(a => a.time === s.time);
@@ -158,50 +176,30 @@ for (const [seed, minute] of [[7, 345.5], [42, 341.75], [1942, 343.75]]) {
           }
         }
       }
-    }
-    assert.notEqual(core.randomState, html.randomState);
-    const prior = s => combat(s).filter(a => a[0] < minute);
-    assert.deepEqual(prior(core), prior(html));
-    t.diagnostic(JSON.stringify({ seed, minute, earlierCombats: prior(core).length,
-      events: [core, html].map(s => ({ attacks: attacks(s), rolls: rolls(s), hitsAndAA: hits(s) })) }));
-    if (seed === 42) {
-      // Hiryu's next engagement resolves at 341.75 here and 342.25 in the HTML.
-      const current = s => combat(s).filter(a => a[0] === s.time).map(a => a.slice(1, 3));
-      const hiryu = [["hiryu-zero-1", "midway-pby-2"]];
-      assert.deepEqual([current(core), current(html)], [hiryu, []]);
-      assert.deepEqual([rolls(core), rolls(html)], [[1, 0], []]);
-      for (let step = 0; step < 2; step++) {
-        M.tick(core);
-        reference.tick(html);
+      if (seed === 7 && time === 346) {
+        checkCombat(core, html, "kaga-zero-2", "midway-pby-1", [0, 0]);
       }
-      assert.equal(html.time, 342.25);
-      assert.deepEqual([current(core), current(html)], [[], hiryu]);
-      assert.deepEqual([rolls(core), rolls(html)], [[], [1, 0]]);
-      assert.equal(core.randomState, html.randomState);
-      const expected = finish(reference, html);
-      assert.deepEqual(expected, [420, 0, 20, "us"]);
-      assert.deepEqual(finish(M, core), expected);
-    } else {
-      // The next difference is an interception. Its four draws can change
-      // a later strike even when neither aircraft takes a combat loss.
-      const fighter = seed === 7 ? "kaga-zero-2" : "hiryu-zero-1";
-      assert.deepEqual(combat(core).filter(a => a[0] === minute).map(a => a.slice(1, 3)), [[fighter, "midway-pby-1"]]);
-      assert.deepEqual(combat(html).filter(a => a[0] === minute), []);
-      assert.deepEqual([rolls(core), rolls(html)], [[0, 0], []]);
-      for (let time = minute + .25; time <= 420; time += .25) {
-        M.tick(core);
-        reference.tick(html);
-        assert.equal(core.time, time);
-        assert.equal(html.time, time);
-        if (seed === 1942 && time === 344.25) {
-          assert.deepEqual([hits(core), hits(html)], [["2/2"], ["3/1"]]);
-          assert.deepEqual([core, html].map(s => s.bases.midway.installations), [10, 5]);
-        }
+      if (seed === 42 && time === 342.25) {
+        checkCombat(core, html, "hiryu-zero-1", "midway-pby-2", [1, 0]);
       }
-      for (const s of [core, html]) {
-        assert.deepEqual([s.results.jp, s.results.us, s.results.winner, s.bases.midway.closedTime],
-          seed === 7 ? [0, 20, "us", 0] : [21, 0, "jp", 58.25]);
+      if (seed === 42 && time === 351.25) {
+        checkCombat(core, html, "soryu-zero-2", "midway-pby-2", [0, 0]);
+      }
+      if (seed === 1942 && time === 344.25) {
+        checkCombat(core, html, "hiryu-zero-1", "midway-pby-1", [0, 0, 1, 3]);
+        checkReleases(core, html, ["soryu-kate-1"], ["3/1"], 5);
+        assert.equal(core.randomState, 2888262904);
       }
     }
+    assert.deepEqual(combat(core), combat(html));
+    const [count, random] = { 7: [7, 1944295614], 42: [31, 1680954561], 1942: [30, 4208299141] }[seed];
+    assert.equal(combat(core).length, count);
+    assert.equal(core.randomState, random);
+    for (const s of [core, html]) {
+      assert.equal(s.phase, "end");
+      assert.deepEqual([s.results.jp, s.results.us, s.results.winner, s.bases.midway.closedTime],
+        seed === 1942 ? [21, 0, "jp", 58.25] : [0, 20, "us", 0]);
+    }
+    t.diagnostic(JSON.stringify({ seed, gap, count, random }));
   });
 }
