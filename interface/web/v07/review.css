@@ -1,0 +1,27 @@
+/* A viewer has no room toolbar or write port. */
+#pause, label[for="speed"], #speed, #detection-alarm, #open-help, #reset, #save-game,
+#load-game, #toggle-map-notes, #end .controls, #map-actions, #map-chat { display: none }
+header [role=alert] { color: var(--gold); grid-column: 1 / -1 }
+header [role=alert]:empty { display: none }
+#replay-controls {
+  display: flex;
+  gap: .45rem;
+  padding: .5rem;
+  align-items: center;
+  flex-wrap: wrap;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: .85rem;
+}
+#replay-controls :is(button, select) { padding: .35rem }
+#replay-position { min-width: 6rem; flex: 1; accent-color: var(--teal) }
+#replay-time { font-variant-numeric: tabular-nums }
+#replay-file { display: none }
+#import-replay { order: -1; color: var(--teal) }
+body:has(#game-area[hidden]) :is(#clock, #open-controls) { display: none }
+#replay-controls [aria-label] { max-width: 100% }
+@media (width < 700px) {
+  #replay-position { flex-basis: 55% }
+  #replay-last { order: -1 }
+}

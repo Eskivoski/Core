@@ -183,6 +183,7 @@ function compare(t, dir, control, readers, { blocked = [], endDir, archiveDir, e
 
 // Load the published transport without the board renderer or local simulation.
 const script = fs.readFileSync(require.resolve("../interface/web/room-transport.js"), "utf8");
+const { completedReplay, projectReplay } = require("../interface/web/v07/replay.js");
 async function inspect(server, cookie, expected, phase) {
   const { id, metadata, side, results, frames } = expected;
   const api = "/pilot/api/partida/" + id;
@@ -216,6 +217,12 @@ async function inspect(server, cookie, expected, phase) {
     assert.deepEqual(roomMetadata(replay), metadata);
     assert.equal(replay.frames.length, frames);
     assert.equal(replay.frames.at(-1).time, board.clock.time);
+    const exportData = completedReplay(replay, reply.data);
+    const final = projectReplay(exportData, frames - 1, side, 1);
+    assert.deepEqual(final.results, results);
+    assert.equal(final.clock.time, board.clock.time);
+    assert.equal(final.map.width, board.map.width);
+    assert.ok(Object.values(final.flights).every(f => f.side === side));
     if (metadata.scenario.version === 4) assert.equal(replay.frames[0].ships[0].counter.profile.face, "#f2ecdc");
   } else {
     assert.equal(board.clock.time, 8);

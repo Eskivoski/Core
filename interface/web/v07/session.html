@@ -6,6 +6,7 @@
     </select>
   </div>
   <p id="lobby-status" class="small" role="status"></p>
+  <a id="open-review" href="{{MIDWAY_BASE_PATH}}/v07/review.html" target="_blank" rel="noopener noreferrer" data-session="importReplay">Open replay</a>
   <form id="account-login" class="controls" aria-describedby="lobby-status" hidden>
     <label for="account-email" data-session="accountEmail">Email</label>
     <input id="account-email" type="email" autocomplete="email" maxlength="254" required>
@@ -41,6 +42,9 @@
   </section>
   <a id="home-link" href="{{MIDWAY_BASE_PATH}}/" data-session="onlineHome" hidden>Back to home</a>
 </section>
+<dialog id="battle-review" aria-labelledby="close-review">
+  <button id="close-review" data-session="replayClose">Back to results</button>
+</dialog>
 <section id="invitation" hidden>
   <button id="share-games" data-session="shareGames" hidden>Invite from My Games</button>
   <label id="legacy-link" hidden><span data-session="onlineInvite"></span>

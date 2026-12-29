@@ -40,6 +40,8 @@ The wire still retains the seat's older observations for 4/3 mission prerequisit
 
 The wire also carries shell-only `playSession`, host invitation fields where applicable, command receipts and terminal `replayLosses`. The board does not receive those fields, raw intelligence stores, RNG, AI state, audit, engagement graphs or history. After end the shell may fetch a separate identity-checked `GET repeticion` for authorized final inspection and replay. It contains both perspectives, reports and audit. Never merge those frames into live state. Before end the endpoint returns 403.
 
+The local v.07 shell also receives its own optional `privateChart` and `chartRevision`. It restores the chart on entry or epoch change, independently of the simulated game. See [checkpoints and review](midway-v07-persistence.md) for the write boundary, replay interchange and rejection rules.
+
 ## Submit and recover
 
 `board.command(model, cmd)` takes the draft's epoch and seat revision. It uses `POST orden` with `{ roomId, scenarioId, side, epoch, revision, id, cmd }`. One outstanding order per transport. Points are finite in-map `{x,y}` in NM. Routes have at most 32 points. Selections have at most 100 IDs. The server resolves contacts, validates ownership, filters selections and applies room rules. The [action map](midway-board-actions.md) specifies each command.

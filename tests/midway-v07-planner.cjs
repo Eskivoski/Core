@@ -172,8 +172,12 @@ test("two bases, Kaga recovery, onward edits, clock steps and solo rejoin with o
   await el(decision("wait")).waitFor();
   assert.ok(await el("#pause").isDisabled());
   assert.equal((await read()).game.time, 29.5);
+  const pending = (await read()).game.coordinated;
+  await el("#save-game").click();
+  await el("#checkpoint-status").filter({ hasText: /04:59:30/ }).waitFor();
   await page.reload();
   await el(decision("wait")).waitFor();
+  assert.deepEqual((await read()).game.coordinated, pending);
   assert.equal(await el("#coord-status article").count(), 1);
   assert.match(await el("#urgent-text").innerText(), /Missing squadrons \(1\)/);
   await el("#language").selectOption("es");

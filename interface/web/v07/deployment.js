@@ -51,7 +51,7 @@ export function createDeployment({ byId, tr, listen, model, time, port, paint, n
           " · " + tr(unit.order ? "searchQueued" : "noLaunchOrder");
       }
     }
-    if (unit && position(unit) && (unit.state === "lost" || unit.hp <= 0 ||
+    if (!model().replay && unit && position(unit) && (unit.state === "lost" || unit.hp <= 0 ||
         unit.kind === "naval" && !unit.live)) keys.push("mapNotePlace");
     // Preserve keyboard focus on equal-version snapshots.
     if (actions.dataset.keys !== keys.join(" ")) {

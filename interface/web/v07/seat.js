@@ -4,7 +4,7 @@ const { tr } = MidwayText;
 
 // Shell-only details. Invitation material, control credentials and lease
 // timestamps must never enter a board model or a saved game link.
-export function seatDialogs({ installed, roomId, roomPath, games, navigate, myGames, transport, enter, redraw, dispose }) {
+export function seatDialogs({ installed, roomId, roomPath, games, navigate, myGames, transport, enter, redraw, dispose, saveChart }) {
   const { api, request } = transport;
   const control = $("view-control"), transfer = $("view-control-transfer");
   const warning = $("play-session-warning"), renew = $("play-session-renew"), exit = $("play-session-leave");
@@ -72,7 +72,21 @@ export function seatDialogs({ installed, roomId, roomPath, games, navigate, myGa
   }
   confirm.onclick = async () => {
     if (!active() || !transaction?.destination || transaction.epoch !== epoch) return;
-    const { destination } = transaction;
+    const selection = transaction;
+    confirm.disabled = cancel.disabled = true;
+    const saved = await saveChart();
+    confirm.disabled = cancel.disabled = false;
+    if (selection !== transaction || !active()) return;
+    if (!saved) {
+      status.textContent = tr("switchSaveFailed");
+      return;
+    }
+    const { destination } = selection;
+    if (!installed) {
+      await transport.exitPlaySession(roomPath(destination));
+      if (!transport.leaving) status.textContent = tr("switchRetry");
+      return;
+    }
     switching = confirm.disabled = cancel.disabled = true;
     status.textContent = "";
     const result = await request(api + "/switch-room", { destination, epoch, confirm: true }).catch(() => null);

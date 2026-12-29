@@ -11,6 +11,7 @@ const installed = require.main?.filename === path.join(__dirname, "midway-servic
 const { createCatalog } = require("./scenario-catalog.cjs");
 const { serveReferenceAsset } = require("./midway-v07-assets.cjs");
 const { roomMetadata } = require("./room-format.cjs");
+const { validChart } = require("./adapters/midway-1942/recovery.cjs");
 const { cookieName, createPolicy } = require("./authorization/policy.cjs");
 const { createEmailLimiter, createSupabaseAuth } = require("./authorization/supabase.cjs");
 const { createPayments } = require("./authorization/paypal.cjs");
@@ -533,7 +534,7 @@ function visibleState(room, side) {
 }
 
 function capture(room) {
-  const { engine: M, sides } = contextOf(room);
+  const { engine: M, sides, scenario } = contextOf(room);
   const game = room.state;
   const ships = Object.values(game.bases).map(b => ({
     id: b.id, side: b.side, name: b.name, kind: b.kind, island: b.island,
@@ -561,7 +562,10 @@ function capture(room) {
     heading: g.elements.find(e => e.status === "air")?.heading ?? 0
   }));
   const contacts = Object.fromEntries(sides.map(side => [side, M.visibleContacts(Object.values(game.intel[side]), game.time)
-    .map(({ confusionAt, ...c }) => ({ ...c, pos: { ...c.pos } }))]));
+    .map(({ confusionAt, ...c }) => {
+      if (scenario?.manifest.rulesVersion === 5) delete c.visualSince;
+      return { ...c, pos: { ...c.pos } };
+    })]));
   const frame = { time: game.time, ships, flights, contacts, midwayIntel: { ...game.midwayIntel } };
   if (game.taskForces) frame.taskForces = sides.flatMap(side => M.taskForces.view(game, side));
   room.history.push(frame);
@@ -620,6 +624,9 @@ function snapshot(room, side) {
     playSession: { status: playSessionStatus(entry, now), expiresAt: entry.expiresAt,
       closesAt: entry.closesAt, now },
     game, mode: room.mode, ...roomMetadata(room),
+    ...(candidate && room.seats[side].chart && {
+      privateChart: room.seats[side].chart, chartRevision: room.seats[side].chartRevision
+    }),
     ...(room.scenario.id === "midway-1942" ? { board: boardOptions(room, M, game) } : {}),
     epoch: epochFor(room, side), roomId: room.id, version: room.version + (room.seats[side].organization?.size ?? 0),
     revision: room.seats[side].revision, ready: room.ready,
@@ -1179,6 +1186,9 @@ async function dispatch(req, res) {
   }
   if (candidate && route === catalog.main && req.method === "GET" && candidate.files.has(pathname)) {
     const { type, body } = candidate.files.get(pathname);
+    if (pathname === "/v07/review.html") {
+      res.setHeader("Content-Security-Policy", contentSecurityPolicy + "'self'");
+    }
     res.writeHead(200, { "Content-Type": type });
     return res.end(body);
   }
@@ -1231,12 +1241,15 @@ async function dispatch(req, res) {
     return json(res, 201, { id: room.id, scenario: room.scenario }, { "Set-Cookie": cookie(room, hostKey) });
   }
 
-  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|switch-room|release-control|renew-play|leave-play|link|delete|orden|repeticion|chat|migrar|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
+  const match = /^\/api\/partida\/([a-f0-9]{24})\/(estado|entrar|switch-room|release-control|renew-play|leave-play|link|delete|orden|checkpoint|repeticion|chat|migrar|midway-configuration\.js|unit-art\.js)$/.exec(pathname);
   const room = match && rooms.get(match[1]);
   if (!room || contextOf(room).route !== route) return missingRoom(req, res, route, match?.[1]);
   const context = contextOf(room);
   const { engine: M } = context;
   const endpoint = match[2];
+  if (endpoint === "checkpoint" && (!candidate || route !== catalog.main || req.method !== "POST")) {
+    return json(res, 404, { error: "missing" });
+  }
   // Parse before checking live permissions so a delayed POST cannot act with
   // a session/entitlement which expired while reading the request.
   const input = req.method === "POST" ? await body(req) : null;
@@ -1436,6 +1449,26 @@ async function dispatch(req, res) {
   }
   if (!installed || !readingReplay) markPresent(room, side, req);
   if (endpoint === "estado" && req.method === "GET") return json(res, 200, snapshot(room, side));
+  if (endpoint === "checkpoint") {
+    // Persist the current room, never a state or history supplied by the caller.
+    const seat = room.seats[side];
+    if (waitingForResume(room) || input?.epoch !== epochFor(room, side) || input.revision !== seat.revision ||
+        input.chartRevision !== (seat.chartRevision ?? 0)) return json(res, 409, { error: "changed" });
+    if (input.side !== side || input.roomId !== room.id || input.scenarioId !== route.id ||
+        !Object.keys(input).every(key => ["side", "roomId", "scenarioId", "epoch", "revision", "chartRevision", "chart"].includes(key)) ||
+        !validChart(input.chart, room.state, side, M)) return json(res, 400, { error: "invalid" });
+    const chartRevision = input.chartRevision + 1;
+    const saved = { ...seat, chart: input.chart, chartRevision };
+    const activeAt = Date.now();
+    try {
+      persist({ ...room, seats: { ...room.seats, [side]: saved }, activeAt });
+    } catch {
+      return json(res, 503, { error: "save_failed" });
+    }
+    room.seats[side] = saved;
+    room.activeAt = activeAt;
+    return json(res, 200, { chartRevision, time: room.state.time });
+  }
   if (endpoint === "repeticion" && req.method === "GET") {
     if (room.state.phase !== "end") return json(res, 403, { error: "unfinished" });
     return json(res, 200, roomReplay(context.scenario, room));
