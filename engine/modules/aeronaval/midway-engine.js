@@ -3331,9 +3331,13 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     let origin = !g.transferDestination && compatibleLandingBase(s, g, home) && facility(s, home) &&
       (!distanceFuel || hasLandingSpace(s, home, e))
       ? flightRendezvous(s, g, e, home) : reachable(s, g, e);
-    // A strike can continue if a nearer compatible recovery field still provides a reserve.
-    if (onStrike(e) && (!origin || e.fuel <= withReserve(origin))) {
-      const alternate = landingOptions(s, g, e).alternatives.find(leg => e.fuel > withReserve(leg));
+    // After losing its target, a diverted wave can still wait on the reserve
+    // for its launch field. This does not reassign the eventual return.
+    const divertedHold = distanceFuel && g.base !== g.home && g.package != null &&
+      g.order?.kind === "orbit" && g.armed && !g.spent && !e.spent && holdingStrike(e);
+    if ((onStrike(e) || divertedHold) && (!origin || e.fuel <= withReserve(origin))) {
+      const alternate = landingOptions(s, g, e).alternatives.find(leg =>
+        (!divertedHold || leg.b.id === g.base) && e.fuel > withReserve(leg));
       if (alternate) origin = alternate;
     }
     const lostHome = home.hp <= 0;
