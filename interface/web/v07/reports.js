@@ -19,7 +19,7 @@ function position(seat, event) {
   if (b?.side === seat.side) return b.pos;
   const g = seat.flights[event.unit];
   if (g?.side !== seat.side) return event.position;
-  const airborne = g.elements.filter(e => e.status === "air");
+  const airborne = g.airborne ?? g.elements.filter(e => e.status === "air");
   return airborne.find(e => e.id === event.element)?.pos ?? airborne[0]?.pos ?? event.position ??
     g.lostPosition ?? seat.bases[g.base]?.pos;
 }
@@ -51,13 +51,13 @@ export function createReports({ byId, node, listen, model, tr, name, title, time
     latest = null;
     for (const event of seat.events) {
       const color = tone(event.key);
-      if ((filter && filter !== color) || (event.side && event.side !== seat.side) ||
+      if ((filter && filter !== color) || (event.side && seat.side !== "all" && event.side !== seat.side) ||
           event.time > seat.clock.time) continue;
       const text = tr(event.key, ...event.args.map(name));
       if (text === event.key) continue;
       const item = node("li");
       item.dataset.tone = color;
-      const stamp = node("time", time(event.time));
+      const stamp = node("time", time(event.time) + (seat.side === "all" ? " · " + tr(event.side) : ""));
       if (position(seat, event)) {
         const button = node("button");
         button.title = tr("locateUnit");

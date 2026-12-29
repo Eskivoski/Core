@@ -21,6 +21,25 @@ function supportsLegacy({ deployment, counters, ...content }) {
 
 const isRecord = value => Boolean(value && Object.getPrototypeOf(value) === Object.prototype);
 
+// The only client-authored checkpoint fields. Old seats have no chart.
+function validChart(chart, state, side, engine) {
+  const exact = (value, keys) => isRecord(value) && Object.keys(value).length === keys.length &&
+    keys.every(key => Object.hasOwn(value, key));
+  if (!exact(chart, ["notes", "fleetOrder"])) return false;
+  const { notes, fleetOrder } = chart;
+  const bases = Object.values(state.bases).filter(b => b.side === side);
+  const used = new Set();
+  return Array.isArray(fleetOrder) && fleetOrder.length === bases.length && bases.every(b => fleetOrder.includes(b.id)) &&
+    Array.isArray(notes) && notes.length <= 64 && [...notes].every(note => {
+      if (!exact(note, ["point", "time", "text", "number"]) || used.has(note.number)) return false;
+      used.add(note.number);
+      return Number.isSafeInteger(note.number) && note.number > 0 && note.number < Number.MAX_SAFE_INTEGER &&
+        Number.isFinite(note.time) && note.time >= 0 && note.time <= state.time &&
+        exact(note.point, ["x", "y"]) && Number.isFinite(note.point.x) && Number.isFinite(note.point.y) &&
+        engine.inMap(note.point) && typeof note.text === "string" && note.text.trim() && note.text.length <= 1000;
+    });
+}
+
 function validState(state, mode, { deployment, units }, retired, engine) {
   if (!isRecord(state) || !["setup", "play", "end"].includes(state.phase) || !Number.isFinite(state.time) ||
       state.demo !== (mode === "demo") || !Number.isInteger(state.randomState) ||
@@ -367,6 +386,14 @@ function createRecovery(scenario, engine, validateOrganization) {
         !isRecord(room.seats?.[room.hostSide]) || !validState(room.state, mode, scenario, retired, engine)) {
       throw new Error("Invalid Midway room or state for this definition");
     }
+    for (const side of sides) {
+      const chart = room.seats[side]?.chart;
+      const revision = room.seats[side]?.chartRevision;
+      if (chart === undefined && revision === undefined) continue;
+      if (!Number.isSafeInteger(revision) || revision < 1 || !validChart(chart, room.state, side, engine)) {
+        throw new Error("Invalid private chart");
+      }
+    }
     if ((!validateOrganization && (Object.hasOwn(room.state, "taskForces") ||
         Object.hasOwn(room.state, "nextTaskForce"))) || !engine.taskForces.valid(room.state, sides)) {
       throw new Error("Invalid Midway task forces");
@@ -385,4 +412,4 @@ function createRecovery(scenario, engine, validateOrganization) {
   };
 }
 
-module.exports = { createRecovery, supportsLegacy };
+module.exports = { createRecovery, supportsLegacy, validChart };

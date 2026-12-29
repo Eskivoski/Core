@@ -3,6 +3,7 @@ import { createBoard } from "./board.js";
 import { createRoomControls } from "./room-controls.js";
 import { lobby, localize } from "./lobby.js";
 import { seatDialogs } from "./seat.js";
+import { persistence } from "./persistence.js";
 
 const installed = document.body.dataset.installed === "true";
 const base = MidwayBasePath;
@@ -36,9 +37,10 @@ function start() {
     else location.assign(path);
   }
 
-  let view, dialogs, controls, newPath, admitted = false;
+  let view, dialogs, controls, saves, newPath, admitted = false;
   function dispose() {
     transport.stop();
+    saves?.clear();
     controls?.clear();
     dialogs?.clear();
     view?.destroy();
@@ -59,16 +61,20 @@ function start() {
   }
   function redraw() {
     controls?.render();
+    saves?.refresh();
     view?.chat.status();
   }
   const transport = createMidwayRoomTransport({
     basePath: base, roomId, identity: MidwayIdentity, boundRoomId: MidwayRoomId,
     controlView, installed, preview: (seat, draft) => previewOrders(Midway, seat, draft)
   }, {
-    snapshot: state => dialogs.snapshot(state),
+    snapshot(state) {
+      dialogs.snapshot(state);
+      saves.snapshot(state);
+    },
     boardSnapshot(model, change) {
       if (change.newEpoch) controls.clear();
-      if (change.changed) view.boardSnapshot(model);
+      if (change.changed) view.boardSnapshot(model, saves.chart);
       else {
         controls.render(model);
         view.chat.status();
@@ -95,7 +101,8 @@ function start() {
   localize(MidwayText.getLanguage());
   const home = lobby({ transport, connect, roomId, roomPath, navigate, games, demo });
   if (roomId) {
-    dialogs = seatDialogs({ installed, roomId, roomPath, games, navigate, myGames, transport, enter, redraw, dispose });
+    dialogs = seatDialogs({ installed, roomId, roomPath, games, navigate, myGames, transport, enter, redraw, dispose,
+      saveChart: () => saves.beforeSwitch() });
     window.addEventListener("pagehide", () => {
       if (controlView && admitted && !transport.leaving) {
         request(api + "/release-control", {}, { keepalive: true }).catch(() => {});
@@ -160,8 +167,10 @@ function start() {
           newGame: () => dialogs.newGame(newPath)
         });
         view = await createBoard(base + "/midway-v07-assets/", {
+          chartChanged: () => saves.changed(),
           chartPort: { ...transport.board, active: dialogs.active }, definition: MidwayUnitConfiguration
         });
+        saves = persistence({ transport, board: view, dialogs });
         view.bindRoomControls(controls);
       }
       await join();

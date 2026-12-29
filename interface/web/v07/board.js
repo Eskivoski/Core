@@ -29,7 +29,8 @@ function speedOption(clock, speed) {
 
 // Only the isolated host supplies the asset route. Importing the module alone
 // neither requests reference media nor opens a room.
-export async function createBoard(assetBase, { chartPort, definition } = {}) {
+export async function createBoard(assetBase, { chartPort, definition, chartChanged, review = false } = {}) {
+  if (review && chartPort) throw new Error("A review cannot control a seat");
   const root = new URL(assetBase, location.href);
   if (root.origin !== location.origin) throw new Error("Expected same-origin board assets");
   const response = await fetch(new URL("manifest.json", root));
@@ -53,7 +54,7 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
   // Only the room-bound public definition can supply performance data.
   const config = () => (definition?.rulesVersion ?? 1) === model.scenario.rulesVersion ? definition : null;
   const profile = type => config()?.types[type];
-  const ownBases = () => Object.values(model.bases).filter(b => b.side === model.side);
+  const ownBases = () => Object.values(model.bases).filter(b => model.side === "all" || b.side === model.side);
   const flights = () => Object.values(model.flights);
   const entries = () => [...ownBases(), ...flights(), ...tracks.contacts];
   const current = () => [...selected].map(id =>
@@ -146,7 +147,7 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
 
   const chart = createChart({
     byId, listen, model: () => model, selected, time, tr, assets, profile, port: chartPort,
-    tracks: () => tracks, title, icon,
+    tracks: () => tracks, title, icon, chartChanged,
     current, node, name,
     finishSelection() {
       const first = selected.values().next().value;
@@ -219,6 +220,7 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
     if (target === id || !fleetOrder.includes(target)) return;
     fleetOrder = fleetOrder.filter(key => key !== id);
     fleetOrder.splice(fleetOrder.indexOf(target) + Number(after), 0, id);
+    chartChanged?.();
   }
   listen(fleet, "keydown", event => {
     const key = event.target.closest(".base-button")?.dataset.unit;
@@ -356,7 +358,9 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
     byId("setup").hidden = phase !== "setup";
     byId("end").hidden = phase !== "end";
     byId("result").textContent = results ?
-      tr(results.winner) + " · " + tr("jp") + " " + results.jp + " · " + tr("us") + " " + results.us : "";
+      (results.winner === "draw" ? tr("draw") : tr("victory", tr(results.winner))) +
+      " · " + tr("jp") + " " + results.jp + " · " + tr("us") + " " + results.us +
+      (results.decidedByObjectives ? " · " + tr("objectiveResult") : "") : "";
     byId("side").replaceChildren(new Option(tr(side), side));
     byId("map-mode").textContent = (phase === "setup" ? tr("deployment") : tr("operationsMap")) + " · " + tr(side);
     guide.render();
@@ -368,7 +372,7 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
     overflow();
   }
 
-  listen(byId("language"), "change", render);
+  listen(byId("language"), "change", () => { if (model) render(); });
   // Read-only seats keep focusable controls but cannot change the room.
   listen(byId("speed"), "change", () => {
     const speed = Number(byId("speed").value);
@@ -422,14 +426,20 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
     document.body.hidden = true;
     document.body.replaceChildren();
   }
-  function boardSnapshot(next) {
+  function boardSnapshot(next, savedChart) {
     if (lifetime.signal.aborted) throw new Error("Closed board");
     if (!next || next.scenario?.id !== "midway-1942" ||
-        model && (model.roomId !== next.roomId || model.side !== next.side)) {
+        (review ? !next.replay : model && (model.roomId !== next.roomId || model.side !== next.side))) {
       destroy();
       return;
     }
-    if (model?.epoch !== next.epoch) reset();
+    if (model?.epoch !== next.epoch) {
+      reset();
+      if (savedChart && !review) {
+        chart.notes.restore(savedChart.notes);
+        fleetOrder = [...savedChart.fleetOrder];
+      }
+    }
     alarm.snapshot(next);
     model = next;
     tracks = projectTracks(model, selected);
@@ -437,6 +447,8 @@ export async function createBoard(assetBase, { chartPort, definition } = {}) {
     document.body.hidden = false;
     render();
   }
-  return { boardSnapshot, destroy, chat, disconnected() { alarm.stop(); chat.status(); },
+  return { boardSnapshot, destroy, chat,
+    privateChart: () => ({ notes: chart.notes.snapshot(), fleetOrder: [...fleetOrder] }),
+    disconnected() { alarm.stop(); chat.status(); },
     bindRoomControls(controls) { roomControls = controls; } };
 }

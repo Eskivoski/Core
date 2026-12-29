@@ -69,8 +69,9 @@ Source lines 7285–7598. M07-23 and M07-24 own the service bindings.
 
 | Controls and gestures | Class | Handling |
 | --- | --- | --- |
-| `save-game`, `save-final-game`, `load-game` | Room | Use authorized persistence, saved games, resume and explicit switching. No new upload or arbitrary save endpoint. Show actual saved status. |
-| `save-file`, prototype local restore, `importReplay` and `importButton` in the live room | Unavailable | No standalone JSON writes or all-side import into a live session. Any future offline reader must be isolated and read-only. |
+| `save-game`, `save-final-game`, `load-game` | Room | [Checkpoint](midway-v07-persistence.md) the server room and private chart. Show the receipt time. Load opens the authorized saved-room picker with explicit switching. |
+| `save-file`, prototype local restore, `importReplay` and `importButton` in the live room | Unavailable | No standalone JSON writes or all-side import into a live session. |
+| `open-review`, `import-replay`, `replay-file`, `replay-last`, `close-review` | Local | Open the separate file reader from the lobby, setup or results. Inspect a validated recording, jump to the last frame or return to the result. |
 | `replay-toggle` first open, final inspection | Room | Shell fetches authorized finished history through `loadReplay()`. Never request the other seat's live state. |
 | `replay-toggle` close/reopen cached history, `replay-view`, `replay-speed`, `replay-play`, `replay-position`, `export-replay` | Local | Inspect permitted perspectives, play, pause, seek and export only the authorized completed history. Clear live targeting. Keep review time separate. |
 

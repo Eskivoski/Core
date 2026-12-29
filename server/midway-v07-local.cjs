@@ -12,11 +12,15 @@ function loadBoard(installed) {
     "planner.js", "planner-labels.js", "planner.css"]
     .filter(name => fs.existsSync(path.join(__dirname, "../interface/web/v07", name)));
   for (const name of [...chartModules, "board.css", "board.js", "cards.js", "chart.js", "labels.js",
-    "reports.js", "communications.js", "report-labels.js",
+    "reports.js", "communications.js", "report-labels.js", "persistence.js", "replay.js", "review.js", "review.css",
     "session.css", "session.js", "lobby.js", "seat.js", "room-controls.js"]) {
     const type = (name.endsWith(".css") ? "text/css" : "text/javascript") + "; charset=utf-8";
     files.set("/v07/" + name, { type, body: read(name) });
   }
+  // Independent document with no transport, session, engine or room configuration.
+  files.set("/v07/review.html", { type: "text/html; charset=utf-8", body: read("index.html")
+    .replace('<script type="module" src="board.js"></script>',
+      '<link rel="stylesheet" href="review.css"><script type="module" src="review.js"></script>') });
   const scripts = ["text", "room-transport", "flight-operations", "aeronaval-engine", "engine"]
     .map(name => '<script src="{{MIDWAY_BASE_PATH}}/' + name + '.js"></script>');
   const html = read("index.html")

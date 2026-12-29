@@ -5,11 +5,11 @@ import { createDeployment } from "./deployment.js";
 import { createNotes } from "./notes.js";
 import { createStacks } from "./stacks.js";
 
-export function createChart({ byId, listen, model, selected, select, time, tr, assets, profile, port, tracks, title, icon, node, current, name, finishSelection }) {
+export function createChart({ byId, listen, model, selected, select, time, tr, assets, profile, port, tracks, title, icon, node, current, name, finishSelection, chartChanged }) {
   const canvas = byId("map"), camera = createCamera(canvas);
   let sprites = [], pointer, measure, drag, focus, hovering;
   const shared = { byId, listen, model, time, tr, paint };
-  const notes = createNotes({ ...shared, ui: assets.palette.ui });
+  const notes = createNotes({ ...shared, ui: assets.palette.ui, chartChanged });
   const setup = createDeployment({ ...shared, notes, port, assets, onEdit: () => orders.sync() });
   const orders = createOrders({ ...shared, port, setup, current, node, profile, title, name, finishSelection, locate });
   const stacks = createStacks({ byId, paint, select, title, icon, symbolId, tr });
@@ -163,7 +163,7 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
         if (aiming !== orders.aiming || aiming && startedOn !== hit?.unit?.id) return paint();
         if (orders.point(t.from(cursor), hit)) return paint();
         if (hit?.stack) stacks.activate(hit.stack);
-        else if (hit && (orders.aiming || hit.unit.side === model().side || model().contacts.includes(hit.unit))) {
+        else if (hit && (orders.aiming || model().side === "all" || hit.unit.side === model().side || model().contacts.includes(hit.unit))) {
           select(hit.unit, event.shiftKey);
         }
       }
@@ -190,7 +190,7 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     paint();
   });
   return {
-    sync, paint, locate, target: orders.target,
+    sync, paint, locate, target: orders.target, notes,
     get aiming() { return setup.aiming || orders.aiming; },
     note: point => notes.editAt(point),
     reset() {

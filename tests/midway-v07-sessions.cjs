@@ -239,12 +239,18 @@ test("mixed catalog rehearsal switches between archived 3/2 Japan and current 4/
       const currentState = await clickOrder(host, "#start");
       assert.equal(currentState.scenario.version, 4);
       assert.equal(currentState.scenario.rulesVersion, 3);
-      await view.locator("#switch-games").click();
+      await view.locator("#save-game").click();
+      await view.locator("#checkpoint-status").filter({ hasText: /Saved in My Games/ }).waitFor();
+      await view.locator("#load-game").click();
       await view.locator("#switch-list button").filter({ hasText: /v3\/2.*Japan/ }).click();
       assert.match(await view.locator("#switch-review").innerText(), /Edition 1.*United States.*v3\/2.*Japan/);
       await view.locator("#switch-cancel").click();
       assert.equal(roomId(host), current);
-      await view.locator("#switch-games").click();
+      const firstBase = view.locator(".base-button").first();
+      const originalFirst = await firstBase.getAttribute("data-unit");
+      await firstBase.press("Alt+ArrowDown");
+      await view.locator("#checkpoint-status").filter({ hasText: /Save game to keep/ }).waitFor();
+      await view.locator("#load-game").click();
       await view.locator("#switch-list button").click();
       await view.locator("#switch-confirm").click();
       await view.locator("#room-edition").filter({ hasText: /v3\/2.*Japan/ }).waitFor();
@@ -266,6 +272,7 @@ test("mixed catalog rehearsal switches between archived 3/2 Japan and current 4/
       const next = frame(website);
       await next.locator("#room-edition").filter({ hasText: /Edition 1.*United States/ }).waitFor();
       assert.equal(roomId(website), current);
+      assert.equal(await next.locator(".base-button").nth(1).getAttribute("data-unit"), originalFirst);
       const resumed = await clickOrder(website, "#pause");
       assert.deepEqual(resumed.definition, currentState.definition);
       assert.equal(resumed.game.human, "us");

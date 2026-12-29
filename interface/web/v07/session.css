@@ -12,6 +12,12 @@ a { color: var(--teal) }
 button:disabled, select:disabled { opacity: .7; cursor: default }
 #room-status { margin: 0; color: var(--gold); font-size: .85rem; grid-column: 1 / -1 }
 #room-status:empty { display: none }
+#checkpoint-status { grid-column: 1 / -1; color: var(--teal) }
+#checkpoint-status:empty { display: none }
+#battle-review { width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 0; border: 0 }
+#battle-review[open] { display: flex; flex-direction: column }
+#battle-review button { align-self: flex-end; color: var(--teal); margin: .2rem .7rem }
+#battle-review iframe { flex: 1; width: 100%; border: 0; min-height: 0 }
 #room-edition { overflow-wrap: anywhere }
 #play-session-time { color: var(--gold); font-variant-numeric: tabular-nums }
 #switch-list button { width: 100%; text-align: left }

@@ -1,8 +1,7 @@
 import { distance, inside } from "./camera.js";
 
-// Private to this view and epoch. Never include a note in a command, model,
-// URL or browser storage. The clock comes from the current seat projection.
-export function createNotes({ byId, listen, tr, time, model, paint, ui }) {
+// Only an explicit seat checkpoint copies the notes out of this view.
+export function createNotes({ byId, listen, tr, time, model, paint, ui, chartChanged }) {
   const panel = byId("map-notes"), toggle = byId("toggle-map-notes");
   const place = byId("place-map-note"), list = byId("note-list");
   const editor = byId("note-editor"), input = byId("note-input"), card = byId("note-card");
@@ -78,6 +77,7 @@ export function createNotes({ byId, listen, tr, time, model, paint, ui }) {
   listen(byId("delete-map-note"), "click", () => {
     if (!selected) return;
     notes.splice(notes.indexOf(selected), 1);
+    chartChanged?.();
     open(true);
     place.focus();
   });
@@ -94,6 +94,7 @@ export function createNotes({ byId, listen, tr, time, model, paint, ui }) {
     if (!draft) return;
     if (draft.existing) draft.existing.text = text;
     else notes.push({ point: draft.point, text, number: number++, time: model().clock.time });
+    chartChanged?.();
     open(false);
     toggle.focus();
   });
@@ -153,6 +154,12 @@ export function createNotes({ byId, listen, tr, time, model, paint, ui }) {
   }
   return {
     localize, editAt, pick, dismiss, draw,
+    snapshot: () => structuredClone(notes),
+    restore(saved) {
+      notes.splice(0, notes.length, ...structuredClone(saved));
+      number = 1 + Math.max(0, ...notes.map(note => note.number));
+      open(false);
+    },
     get editing() { return placing || !!draft; },
     owns: (t, cursor) => placing || draft || markerAt(t, cursor),
     reset() {
