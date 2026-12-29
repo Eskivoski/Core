@@ -185,13 +185,13 @@ test("a disabled deck loses preparation and a sunk report cancels a queued strik
   assert.equal(g.sorties, 0);
 });
 
-function airborne(s, id, x, order, level = 0) {
+function airborne(s, id, x, order, level = 0, engine = M) {
   const g = s.flights[id];
-  const type = M.TYPES[g.type];
+  const type = engine.TYPES[g.type];
   Object.assign(g, { state: "air", order, sorties: 1, armed: Boolean(type.strike), flightLevel: level });
   const e = { id: id + "-1-0", group: id, count: g.count, pos: point(x), status: "air", fuel: type.fuel,
     returning: order.kind === "return", level, levelTarget: level, levelChangeAt: null, route: [],
-    ...(type.fighter && { ammo: M.fighterAmmo }), ...order };
+    ...(type.fighter && { ammo: engine.fighterAmmo }), ...order };
   g.elements = [e];
   return e;
 }
@@ -232,8 +232,8 @@ test("a holding reserve needs a live carrier to switch targets and otherwise wit
 });
 
 // Keep the full scenario but isolate one interception pass from the opening patrols.
-function encounter() {
-  const s = M.create();
+function encounter(engine = M) {
+  const s = engine.create();
   s.phase = "play";
   s.randomState = 42;
   for (const g of flights(s)) g.order = null;
@@ -310,6 +310,35 @@ test("Zero versus Catalina requires matching altitude and applies the 0.6 factor
     assert.ok(i >= 0 && Math.abs(s.audit[i + 1].expected - expected) < 1e-10);
     assert.equal(zero.ammo, ammo - duration);
     if (!zero.ammo) assert.equal(zero.returning, true);
+  }
+});
+
+test("an armed patrol interceptor orbits after destroying its target only under rules 5", () => {
+  const legacy = createCatalog({ library }).main.current.engine;
+  for (const [engine, count, ammo, mission] of [
+    [M, 1, 10, "orbit"], [M, 6, 10, "intercept"], [M, 1, 6, "return"], [M, 6, 6, "return"],
+    [legacy, 1, 10, "patrol"]
+  ]) {
+    const s = encounter(engine);
+    const pby = airborne(s, "midway-pby-1", 151, { kind: "orbit" }, 0, engine);
+    pby.count = s.flights[pby.group].count = count;
+    pby.posOrder = pby.pos;
+    const order = { kind: "intercept", target: pby.id };
+    const zero = airborne(s, "kaga-zero-2", 150, order, 0, engine);
+    zero.patrolReturn = true;
+    zero.ammo = ammo;
+    engine.tick(s);
+    assert.equal(zero.engagement.d, pby);
+    assert.equal(zero.engagement.until, s.time + 6);
+    for (let step = 0; step < 24; step++) engine.tick(s);
+    assert.equal(pby.status, count === 1 ? "lost" : "air");
+    assert.equal(zero.ammo, ammo - 6);
+    assert.equal(zero.kind, mission);
+    assert.equal(zero.returning, mission === "return");
+    assert.equal(zero.target, mission === "intercept" ? pby.id : null);
+    assert.equal(zero.patrolReturn, mission === "intercept");
+    assert.deepEqual(s.flights[zero.group].order, mission === "intercept" || mission === "patrol"
+      ? { kind: "intercept", target: pby.id } : { kind: mission });
   }
 });
 

@@ -2538,7 +2538,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       e.kind = "return";
       e.returning = true;
       g.order = { kind: "return" };
-    } else if (e.patrolReturn) {
+    } else if (configuration.rulesVersion !== 5 && e.patrolReturn) {
       e.kind = "patrol";
     } else {
       beginOrbit(e);
