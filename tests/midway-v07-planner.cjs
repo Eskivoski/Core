@@ -175,6 +175,10 @@ test("two bases, Kaga recovery, onward edits, clock steps and solo rejoin with o
   await page.reload();
   await el(decision("wait")).waitFor();
   assert.equal(await el("#coord-status article").count(), 1);
+  assert.match(await el("#urgent-text").innerText(), /Missing squadrons \(1\)/);
+  await el("#language").selectOption("es");
+  assert.match(await el("#urgent-text").innerText(), /Escuadrillas ausentes \(1\)/);
+  assert.equal(await el(decision("wait")).innerText(), "Esperar 5 min más");
   assert.equal(requests.length, 2);
   await capture("planner-decision");
   const waited = await send(decision("wait"));
