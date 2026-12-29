@@ -13,7 +13,8 @@ const { chromium } = require("playwright");
 const { library, localServer, midway } = require("./scenario-fixture.cjs");
 const { createMapPreview } = require("../server/adapters/midway-1942/simulation.cjs");
 const { serverOperations } = require("../scripts/measure-midway-rooms.cjs");
-const { validateReplay } = require("../interface/web/v07/replay.js");
+const { validateReplay, projectReplay } = require("../interface/web/v07/replay.js");
+const { rosterStatus } = require("../interface/web/v07/cards.js");
 
 test("the pinned standalone writer supplies a complete read-only v.07 replay", t => {
   const M = require("./midway-v07-reference-engine.cjs");
@@ -42,6 +43,11 @@ test("the pinned standalone writer supplies a complete read-only v.07 replay", t
   const data = validateReplay(JSON.parse(json));
   assert.equal(data.frames.length, 1681);
   assert.equal(data.frames.at(-1).time, 420);
+  const model = projectReplay(data, 380 * 4, "jp", 1);
+  const kate = model.flights["kaga-kate-1"];
+  assert.equal(kate.airborne[0].kind, "attack");
+  assert.ok(!Object.hasOwn(kate.airborne[0], "returning"));
+  assert.match(rosterStatus(model, null, key => key, String).flightStatus(kate), /airborne/);
   t.diagnostic(JSON.stringify({ bytes: Buffer.byteLength(json), reports: data.reports.length, results: data.results }));
 });
 
@@ -302,6 +308,20 @@ test("finished room, both replay paths, full inspection and invalid imports neve
   await viewer.locator("#replay-position").waitFor();
   await viewer.click("#replay-last");
   await viewer.selectOption("#language", "es");
+  const kate = viewer.locator('[data-unit="kaga-kate-1"]');
+  await viewer.locator("#replay-position").fill("380");
+  assert.equal(await kate.count(), 0);
+  for (const side of ["jp", "all"]) {
+    await viewer.selectOption("#replay-view", side);
+    await viewer.locator('[data-unit="kaga"] + .base-toggle').click();
+    for (const n of ["380", "381"]) {
+      await viewer.locator("#replay-position").fill(n);
+      assert.match(await kate.innerText(), /De regreso/);
+    }
+  }
+  await viewer.selectOption("#replay-view", "us");
+  assert.equal(await kate.count(), 0);
+  await viewer.click("#replay-last");
   assert.equal(await viewer.textContent("#replay-time"), "11:30:00");
   if (process.env.M07_BOARD_OUTPUT) await viewer.screenshot({ path: path.join(process.env.M07_BOARD_OUTPUT, "local.png"), fullPage: true });
   for (const [width, height] of sizes) for (const lang of languages) {

@@ -13,6 +13,9 @@ const { projectCounters, projectClassifications } = require("../server/adapters/
 const { createRoomFormat } = require("../server/room-format.cjs");
 const { serverOperations, replayPayload } = require("../scripts/measure-midway-rooms.cjs");
 const { completedReplay, validateReplay, projectReplay } = require("../interface/web/v07/replay.js");
+const { rosterStatus } = require("../interface/web/v07/cards.js");
+const { labels, languages } = require("../interface/web/v07/labels.js");
+const { createCatalog } = require("../server/scenario-catalog.cjs");
 
 // Only this test builds a 6/5 reader. The catalog still creates E01.
 const preview = createMapPreview(library);
@@ -158,6 +161,101 @@ test("only completed, compatible recordings open, with reports cut at the select
   assert.equal(us.bases.kaga, undefined);
   assert.ok(us.events.every(e => e.side === "us" && e.time === 0));
   assert.equal(projectReplay(file, 1, "all", 3).events.length, file.reports.length);
+});
+
+const kate = "kaga-kate-1";
+const elements = frame => frame.flights.find(g => g.id === kate).airborne;
+function card(model, id, key) {
+  for (const [i, language] of languages.entries()) {
+    const roster = rosterStatus(model, null, k => labels[k][i], String);
+    assert.ok(roster.flightStatus(model.flights[id]).includes(labels[key][i]), language + " " + key);
+  }
+}
+
+for (const [seed, minute] of [[13, 284], [1642, 380]]) {
+  test("Kaga Kate 1 is already returning before wave recall at minute " + minute, t => {
+    const room = start("us", "ai", seed);
+    advance(room, minute);
+    const [source] = room.state.flights[kate].elements;
+    assert.equal(source.kind, "attack");
+    assert.equal(source.returning, true);
+    const restored = recover(temporary(t), room);
+    for (const r of [room, restored]) advance(r, minute + 1);
+    compare(restored, room);
+    const payload = replayPayload(ops, { context }, restored);
+    for (const n of [minute, minute + 1]) {
+      const [sample] = elements(payload.frames[n]);
+      assert.equal(sample.returning, true);
+      assert.ok(!("target" in sample || "landing" in sample || "order" in sample || "route" in sample));
+      for (const side of ["jp", "all"]) card(projectReplay(payload, n, side, 1), kate, "returning");
+      const us = projectReplay(payload, n, "us", 2);
+      assert.ok(!Object.hasOwn(us.flights, kate));
+      assert.ok(us.contacts.every(c => !Object.hasOwn(c, "returning")));
+    }
+    // The sample preceding the strike still describes an active attack.
+    const before = minute - (seed === 13 ? 3 : 1);
+    assert.equal(elements(payload.frames[before])[0].returning, false);
+    card(projectReplay(payload, before, "jp", 3), kate, "attacking");
+  });
+}
+
+test("v.07 replay cards require an unambiguous phase across the airborne elements", () => {
+  const room = start("us", "pvp");
+  advance(room, 1);
+  const file = completedReplay(replayPayload(ops, { context }, room), {
+    ...room, roomId: room.id, game: { ...room.state, phase: "end", results: { winner: "draw", jp: 0, us: 0 } }
+  });
+  const flight = file.frames[1].flights.find(g => g.id === "midway-pby-1");
+  assert.equal(flight.airborne.length, 3);
+  const show = key => card(projectReplay(validateReplay(file), 1, "us", 1), flight.id, key);
+  show("searching");
+  for (const e of flight.airborne) e.kind = "attack";
+  show("attacking");
+  flight.airborne[2].returning = true;
+  show("airborne");
+  flight.airborne.reverse();
+  show("airborne");
+  for (const e of flight.airborne) e.returning = true;
+  show("returning");
+  flight.airborne[0].engaged = true;
+  show("engaged");
+  flight.airborne[0].engaged = false;
+  for (const invalid of ["false", 0, null]) {
+    flight.airborne[1].returning = invalid;
+    assert.throws(() => validateReplay(file), /Invalid Midway replay/);
+  }
+  delete flight.airborne[1].returning;
+  show("airborne");
+  for (const e of flight.airborne) delete e.returning;
+  show("airborne");
+});
+
+test("6/5 resumes unmarked history without backfilling it or accepting a malformed phase", t => {
+  const room = start("us", "pvp");
+  advance(room, 1);
+  const air = frame => frame.flights.find(g => g.id === "midway-pby-1").airborne;
+  for (const frame of room.history) for (const g of frame.flights) for (const e of g.airborne) delete e.returning;
+  const previous = digest(room.history);
+  const restored = recover(temporary(t), room);
+  advance(restored, 2);
+  assert.equal(digest(restored.history.slice(0, 2)), previous);
+  assert.ok(air(restored.history[2]).every(e => e.returning === false));
+  const invalid = structuredClone({ ...restored, state: snapshot(restored.state) });
+  air(invalid.history[2])[0].returning = "false";
+  assert.throws(() => format.recover(invalid, invalid.id), /Invalid Midway replay history/);
+  assert.equal(invalid.state.rng, undefined);
+});
+
+test("E01 4/3 retains its original airborne frame shape", () => {
+  const installed = createCatalog({ library }).main.current;
+  assert.equal(installed.scenario.manifest.rulesVersion, 3);
+  const state = installed.engine.create({ human: "us", computerSide: "jp" });
+  state.randomState = 1642;
+  installed.engine.start(state);
+  installed.engine.tick(state);
+  const frame = ops.capture(() => installed)({ state, history: [] });
+  const air = frame.flights.flatMap(g => g.airborne);
+  assert.ok(air.length && air.every(e => !Object.hasOwn(e, "returning")));
 });
 
 test("binary checkpoints preserve split scouts, launch queues, active fights and private reserve through minute 420", t => {

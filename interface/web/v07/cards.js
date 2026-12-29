@@ -163,6 +163,12 @@ export function rosterStatus(model, config, tr, time) {
     }
     if (g.state === "ready") return tr(g.order ? "orderQueued" : "ready");
     if (air.some(e => e.engagement || e.engaged)) return tr("engaged");
+    // Standalone v.07 has no scenario version. Neither its samples nor old
+    // 6/5 frames can distinguish an active mission from the flight home.
+    if (model.replay && (model.scenario.version === 6 || model.scenario.version == null)) {
+      if (air.length && air.every(e => e.returning === true)) return tr("returning");
+      if (!air.length || !air.every(e => e.returning === false && e.kind === air[0].kind)) return tr("airborne");
+    }
     if (air.some(e => e.noBaseReported)) return tr("noRecoveryBase");
     if (air.some(e => e.deniedLanding)) return tr("holding");
     if (air.length && air.every(e => e.returning)) {

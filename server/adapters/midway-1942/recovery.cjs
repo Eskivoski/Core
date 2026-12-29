@@ -323,7 +323,7 @@ function validCoordination(room, engine) {
   });
 }
 
-function validHistory(history, state, deployment, retired, engine) {
+function validHistory(history, state, { deployment, manifest }, retired, engine) {
   if (!Array.isArray(history)) return false;
   if (state.phase === "setup" && !retired) return history.length === 0;
   if (!history.length || (state.phase === "end" && history.at(-1)?.time !== state.time)) return false;
@@ -350,6 +350,8 @@ function validHistory(history, state, deployment, retired, engine) {
     for (const group of frame.flights) {
       if (!isRecord(group) || typeof group.id !== "string" || flights.has(group.id) ||
           (!retired && group.lineage && !engine.aircraftCapacity)) return false;
+      if (manifest.rulesVersion === 5 && (!Array.isArray(group.airborne) || group.airborne.some(e =>
+          !isRecord(e) || (Object.hasOwn(e, "returning") && typeof e.returning !== "boolean")))) return false;
       const flight = state.flights[group.id] ?? retired?.get(group.id);
       if (!retired && engine.aircraftCapacity && !isDeepStrictEqual(group.lineage, flight?.lineage)) return false;
       if (!flight || flight.id !== group.id || flight.type !== group.type || flight.side !== group.side ||
@@ -406,7 +408,7 @@ function createRecovery(scenario, engine, validateOrganization) {
     if (engine.draftMissions && !validMissionState(room.state, engine)) throw new Error("Invalid Midway mission state");
     if (!validAirWaves(room.state, engine, retired)) throw new Error("Invalid Midway air waves");
     if (engine.coordination && !validCoordination(room, engine)) throw new Error("Invalid coordinated strike");
-    if (!validHistory(room.history, room.state, scenario.deployment, retired, engine)) throw new Error("Invalid Midway replay history");
+    if (!validHistory(room.history, room.state, scenario, retired, engine)) throw new Error("Invalid Midway replay history");
     if (legacy) room.mode = mode;
     engine.attachRandom(room.state);
   };
