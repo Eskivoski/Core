@@ -208,7 +208,37 @@ for (const first of [true, false]) {
     if (first) {
       await el(field("meetAt")).fill("04:59:00");
       for (const id of ids) await el(field(id)).fill("04:37:00");
-      await capture("planner-narrow");
+      for (const [width, height] of [[390, 844], [390, 500], [849, 700], [850, 700],
+        [1024, 700], [1119, 700], [1120, 700], [1440, 700], [1920, 700]]) {
+        await page.setViewportSize({ width, height });
+        for (const language of ["en", "es", "de", "zh-CN", "pt-BR"]) {
+          await el("#language").selectOption(language);
+          if (width === 390 && height === 844) await capture("planner-narrow-" + language);
+          const targets = ["meetAt", "deadline", ...ids].map(field);
+          targets.push(key("coordConfirm"), key("back"));
+          const seen = new Set();
+          await el(targets[0]).focus();
+          for (let i = 0; i < 30; i++) {
+            const current = await page.evaluate(() => {
+              const e = document.activeElement, pane = e.closest(".aircraft-guide");
+              if (!pane) return null;
+              const a = e.getBoundingClientRect(), b = pane.getBoundingClientRect();
+              return { id: e.getAttribute("data-coord-time"), key: e.getAttribute("data-key"),
+                visible: a.top >= b.top - 1 && a.bottom <= b.bottom + 1 &&
+                  a.left >= b.left - 1 && a.right <= b.right + 1 };
+            });
+            if (current && (current.id || current.key)) {
+              const selector = current.id ? field(current.id) : key(current.key);
+              if (targets.includes(selector)) {
+                assert.ok(current.visible, width + "x" + height + " " + language + ": focused control clipped: " + selector);
+                seen.add(selector);
+              }
+            }
+            await page.keyboard.press("Tab");
+          }
+          assert.deepEqual([...seen].sort(), targets.slice().sort(), width + "x" + height + " " + language + ": keyboard traversal");
+        }
+      }
     }
     const result = await send(key("coordConfirm"));
     assert.deepEqual(result.game.coordinated[0].ids, ids);

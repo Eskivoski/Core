@@ -531,12 +531,34 @@ export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
   for (const s of faces) symbol(ctx, assets, s);
   labels(ctx, t, faces, reserved, ui, tr);
   stackGuides(ctx, groups, active, ui);
+  const meetingObstacles = [...reserved, ...faces.map(s => around(s.p, s.radius)),
+    ...faces.map(s => s.label).filter(Boolean)];
   for (const { points, label } of overlay.meetings ?? []) {
     const color = "#6b3c83";
     const path = points.map(t.to), mark = path[0];
     if (path.length > 1) line(ctx, path, color, [6, 3]);
     ring(ctx, mark, Math.max(5, 3.5 * scale), color, [4, 3]);
-    caption(ctx, label, mark.x + 9, mark.y - 7, color, 11, ui.ocean);
+    ctx.font = "600 11px system-ui";
+    const w = Math.ceil(ctx.measureText(label).width) + 6, h = 17, gap = 4;
+    const xs = [mark.x + 9, mark.x - w - 9], ys = [mark.y - h - 4, mark.y + 8];
+    for (const box of meetingObstacles) {
+      xs.push(box.x - w - gap, box.x + box.w + gap);
+      ys.push(box.y - h - gap, box.y + box.h + gap);
+    }
+    let best, cost = Infinity;
+    for (const rawY of ys) for (const rawX of xs) {
+      const x = Math.max(2, Math.min(width - w - 2, rawX));
+      const y = Math.max(2, Math.min(height - h - 2, rawY));
+      const box = { x, y, w, h };
+      if (w + 4 > width || h + 4 > height || meetingObstacles.some(b => covers(box, b))) continue;
+      const d = Math.hypot(x - mark.x, y - mark.y);
+      if (d < cost) { best = box; cost = d; }
+    }
+    if (best) {
+      line(ctx, [mark, { x: best.x + best.w / 2, y: best.y + best.h / 2 }], color, [2, 3]);
+      caption(ctx, label, best.x + 3, best.y + 12, color, 11, ui.ocean);
+      meetingObstacles.push(best);
+    }
   }
   const preview = active ? active.stack.members.find(s => s.unit.id === active.preview) :
     interactive && hovering && hitAt(faces, hovering);
