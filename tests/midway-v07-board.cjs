@@ -177,7 +177,7 @@ test("v.07 clean board matches reference layout and paints only detached M07-03 
     assert.equal(await page.locator("#speed option").count(), 1);
     assert.equal(await page.textContent("#clock"), "04:30");
     const message = "<img src=x onerror=alert(1)>";
-    await paint({ ...model, chat: [{ side, text: message }] });
+    await paint({ ...model, chat: [{ seq: 1, side, text: message }] });
     assert.ok((await page.textContent("#chat-preview")).includes(message));
     assert.equal(await page.locator("#map-chat img").count(), 0);
     await click(".base-button");
@@ -216,6 +216,6 @@ test("v.07 clean board matches reference layout and paints only detached M07-03 
   await paint(null);
   assert.equal(await page.textContent("body"), "");
   for (const request of requests) assert.match(request,
-    /^GET \/(index\.html|board\.css|(board|labels|cards|chart|camera|map-events|deployment|notes|stacks|orders|order-plans)\.js|midway-v07-assets\/(manifest\.json|[a-f0-9]{64}\/flag-(us|jp)\.svg))$/);
+    /^GET \/(index\.html|board\.css|(board|labels|cards|chart|camera|map-events|deployment|notes|stacks|orders|order-plans|reports|communications|report-labels)\.js|midway-v07-assets\/(manifest\.json|[a-f0-9]{64}\/flag-(us|jp)\.svg))$/);
   assert.deepEqual(errors, []);
 });

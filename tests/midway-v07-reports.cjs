@@ -1,0 +1,260 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const { chromium } = require("playwright");
+const { localHost } = require("./midway-v07-host.cjs");
+const { labels } = require("../interface/web/v07/labels.js");
+const { reportLabels } = require("../interface/web/v07/report-labels.js");
+
+function play(side = "us") {
+  const file = path.join(process.env.M07_BOARD_FIXTURES, "pvp-" + side + "-play.json");
+  const model = JSON.parse(fs.readFileSync(file));
+  return { ...model, waitingForResume: false, clock: { ...model.clock, paused: false }, events: [], contacts: [], chat: [] };
+}
+
+const id = n => "c-" + String(n).padStart(32, "0");
+const contact = (n, extra) => ({ id: id(n), kind: "naval", live: true, source: "radar", seen: 46.5,
+  pos: { x: 65 + n * 10, y: 80 }, velocity: { x: 0, y: 0 }, heading: 0, ...extra });
+
+async function mount(t, mobile = false, audio = true) {
+  const origin = await localHost(t);
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+  const errors = [], requests = [];
+  t.after(async () => { await browser.close(); assert.deepEqual(errors, []); });
+  const page = await browser.newPage({ viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 } });
+  page.setDefaultTimeout(5000);
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("request", r => requests.push(r.url().slice(origin.length)));
+  await page.goto(origin + "/index.html");
+  await page.evaluate(async audio => {
+    window.sounds = [];
+    if (!audio) window.AudioContext = undefined;
+    // Decode the real local WAV but intercept the speaker boundary.
+    AudioBufferSourceNode.prototype.start = function() { sounds.push(this.buffer.duration); };
+    AudioBufferSourceNode.prototype.stop = function() { this.onended?.(); };
+    document.getElementById("language").value = "en";
+    window.board = await (await import("./board.js")).createBoard("./midway-v07-assets/");
+  }, audio);
+  const paint = snapshot => page.evaluate(model => {
+    const before = JSON.stringify(model);
+    board.boardSnapshot(model);
+    if (JSON.stringify(model) !== before) throw new Error("Seat mutated");
+  }, snapshot);
+  return { page, paint, requests };
+}
+
+test("all emitted Midway event names have five complete translations", () => {
+  const catalog = { ...reportLabels, ...labels };
+  for (const file of ["engine/modules/aeronaval/midway-engine.js", "server/adapters/midway-1942/computer.cjs"]) {
+    const source = fs.readFileSync(path.resolve(__dirname, "..", file), "utf8");
+    for (const [, key] of source.matchAll(/"(ev[A-Z]\w+|shadowLost)"/g)) {
+      const row = catalog[key];
+      assert.equal(row?.length, 5, key);
+      for (const text of row) {
+        assert.ok(text && !text.includes("????"), key);
+        const slots = value => value.match(/\{\d+\}/g)?.sort() ?? [];
+        assert.deepEqual(slots(text), slots(row[0]), key);
+      }
+    }
+  }
+});
+
+test("private reports filter tones, locate friendly units, honor the 12-minute boundary and retain dismissal", async t => {
+  const { page, paint, requests } = await mount(t);
+  const seat = play();
+  const hit = { key: "evHitClosed", unit: "enterprise", args: ["Enterprise", 2], time: 34.5 };
+  seat.events = [hit, { key: "evShipRadar", args: [{ kind: "naval" }], time: 32 },
+    { key: "evFlightDestroyed", args: [{ airContact: true, number: 4 }], time: 30 },
+    { key: "evStart", time: 0, args: [] }];
+  await paint(seat);
+  const banner = page.locator("#urgent-report");
+  assert.ok(await banner.isVisible());
+  await page.click("#urgent-locate");
+  assert.equal(await page.textContent("#selection-detail"), "Enterprise");
+  await page.click("#toggle-report-filters");
+  for (const tone of ["notice", "loss", "faction", "result"]) {
+    await page.click('#report-filters [data-tone="' + tone + '"]');
+    assert.equal(await page.locator("#log li").count(), 1);
+    assert.equal(await page.locator("#log li").getAttribute("data-tone"), tone);
+    assert.equal(await banner.isVisible(), tone === "result");
+  }
+  await page.click("#dismiss-urgent");
+  await paint(seat);
+  assert.ok(await banner.isHidden());
+  await page.selectOption("#language", "es");
+  assert.ok(await banner.isHidden());
+  await paint({ ...seat, events: [{ ...hit, time: 35 }] });
+  assert.match(await banner.textContent(), /Aviso urgente/);
+  await paint({ ...seat, events: [{ ...hit, time: 34.25 }] });
+  assert.ok(await banner.isHidden());
+  await paint({ ...seat, epoch: "next", events: [{ key: "evCoordDeadline", args: [1,2], time: 45,
+    position: { x: 85, y: 120 } }] });
+  assert.ok(await page.locator("#urgent-locate").isEnabled());
+  await page.click("#urgent-locate");
+  assert.equal(await page.textContent("#selection-detail"), "");
+  await paint({ ...seat, replay: true });
+  assert.ok(await banner.isHidden());
+  assert.equal(requests.filter(r => r.includes("/orden")).length, 0);
+});
+
+for (const side of ["jp", "us"]) test(side + " radar, provisional silhouette, identification, stale notes and loss records", async t => {
+  const { page, paint, requests } = await mount(t, side === "jp");
+  const seat = play(side);
+  if (side === "jp") seat.midwayIntel = { installations: 75, assessedAt: 29, runway: false, runwayObservedAt: 30 };
+  const secret = side === "us" ? "Akagi" : "Enterprise";
+  const row = page.locator("#contacts .contact").first();
+  const project = async fields => paint({ ...seat, contacts: [contact(1, fields)] });
+  await project({});
+  await page.click("#tab-contacts");
+  assert.match(await row.textContent(), /Radar/);
+  await row.click();
+  const detail = page.locator("#contact-detail");
+  assert.match(await detail.textContent(), /Unidentified/);
+  await project({ observedClass: "cruiser", source: "visual" });
+  assert.match(await detail.textContent(), /Possible Cruiser/);
+  const visible = await page.locator("#game-area").ariaSnapshot();
+  assert.ok(!visible.includes(secret));
+  for (const selector of ["#log", "#contacts", "#contact-detail", "#selection-detail", "#unit-stacks"]) {
+    const markup = await page.locator(selector).innerHTML();
+    assert.ok(!markup.includes(secret));
+    assert.doesNotMatch(markup, /confusionAt|provisionalWrong|randomState|navalReadyAt/);
+  }
+  await project({ unitType: "carrier", source: "visual" });
+  assert.match(await detail.textContent(), /Carrier/);
+  assert.ok(!(await detail.textContent()).includes(secret));
+  await project({ unitType: "carrier", source: "visual", label: secret,
+    damage: "damageHeavy", closed: true, assessedAt: 16.75, live: false, seen: 16.75 });
+  assert.match(await detail.textContent(), /heavy/);
+  assert.match(await row.textContent(), /Last known position/);
+  for (const language of ["es", "de", "zh-CN", "pt-BR", "en"]) {
+    await page.selectOption("#language", language);
+    assert.doesNotMatch(await detail.textContent(), /undefined|\?\?\?\?|\{\d\}/);
+    assert.ok((await detail.textContent()).includes(secret));
+  }
+  await page.click("#note-contact");
+  assert.ok(await page.isVisible("#note-editor"));
+  await page.fill("#note-input", "Local note");
+  await page.click("#note-cancel");
+  await project({ sunk: true, live: false, seen: 8, sunkAt: 8, label: secret, unitType: "carrier" });
+  assert.match(await row.textContent(), /Sunk/);
+  await project({ kind: "air", observedLosses: 3, source: "visual", number: 2 });
+  assert.match(await detail.textContent(), /3–5 aircraft/);
+  await project({ kind: "air", eliminated: true, live: false, number: 2 });
+  assert.ok(await detail.isVisible());
+  await paint(seat);
+  assert.ok(await detail.isHidden());
+  assert.equal(await page.locator("#contacts .contact").count(), 0);
+  await page.click("#midway-report");
+  if (side === "jp") assert.match(await detail.textContent(), /75%.*Runway closed/);
+  else assert.doesNotMatch(await detail.textContent(), /75%/);
+  assert.ok(requests.every(r => !/Local|chat|orden|confusion|randomState/.test(r)));
+});
+
+test("opt-in WAV, group sightings, duplicate and reconnect baselines, replay and waiting", async t => {
+  const { page, paint, requests } = await mount(t);
+  const seat = play(), alarm = page.locator("#detection-alarm");
+  const sound = () => page.evaluate(() => sounds.length);
+  const air = n => contact(n, { kind: "air", airGroup: id(90) });
+  await paint(seat);
+  seat.contacts = [contact(1)];
+  await paint(seat);
+  assert.equal(await sound(), 0);
+  assert.ok(!requests.some(r => r.endsWith(".wav")));
+  await alarm.click();
+  await page.locator('#detection-alarm[aria-pressed="true"]').waitFor();
+  await paint(seat);
+  seat.contacts.push(air(2), air(3));
+  await paint(seat);
+  assert.equal(await sound(), 1);
+  assert.ok(Math.abs(await page.evaluate(() => sounds[0]) - 86436/44100) < .001);
+  await paint(seat);
+  await page.selectOption("#language", "de");
+  await page.click("#tab-contacts");
+  seat.contacts = [air(4), contact(1, { live: false })];
+  await paint(seat);
+  seat.contacts[1].live = true;
+  await paint(seat);
+  assert.equal(await sound(), 1);
+  await page.evaluate(() => board.disconnected());
+  seat.contacts.push(contact(5));
+  await paint(seat);
+  assert.equal(await sound(), 1);
+  await paint({ ...seat, contacts: [] });
+  await paint(seat);
+  assert.equal(await sound(), 4);
+  await paint({ ...seat, contacts: [contact(6)], replay: true });
+  assert.equal(await alarm.getAttribute("aria-pressed"), "false");
+  assert.ok(await page.isHidden("#map-chat"));
+  await paint({ ...seat, epoch: "new", chat: [{ seq: 1, side: "jp", text: "pending" }] });
+  assert.equal(await page.textContent("#chat-toggle"), "Chat");
+  await paint({ ...seat, epoch: "new", waitingForResume: true });
+  assert.equal(await page.textContent("#chat-preview"), "");
+  assert.equal(await page.locator("#chat-messages li").count(), 0);
+  assert.equal(await sound(), 4);
+  assert.equal(requests.filter(r => r.endsWith(".wav")).length, 1);
+});
+
+test("unavailable audio and duplicate sequences leave inspection and chat intact", async t => {
+  const { page, paint, requests } = await mount(t, false, false);
+  const seat = play();
+  await paint(seat);
+  assert.equal(await page.getAttribute("#detection-alarm", "aria-disabled"), "true");
+  await page.locator("#detection-alarm").press("Enter");
+  const message = { seq: 15, side: "jp", text: "Hello" };
+  seat.chat = [message, message];
+  await paint(seat);
+  await paint(seat);
+  assert.equal(await page.locator("#chat-messages li").count(), 1);
+  assert.equal(await page.textContent("#chat-toggle"), "Chat (1)");
+  await page.click("#chat-toggle");
+  assert.equal(await page.textContent("#chat-toggle"), "Chat");
+  assert.ok(!requests.some(r => r.endsWith(".wav")));
+});
+test("the actual offline seed 7 projection changes one opaque ship from guessed class to name", async t => {
+  const { createHmac } = require("node:crypto");
+  const { createMapPreview } = require("../server/adapters/midway-1942/simulation.cjs");
+  const { projectCounters, projectClassifications } = require("../server/adapters/midway-1942/counters.cjs");
+  const { serverOperations } = require("../scripts/measure-midway-rooms.cjs");
+  const preview = createMapPreview(process.env.LIBRARY_DIR);
+  const M = preview.engine;
+  const state = M.create();
+  state.randomState = 7;
+  M.start(state);
+  state.bases.akagi.pos = { ...state.bases.midway.pos };
+  const visible = serverOperations().visible(() => preview, projectCounters, projectClassifications, createHmac);
+  const { page, paint, requests } = await mount(t);
+  const model = play();
+  Object.assign(model.scenario, { version: 6, rulesVersion: 5 });
+  Object.assign(model, { roomId: "offline", definition: preview.definition, map: M.MAP, zone: M.ZONES.us });
+  model.capabilities.coordination = true;
+  let handle;
+  for (const [minute, label] of [[4, "Naval contact"], [4.25, "Possible Cruiser"], [6.25, "Carrier"], [8.25, "Akagi"]]) {
+    while (state.time < minute) M.tick(state);
+    const game = visible({ state, mode: "pvp", secret: "local" }, "us");
+    const { flights, bases, coordinated, airWaveRoutes, time } = game;
+    const contacts = M.visibleContacts(Object.values(game.intel.us), time);
+    assert.equal(contacts.length, 1);
+    handle ??= contacts[0].id;
+    assert.equal(contacts[0].id, handle);
+    const wire = JSON.stringify(game);
+    assert.doesNotMatch(wire, /idConfusionUsed|confusionAt|provisionalWrong|visualSince|randomState|akagi-/);
+    if (minute < 8.25) assert.doesNotMatch(wire, /akagi/i);
+    Object.assign(model, { flights, bases, contacts, coordinated, airWaveRoutes, events: game.events.us });
+    model.clock.time = time;
+    await paint(model);
+    if (minute === 4) {
+      await page.click("#tab-contacts");
+      await page.click("#contacts .contact");
+    }
+    assert.equal(await page.textContent("#contact-name"), label);
+    if (minute < 8.25) {
+      assert.doesNotMatch(await page.locator("#game-area").ariaSnapshot(), /akagi/i);
+      assert.doesNotMatch(await page.innerHTML("#pane-contacts"), /akagi/i);
+    }
+  }
+  assert.equal(await page.locator("#log li").filter({ hasText: /identified: Akagi/ }).count(), 1);
+  assert.ok(requests.every(r => !/akagi|\/api\//i.test(r)));
+});
