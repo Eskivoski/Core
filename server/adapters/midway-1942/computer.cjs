@@ -85,7 +85,10 @@ module.exports = ({
       if (returning.some(inCombat)) continue;
       const ids = wave == null ? order(s, side, returning.map(unit => unit.id), { kind: "return" }) :
         returnWave(s, side, wave);
-      for (const unit of groups) {
+      // Report the accepted returns in the same flight order as movement.
+      // Package membership can follow a restored ledger's insertion order.
+      const reports = splitRaids ? flights.filter(unit => groups.includes(unit)) : groups;
+      for (const unit of reports) {
         if (ids.includes(unit.id)) log(s, side, "evStrikeReturning", unit.name);
       }
     }
