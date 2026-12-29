@@ -236,7 +236,7 @@ test("a split group can release on successive ticks without rearming its returni
 test("only airborne, armed members ready to release against this target can draw target fire", () => {
   for (const edit of [
     g => { g.armed = false; }, g => { g.spent = true; },
-    (g, e) => { e.returning = true; }, (g, e) => { e.engagement = {}; },
+    (g, e) => { e.returning = true; }, (g, e) => { e.engagement = { velocity: p(0, 0) }; },
     (g, e) => { e.kind = "escort"; e.escortPackage = 1; },
     (g, e) => { e.route = [p(174)]; }, (g, e) => { e.fuel = 1; },
     (g, e) => { e.target = "kaga"; }, (g, e) => { e.heading = 0; g.flightLevel = 1; }
