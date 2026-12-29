@@ -29,7 +29,8 @@ function speedOption(clock, speed) {
 
 // Only the isolated host supplies the asset route. Importing the module alone
 // neither requests reference media nor opens a room.
-export async function createBoard(assetBase, { chartPort, definition, chartChanged, review = false } = {}) {
+export async function createBoard(assetBase, { chartPort, definition, chartChanged, languageChanged,
+  review = false, scenarioId = "midway-1942" } = {}) {
   if (review && chartPort) throw new Error("A review cannot control a seat");
   const root = new URL(assetBase, location.href);
   if (root.origin !== location.origin) throw new Error("Expected same-origin board assets");
@@ -172,10 +173,31 @@ export async function createBoard(assetBase, { chartPort, definition, chartChang
     }
   });
 
+  // A restored PvP room is inspectable before either player can issue orders.
+  function flightDetails(unit) {
+    if (!unit || model.replay || model.flights[unit.id] !== unit || unit.side !== model.side) return [];
+    const levels = ["lowFlightLevel", "mediumFlightLevel", "highFlightLevel"];
+    const details = [];
+    const air = unit.elements?.find(element => element.status === "air");
+    if (levels[air?.level]) {
+      let altitude = tr("flightAltitude") + " · " + tr(levels[air.level]);
+      if (levels[air.levelTarget] && air.levelChangeAt > model.clock.time) {
+        const delay = Math.ceil(air.levelChangeAt - model.clock.time);
+        altitude += " → " + tr(levels[air.levelTarget]) + " · " + tr("nextLevel", tr("minutes", delay));
+      }
+      details.push(altitude);
+    }
+    if (unit.payload === "bombs" || unit.payload === "torpedo") {
+      details.push(tr(unit.payload === "bombs" ? "kateBombs" : "kateTorpedo"));
+    }
+    return details;
+  }
+
   function selection() {
     const units = current();
     reports.inspect(units[0]);
-    byId("selection-detail").textContent = units.map(title).join(" · ");
+    const details = units.length === 1 ? flightDetails(units[0]) : [];
+    byId("selection-detail").textContent = [...units.map(title), ...details].join(" · ");
     byId("close-selection").hidden = !units.length;
     for (const row of all("[data-unit]")) row.setAttribute("aria-pressed", selected.has(row.dataset.unit));
     chart.sync(units[0]);
@@ -372,7 +394,10 @@ export async function createBoard(assetBase, { chartPort, definition, chartChang
     overflow();
   }
 
-  listen(byId("language"), "change", () => { if (model) render(); });
+  listen(byId("language"), "change", () => {
+    if (model) render();
+    languageChanged?.();
+  });
   // Read-only seats keep focusable controls but cannot change the room.
   listen(byId("speed"), "change", () => {
     const speed = Number(byId("speed").value);
@@ -428,7 +453,7 @@ export async function createBoard(assetBase, { chartPort, definition, chartChang
   }
   function boardSnapshot(next, savedChart) {
     if (lifetime.signal.aborted) throw new Error("Closed board");
-    if (!next || next.scenario?.id !== "midway-1942" ||
+    if (!next || next.scenario?.id !== scenarioId ||
         (review ? !next.replay : model && (model.roomId !== next.roomId || model.side !== next.side))) {
       destroy();
       return;

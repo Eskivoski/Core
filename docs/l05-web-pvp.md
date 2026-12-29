@@ -1,5 +1,7 @@
 # Midway web acceptance
 
+For [M07-27](master/BOARD-RETIREMENT.md) use the reviewed E01 definition and a Library export containing the verified v.07 assets. The fixture enables these assets only in its isolated loopback child. Historical inputs without these assets need their original harness. Public media clearance and human acceptance remain separate.
+
 Run [the test](../tests/l05-web-pvp.cjs) from a trusted Core checkout **outside**
 the installation. Use Node 24, Playwright, Chrome and OpenSSL 3. Point
 `NODE_PATH` at the directory containing Playwright if needed. Use a private
@@ -55,7 +57,10 @@ grace and automatic pause use real time in both runs. The assisted finish
 still goes through the normal server ticks, saves and replay endpoint. It
 does not measure real-time performance. To check a combined runtime with
 the optional features, repeat with both remote switches set to `1`. The
-test checks their presence and ordinary play. L04 covers organization orders.
+test checks their presence and ordinary play. With E01 4/3 set `L05_V17=1`
+for both runs to check payloads, ammunition, altitude change and recovery.
+The ordinary history contains 421 frames. Organization adds one deployment
+frame. The opening invitation and account checks are identical in both runs.
 
 ## What to check
 
@@ -63,9 +68,9 @@ test checks their presence and ordinary play. L04 covers organization orders.
   to the real server. Only the email identity provider and inbox are simulated.
   Both verified test hosts have P1 developer grants. Sandbox merchants, plans and
   subscriptions are empty. The guest has demo access before sponsorship.
-- Play creates two US rooms under separate hosts to exercise current and
+- Play creates a Japanese-hosted room and a US-hosted room under separate accounts to exercise current and
   historical invitations with independent quotas. Both open the same Website game view for
-  the host and the newly verified Japanese guest. Only the host can delete
+  the host and the newly verified opposing guest. Only the host can delete
   the first save. For the second, the test captures two identical copies in
   memory through a clipboard stub. A third verified profile cannot reuse the
   invitation, list the game or read its replay. A tokenless direct room

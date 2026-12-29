@@ -2,7 +2,7 @@ import { labels, languages } from "./labels.js";
 import { completedReplay, replayTime } from "./replay.js";
 
 const $ = id => document.getElementById(id);
-const viewer = new URL("review.html", import.meta.url);
+const viewer = new URL(MidwayScenarioBases["midway-1942"] + "/v07/review.html", location.origin);
 
 function enable(id, value) {
   $(id).disabled = !value;
@@ -29,7 +29,11 @@ export function persistence({ transport, board, dialogs }) {
     enable("save-final-game", canSave() && finished());
     enable("load-game", ready());
     enable("import-replay", ready() && current.game.phase !== "play");
-    for (const id of ["export-replay", "replay-toggle"]) enable(id, ready() && finished());
+    const supported = current.scenario.id === "midway-1942";
+    for (const id of ["export-replay", "replay-toggle"]) {
+      $(id).hidden = !supported;
+      enable(id, supported && ready() && finished());
+    }
     $("save-game").title = $("save-final-game").title = label("saveNotes");
     const text = message ? label(message).replace("{0}", receipt) : "";
     if (status.textContent !== text) status.textContent = text;
@@ -80,7 +84,7 @@ export function persistence({ transport, board, dialogs }) {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
   async function open(action) {
-    if (!ready() || !finished()) return;
+    if (!ready() || !finished() || current.scenario.id !== "midway-1942") return;
     const { epoch } = current;
     pending = true;
     message = null;
@@ -106,7 +110,6 @@ export function persistence({ transport, board, dialogs }) {
   $("export-replay").onclick = () => open(download);
   $("close-review").onclick = () => review.close();
   review.onclose = () => { if (!review.open) review.querySelector("iframe")?.remove(); };
-  $("language").addEventListener("change", refresh);
   function clear() {
     current = archive = pending = message = receipt = null;
     dirty = false;

@@ -1,5 +1,11 @@
 # Release matrix and verification
 
+## M07-27 private candidate
+
+[Board retirement and rollback](BOARD-RETIREMENT.md) supersedes the client inventory below for development. The active definition stays at Edition 1, 4/3. The following deployment record is historical. Reproduce its tests with the cited Core revision.
+
+## Historical lab record
+
 M42-E01 · Master 5.6.7 (working copy) · 25 December 2026
 
 **Laboratory last verified on 25 December 2026 at 12:48 UTC.** [Core #163](https://github.com/Eskivoski/Core/pull/163) shipped in `M42-E01-8ae41e0b4-e1cbfe687.zip`. [Deployment evidence](#last-deployed-checks)
@@ -73,7 +79,7 @@ The contact changes first shipped with Core [54f277301](https://github.com/Eskiv
 
 **Public verification.** The lab served 34 resources with matching SHA-256 digests over HTTPS. Checks covered the deployed code for [stack centers and previews](GAME.md#group-centers-and-mouse-previews), nine zoom levels, five localized titles, scenario identity and protected access to My Games.
 
-**Local verification.** All 86 regression tests passed without skips. The [route tests](../../tests/midway-waypoint-chart.test.cjs) cover ship and deck flight origins as stacks separate. The [intelligence tests](../../tests/midway-hover-intel.test.cjs) check both sides, expiry and clicks. A separate automated two-seat HTTPS run with an assisted clock reached minute 420 after recovery. Both replays matched across 422 frames.
+**Local verification.** All 86 regression tests passed without skips. The [route tests](https://github.com/Eskivoski/Core/blob/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c/tests/midway-waypoint-chart.test.cjs) cover ship and deck flight origins as stacks separate. The [intelligence tests](https://github.com/Eskivoski/Core/blob/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c/tests/midway-hover-intel.test.cjs) check both sides, expiry and clicks. A separate automated two-seat HTTPS run with an assisted clock reached minute 420 after recovery. Both replays matched across 422 frames.
 
 **Open evidence.** The [five human runs](PLAYTEST.md) remain open. Seven archived V13 checks still expect the earlier My Games response and also failed before #155.
 
@@ -83,4 +89,4 @@ Use Node 24, Git, Chrome, Playwright and OpenSSL 3. Start in Core with clean sib
 
 For the isolated Edition 1 rehearsal set `MIDWAY_REMOTE_ORGANIZATION=1`, `MIDWAY_REMOTE_GROUPING=1`, `L05_V17=1`, `L05_FAST=1` and `L05_DEFINITION_SHA256` to the definition digest above. Point `MIDWAY_RUNTIME_DIR` at the corresponding verified package and `MIDWAY_RUNTIME_SHA256` at its verified manifest digest. Test flags belong in the isolated process. Never accelerate a human game.
 
-Representative checks in Core include [hidden controls and right-drag measurement](../../tests/midway-disabled-controls.test.cjs), [formation scheduling](../../tests/formation-route.test.cjs), [TF commands](../../tests/midway-task-force-waypoints.test.cjs), [air and naval routes](../../tests/midway-waypoint-chart.test.cjs), [control and renewal](../../tests/midway-session-renewal.test.cjs) and [two-seat acceptance](../../tests/l05-web-pvp.cjs).
+Representative checks in Core include [hidden controls and right-drag measurement](https://github.com/Eskivoski/Core/blob/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c/tests/midway-disabled-controls.test.cjs), [formation scheduling](../../tests/formation-route.test.cjs), [TF commands](https://github.com/Eskivoski/Core/blob/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c/tests/midway-task-force-waypoints.test.cjs), [air and naval routes](https://github.com/Eskivoski/Core/blob/8ae41e0b40ccbb09b154c8b6744eeef0c64ddc6c/tests/midway-waypoint-chart.test.cjs), [control and renewal](../../tests/midway-session-renewal.test.cjs) and [two-seat acceptance](../../tests/l05-web-pvp.cjs).

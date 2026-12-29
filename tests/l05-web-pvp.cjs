@@ -25,9 +25,11 @@ const orderButton = (scope, key) => scope.locator('#actions button[data-key="' +
 
 async function selectFlight(scope, base, id) {
   await scope.locator("#tab-units").click();
-  const row = scope.locator('#fleet button[data-key="' + id + '"]');
-  if (!await row.isVisible()) await scope.locator('#fleet button[data-key="expand-' + base + '"]').click();
+  const row = scope.locator('#fleet button[data-unit="' + id + '"]');
+  if (!await row.isVisible()) await scope.locator('#fleet [data-base="' + base + '"] .base-toggle').click();
+  if (await row.getAttribute("aria-pressed") === "true") await scope.locator("#close-selection").click();
   await row.press("Enter");
+  assert.equal(await row.getAttribute("aria-pressed"), "true");
 }
 
 async function profile(browser, origin, issues) {
@@ -69,7 +71,7 @@ async function websiteGames(page) {
 
 async function signIn(page, inbox, role, room = null) {
   const email = role + "@example.test";
-  const form = room ? room.locator("#account-login") : page.locator("[data-play-login] .play-login-form");
+  const form = room ? room.locator("#account-login:not([hidden])") : page.locator("[data-play-login] .play-login-form");
   const submit = form.locator("button[type=submit]");
   const code = form.locator("[autocomplete=one-time-code]");
   await form.locator("input[type=email]").fill(email);
@@ -94,7 +96,7 @@ async function invitationForm(scope, viewport) {
   await scope.locator("#account-email").waitFor();
   for (const [locale, invitation] of [["es", "invitación"], ["de", "Einladung"], ["pt-BR", "convite"],
     ["zh-CN", "邀请"], ["en", "invitation"]]) {
-    await scope.locator("#language").selectOption(locale);
+    await scope.locator("#lobby-language").selectOption(locale);
     const status = scope.locator("#lobby-status");
     const prompt = await status.innerText();
     assert.ok(prompt.includes(invitation) && prompt.includes(await scope.locator("#account-submit").innerText()));
@@ -104,7 +106,8 @@ async function invitationForm(scope, viewport) {
         parseFloat(getComputedStyle(node).fontSize) >= 16;
     }));
   }
-  await scope.locator("#language").press("Tab");
+  await scope.locator("#lobby-language").press("Tab");
+  await scope.locator("#open-review:focus-visible").press("Tab");
   await scope.locator("#account-email:focus-visible").waitFor();
   if (viewport === mobile) {
     for (const id of ["account-email", "account-submit"]) {
@@ -117,7 +120,11 @@ async function responseTo(page, endpoint, action, expected = 200) {
   const [response] = await Promise.all([
     page.waitForResponse(r => new URL(r.url()).pathname.endsWith("/" + endpoint) &&
       r.request().method() === "POST"), action()
-  ]);
+  ]).catch(error => {
+    // Only the fixed operation name is safe to include in a failure report.
+    error.operation = endpoint;
+    throw error;
+  });
   assert.equal(response.status(), expected);
   return response.json();
 }
@@ -153,7 +160,7 @@ async function agree(host, guest, jp, paused) {
 }
 
 async function course(page, view, key, fraction) {
-  await view.locator('#fleet [data-key="' + key + '"]').press("Enter");
+  await view.locator('#fleet [data-unit="' + key + '"]').press("Enter");
   await view.locator('#actions [data-key="route"]').press("Enter");
   const map = view.locator("#map");
   const { width, height } = await map.boundingBox();
@@ -162,30 +169,39 @@ async function course(page, view, key, fraction) {
   assert.equal(result.game.bases[key].route.length, 1);
 }
 
-async function airMissions(host, guest, us, jp) {
+async function airMissions(host, guest, us, jp, step) {
   const order = (page, action) => responseTo(page, "orden", action);
-  const command = (page, scope, key) => order(page, () => orderButton(scope, key).press("Enter"));
+  const command = async (page, scope, key) => {
+    step("Submit flight order " + key);
+    const button = orderButton(scope, key);
+    await button.waitFor();
+    assert.ok(await button.isEnabled(), key);
+    return order(page, () => button.press("Enter"));
+  };
   await selectFlight(jp, "kaga", kate);
-  assert.deepEqual((await command(guest, jp, "flightLevel-1")).accepted, [kate]);
-  assert.deepEqual((await command(guest, jp, "flightMaximum")).accepted, [kate]);
+  assert.deepEqual((await command(guest, jp, "flightLevel:1")).accepted, [kate]);
+  assert.deepEqual((await command(guest, jp, "flightSpeed:maximum")).accepted, [kate]);
   const val = "kaga-val-1";
-  await jp.locator('#fleet button[data-key="' + val + '"]').click({ modifiers: ["Shift"] });
+  await jp.locator('#fleet button[data-unit="' + val + '"]').click({ modifiers: ["Shift"] });
   await orderButton(jp, "attack").press("Enter");
-  const strike = await order(guest, () => jp.locator('#contacts button[data-key="midway"]').press("Enter"));
+  await orderButton(jp, "midway").click();
+  const strike = await command(guest, jp, "confirm");
   assert.deepEqual(strike.accepted, [kate, val]);
   assert.ok(strike.game.flights[kate].package != null);
+  await selectFlight(jp, "kaga", kate);
   const priority = await command(guest, jp, "launchPriority");
   assert.equal(priority.game.flights[kate].launchPriority, true);
-  await jp.locator('#actions [data-key="launchPriority"][aria-pressed="true"]').waitFor();
+  await jp.locator(".order-forecast").filter({ hasText: "Launch prioritized" }).waitFor();
 
   await selectFlight(jp, "kaga", zero);
   await orderButton(jp, "escort").press("Enter");
-  const escort = await order(guest, () => jp.locator('#fleet button[data-key="' + kate + '"]').press("Enter"));
+  await jp.locator('#fleet button[data-unit="' + kate + '"]').press("Enter");
+  const escort = await command(guest, jp, "confirm");
   assert.deepEqual(escort.accepted, [zero]);
   assert.equal(escort.game.flights[zero].order.escortPackage, strike.game.flights[kate].package);
 
   await selectFlight(us, "yorktown", wildcat);
-  await orderButton(us, "flightLevel-0").waitFor();
+  await orderButton(us, "flightLevel:0").waitFor();
   const patrol = await command(host, us, "patrol");
   assert.deepEqual(patrol.accepted, [wildcat]);
   assert.equal(patrol.game.flights[wildcat].order.kind, "patrol");
@@ -194,17 +210,16 @@ async function airMissions(host, guest, us, jp) {
   await selectFlight(us, "midway", catalina);
   await orderButton(us, "route").press("Enter");
   for (const [x, y] of [[5, 5], [270, 195], [5, 195]]) {
-    await orderButton(us, "waypoint-coordinates").press("Enter");
-    await us.locator('#chart-point input[name="x"]').fill(String(x));
-    await us.locator('#chart-point input[name="y"]').fill(String(y));
-    await us.locator("#chart-point-submit").click();
+    await us.locator(".order-point [name=X]").fill(String(x));
+    await us.locator(".order-point [name=Y]").fill(String(y));
+    await us.locator(".order-point button").click();
   }
-  await us.locator("#selection-detail").filter({ hasText: "Estimated fuel is insufficient for the return." }).waitFor();
+  await us.locator("#actions").filter({ hasText: /fuel.*return/i }).waitFor();
   assert.deepEqual((await command(host, us, "confirm")).accepted, [catalina]);
 }
 
 async function roster(view, side) {
-  const factions = await view.locator("#fleet [data-faction]").evaluateAll(nodes =>
+  const factions = await view.locator("#fleet[data-faction]").evaluateAll(nodes =>
     [...new Set(nodes.map(node => node.dataset.faction))]);
   assert.deepEqual(factions, [side]);
 }
@@ -216,20 +231,21 @@ async function review(page, side, id) {
     view.locator("#replay-toggle").press("Enter")
   ]);
   assert.equal(response.status(), 200);
-  const track = view.locator("#replay-position");
-  const selector = view.locator("#replay-view");
+  const viewer = view.frameLocator("#battle-review iframe");
+  const track = viewer.locator("#replay-position");
+  const selector = viewer.locator("#replay-view");
   await track.waitFor();
   assert.equal(await selector.inputValue(), side);
   assert.equal(await track.getAttribute("max"), String(lastIndex));
   assert.equal(await track.inputValue(), "0");
-  await roster(view, side);
+  await roster(viewer, side);
   await track.press("ArrowRight");
   assert.equal(await track.inputValue(), "1");
   await selector.selectOption(side === "us" ? "jp" : "us");
-  await roster(view, side === "us" ? "jp" : "us");
+  await roster(viewer, side === "us" ? "jp" : "us");
   await track.press("End");
   assert.equal(await track.inputValue(), String(lastIndex));
-  assert.equal(await view.locator("#replay-time").innerText(), "11:30:00");
+  assert.equal(await viewer.locator("#replay-time").innerText(), "11:30:00");
   // Large replays can exceed Chromium's DevTools response buffer. Read the
   // same endpoint with this context's session after exercising the controls.
   const replay = await get(page, response.url());
@@ -249,6 +265,7 @@ async function review(page, side, id) {
     assert.ok(replay.frames.some(f => f.flights.some(g => g.id === wildcat && g.flightLevel === 2 &&
       g.airborne.some(e => e.kind === "patrol" && e.ammo === 10 && e.levelChangeAt > f.time))));
   }
+  await view.locator("#close-review").click();
   return createHash("sha256").update(JSON.stringify(replay)).digest("hex");
 }
 
@@ -274,17 +291,19 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
     await signIn(page, inbox, role);
     assert.ok((await get(page, base + "api/access")).modes.includes("pvp"));
     const us = frame(page);
+    await us.locator("#new-room:not([hidden])").waitFor();
     await us.locator("#game-mode").selectOption({ label: "Two players" });
-    const sides = us.locator("#side");
+    const sides = us.locator("#lobby-side");
     assert.deepEqual(await sides.locator("option").evaluateAll(options =>
-      options.map(option => [option.value, option.textContent])), [["us", "USA"], ["jp", "Japan"]]);
+      options.map(option => [option.value, option.textContent])), [["us", "United States"], ["jp", "Japan"]]);
     await sides.selectOption(side);
-    await us.locator("#speed").selectOption("4");
+    await us.locator("#lobby-speed").selectOption("4");
     const { id } = await responseTo(page, "partidas", () => us.locator("#new-room button").click(), 201);
     const room = base + "partida/" + id + "?scenarioId=" + scenario;
     const bookmark = "#play=" + encodeURIComponent(room.slice(origin.length));
+    assert.equal((await get(page, base + "api/partidas")).games.find(row => row.id === id).mode, "pvp");
     await us.locator("#share-games").waitFor();
-    assert.equal(await us.locator("#invite-url, #copy-invite").count(), 0);
+    assert.equal(await us.locator("#invite-url:visible, #copy-invite:visible").count(), 0);
     assert.equal(new URL(page.url()).hash, bookmark);
     await responseTo(page, "release-control", () => us.locator("#share-games").click());
     return { id, room, bookmark };
@@ -301,13 +320,21 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   }
   const historical = (room, link) => room + "#" + new URL(link).hash.split("&")[1];
 
-  async function sharedRoom(page, bookmark, side) {
+  async function sharedRoom(page, bookmark, side, returning = false) {
     const scope = frame(page);
+    // Unloading a previous document can race its keepalive release. A live
+    // lease must still require the account holder to approve the transfer.
+    if (returning) {
+      const transfer = scope.locator("#view-control-transfer");
+      await transfer.or(scope.locator("#game-area")).filter({ visible: true }).waitFor();
+      if (await transfer.isVisible()) await responseTo(page, "entrar", () => transfer.click());
+    }
     await scope.locator("#game-area").waitFor();
     assert.ok(page.url() === origin + "/" + bookmark);
     assert.equal(await page.locator("[data-demo-frame]").count(), 1);
     assert.equal(await page.locator("#game-area").count(), 0);
-    assert.equal(await scope.locator("#player-side").innerText(), sideName[side]);
+    assert.equal(await scope.locator("#side").inputValue(), side);
+    assert.ok((await scope.locator("#room-edition").innerText()).includes(sideName[side]));
   }
 
   step("Current invitation, two seats in Website and host-only deletion on " + entry);
@@ -398,8 +425,8 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   await guest.setViewportSize(desktop);
   await us.locator("#share-games").waitFor({ state: "hidden" });
   assert.match(await us.locator("#invitation-quota").innerText(), /1\/3/);
-  assert.equal(await us.locator("#player-side").innerText(), sideName.us);
-  assert.equal(await jp.locator("#player-side").innerText(), sideName.jp);
+  assert.equal(await us.locator("#side").inputValue(), "us");
+  assert.equal(await jp.locator("#side").inputValue(), "jp");
   assert.deepEqual((await get(guest, base + "api/access")).modes, ["demo"]);
 
   async function view(page, side) {
@@ -440,7 +467,7 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
 
   step("Malformed fragments and tokenless direct room access");
   await third.goto(room + "#invite=invalid");
-  await third.locator("#lobby-status").filter({ hasText: /used or is invalid/ }).waitFor();
+  await third.locator("#lobby-status").filter({ hasText: /valid invitation/ }).waitFor();
   assert.equal(third.url(), room);
   assert.equal(await third.locator("#game-area").isVisible(), false);
   // Reload the direct path from a different document after Core removes the malformed fragment.
@@ -448,11 +475,12 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   await third.goto(room);
   await third.getByText("This game is unavailable for your account.", { exact: true }).waitFor();
   assert.equal(new URL(third.url()).hash, bookmark);
+  step("Direct room navigation and reopening through My Games");
   await guest.goto(room);
-  await sharedRoom(guest, bookmark, "jp");
-  await jp.getByRole("link", { name: "Back to lobby" }).click();
-  await jp.locator("#my-games-list a").filter({ hasText: "Japan" }).click();
-  await sharedRoom(guest, bookmark, "jp");
+  await sharedRoom(guest, bookmark, "jp", true);
+  await websiteGames(guest);
+  await guest.locator("#game-" + id).click();
+  await sharedRoom(guest, bookmark, "jp", true);
 
   step("Private deployment and both ready votes");
   for (const [page, side, scope] of [[host, "us", us], [guest, "jp", jp]]) {
@@ -480,7 +508,7 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   assert.equal((await view(guest, "jp")).game.time, paused.game.time);
   if (v17) {
     step("Browser flight orders for both seats and an advisory search fuel warning");
-    await airMissions(host, guest, us, jp);
+    await airMissions(host, guest, us, jp, step);
   }
   await agree(host, guest, jp, false);
 
@@ -499,10 +527,10 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   if (v17) {
     step("Private payload, ammunition and an in-flight altitude change");
     await selectFlight(jp, "kaga", kate);
-    await jp.locator("#selection-detail").filter({ hasText: "Payload: bombs" }).waitFor({ timeout: 90000 });
+    await jp.locator("#actions").filter({ hasText: /bombs/i }).waitFor({ timeout: 90000 });
     await selectFlight(us, "yorktown", wildcat);
-    await us.locator("#selection-detail").filter({ hasText: "Current altitude: Low" }).waitFor();
-    const change = await responseTo(host, "orden", () => orderButton(us, "flightLevel-2").press("Enter"));
+    await us.locator("#actions").filter({ hasText: /low/i }).waitFor();
+    const change = await responseTo(host, "orden", () => orderButton(us, "flightLevel:2").press("Enter"));
     assert.deepEqual(change.accepted, [wildcat]);
     const flight = change.game.flights[wildcat].elements[0];
     assert.equal(flight.ammo, 10);
@@ -561,9 +589,9 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   await jp.locator("#map").press("ArrowRight");
   const ownShip = Object.values(waiting.game.bases).find(unit => unit.side === "jp");
   await jp.locator("#tab-units").click();
-  await jp.locator('#fleet button[data-key="' + ownShip.id + '"]').click();
-  assert.ok((await jp.locator("#selection-title").textContent()).includes(ownShip.name));
-  assert.equal(await jp.locator("#actions button").count(), 0);
+  await jp.locator('#fleet button[data-unit="' + ownShip.id + '"]').click();
+  assert.ok((await jp.locator("#selection-detail").textContent()).includes(ownShip.name));
+  assert.equal(await jp.locator("#actions button:enabled").count(), 0);
   await home(host, origin, false);
   await host.locator("[data-pilot-logout]").click();
   await host.locator("[data-pilot-login]").first().click();
@@ -576,14 +604,7 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   await guest.goto(renewed);
   await jp.locator("#lobby-status").filter({ hasText: "account you used" }).waitFor();
   await signIn(guest, inbox, "guest", jp);
-  // Clearing cookies prevents the outgoing board from releasing its control.
-  // A verified return still needs confirmation while that lease is live.
-  const transferControl = jp.locator("#view-control-transfer");
-  await transferControl.or(jp.locator("#game-area")).filter({ visible: true }).waitFor();
-  if (await transferControl.isVisible()) {
-    await responseTo(guest, "entrar", () => transferControl.click());
-  }
-  await sharedRoom(guest, bookmark, "jp");
+  await sharedRoom(guest, bookmark, "jp", true);
   assert.equal((await view(guest, "jp")).game.time, disconnected.game.time);
 
   await home(guest, origin, false);
@@ -604,9 +625,14 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
   if (v17) {
     step("Recovered flight observations, recall and resume controls");
     await selectFlight(us, "yorktown", wildcat);
-    await us.locator("#selection-detail").filter({ hasText: /next level in/ }).waitFor();
+    const flight = saved.us.game.flights[wildcat].elements[0];
+    const delay = Math.ceil(flight.levelChangeAt - saved.us.game.time);
+    assert.ok(delay > 0);
+    await us.locator("#selection-detail").filter({ hasText: "→ High · Next level in " + delay + " min" }).waitFor();
+    assert.equal(await us.locator("#actions button:enabled").count(), 0);
     await selectFlight(jp, "kaga", kate);
-    await jp.locator("#selection-detail").filter({ hasText: "Payload: bombs" }).waitFor();
+    await jp.locator("#selection-detail").filter({ hasText: "Bombs" }).waitFor();
+    assert.equal(await jp.locator("#actions button:enabled").count(), 0);
   }
   step("Resume to minute 420 with " + (fast ? "assisted scheduling" : "normal scheduling"));
   await agree(host, guest, jp, false);
@@ -623,7 +649,7 @@ async function exercise(browser, { origin, entry, inbox, restart }, step) {
     }
   }
   for (const scope of [us, jp]) {
-    await scope.locator("#result .result").waitFor({ timeout: fast ? 150000 : 240000 });
+    await scope.locator("#replay-toggle:enabled").waitFor({ timeout: fast ? 150000 : 240000 });
   }
   const ended = await view(host, "us");
   assert.equal(ended.game.time, 420);
@@ -668,6 +694,7 @@ test("Midway HTTPS Play to two-sided replay", { timeout: fast ? 300000 : 2700000
   } catch (error) {
     // Playwright call logs and assertion diffs can contain URLs, codes or private state.
     const location = error.stack?.match(/(?:l05-web-pvp|service)\.cjs:\d+:\d+/)?.[0];
-    throw new Error(stage + " failed at " + (location || "startup") + " (" + error.name + ")");
+    const operation = error.operation ? " POST " + error.operation : "";
+    throw new Error(stage + operation + " failed at " + (location || "startup") + " (" + error.name + ")");
   }
 });

@@ -13,7 +13,10 @@ export function seatDialogs({ installed, roomId, roomPath, games, navigate, myGa
   const fresh = $("new-game");
   const invitation = $("invitation");
   $("setup").append(invitation);
-  if (installed) exit.dataset.session = "playSessionMyGames";
+  if (installed) {
+    exit.dataset.session = "playSessionMyGames";
+    exit.textContent = tr(exit.dataset.session);
+  }
   let lease, epoch, pending, transaction, switching = false, token, countdown, deadline;
   const active = () => lease?.status === "active" && !pending && !switching && !control.open &&
     !transport.leaving && !transport.busy && transport.connected;

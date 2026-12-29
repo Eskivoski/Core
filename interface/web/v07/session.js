@@ -10,14 +10,16 @@ const base = MidwayBasePath;
 const scenarioId = MidwayIdentity.scenario.id;
 const query = "?scenarioId=" + encodeURIComponent(scenarioId);
 const roomId = /^\/partida\/([a-f0-9]{24})$/.exec(location.pathname.slice(base.length))?.[1];
-const roomPath = id => base + "/partida/" + id + query;
+const roomPath = (id, scenario = scenarioId) => MidwayScenarioBases[scenario] + "/partida/" + id +
+  "?scenarioId=" + encodeURIComponent(scenario);
 const bookmark = path => "#play=" + encodeURIComponent(path);
 const demo = location.pathname === base + "/demo";
 const embedded = window.frameElement?.hasAttribute("data-demo-frame") &&
   (parent.location.hash.startsWith("#play=") || parent.location.hash === "#midway-demo");
 let link = (installed ? /^#(invite|return)=([a-f0-9]{64})$/ : /^#(invite)=([a-f0-9]{48})$/).exec(location.hash);
 
-if (installed && window === top && roomId && (!location.hash || link)) {
+if (installed && window === top && roomId && (!location.hash || link) &&
+    location.pathname + location.search === roomPath(roomId)) {
   location.replace("/" + bookmark(roomPath(roomId)) + (link ? "&" + link[1] + "=" + link[2] : ""));
 } else {
   start();
@@ -50,7 +52,11 @@ function start() {
   function closed(reason, retry) {
     dispose();
     if (retry) return location.reload();
-    if (installed && roomId && ["missing", "play_session_closed"].includes(reason)) return myGames();
+    if (installed && roomId && ["missing", "play_session_closed"].includes(reason)) {
+      if (!embedded) return myGames();
+      parent.history.replaceState(null, "", "/#my-games");
+      return parent.location.reload();
+    }
     if (reason === "play_session_closed") return navigate(newPath);
     if (embedded) {
       if (reason === "logout") parent.history.replaceState(null, "", "#scenarios-title");
@@ -96,10 +102,25 @@ function start() {
     const list = await request(base + "/api/partidas").catch(() => null);
     if (list?.status === 401) return leavePrivateView();
     if (!list?.ok) return null;
-    return list.data.games.filter(game => game.scenario?.id === scenarioId && /^[a-f0-9]{24}$/.test(game.id));
+    return list.data.games.filter(game => /^[a-f0-9]{24}$/.test(game.id) &&
+      Object.hasOwn(MidwayScenarioBases, game.scenario?.id) && (!roomId || game.scenario.id === scenarioId));
   }
   localize(MidwayText.getLanguage());
-  const home = lobby({ transport, connect, roomId, roomPath, navigate, games, demo });
+  if (document.body.dataset.media !== "true") {
+    document.getElementById("open-review").hidden = true;
+    document.getElementById("lobby-language").disabled = true;
+    document.getElementById("lobby-status").textContent = MidwayText.tr("onlineUnavailable");
+    document.body.hidden = false;
+    return;
+  }
+  // Rebind an existing seat after sign-in before requesting its controller.
+  // Otherwise the public document takes control and immediately loses it on reload.
+  function signedIn() {
+    if (!roomId && embedded) return parent.location.reload();
+    if (installed && roomId && !MidwayRoomId && !pendingLink) return location.reload();
+    return connect();
+  }
+  const home = lobby({ transport, connect: signedIn, roomId, roomPath, navigate, games, demo });
   if (roomId) {
     dialogs = seatDialogs({ installed, roomId, roomPath, games, navigate, myGames, transport, enter, redraw, dispose,
       saveChart: () => saves.beforeSwitch() });
@@ -166,8 +187,10 @@ function start() {
           switchGame: installed ? dialogs.switchGame : null,
           newGame: () => dialogs.newGame(newPath)
         });
-        view = await createBoard(base + "/midway-v07-assets/", {
+        view = await createBoard(MidwayScenarioBases["midway-1942"] + "/midway-v07-assets/", {
+          scenarioId,
           chartChanged: () => saves.changed(),
+          languageChanged: () => saves.refresh(),
           chartPort: { ...transport.board, active: dialogs.active }, definition: MidwayUnitConfiguration
         });
         saves = persistence({ transport, board: view, dialogs });

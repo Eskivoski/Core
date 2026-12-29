@@ -1,5 +1,7 @@
 # Midway authorization pilot
 
+**M07-27 private client.** The [single Midway board](../docs/master/BOARD-RETIREMENT.md) requires verified Library reference assets. For authorized local play set `MIDWAY_V07_REFERENCE_ASSETS=1`, `HOST=127.0.0.1` and an exact loopback `PUBLIC_ORIGIN` such as `http://127.0.0.1:8080`. Use the default empty base path for the example below. Without media the service keeps the API and shows an unavailable lobby. Do not expose this candidate through a public proxy.
+
 By default the server runs one Midway application from `Library/scenarios/midway-1942/scenario.json`. The loader resolves unit types by the IDs inside `Library/units/`. Rules run on the server. The web client receives the preview module and fields needed to draw the game. Change scenario data in Library and restart the pilot to validate and load it.
 
 ## Local setup

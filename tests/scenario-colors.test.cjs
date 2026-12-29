@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
-const { library, midway, temporary, copyMidwayContent, localServer } = require("./scenario-fixture.cjs");
+const { library, midway, temporary, copyMidwayContent } = require("./scenario-fixture.cjs");
 
 const air = "battle-of-britain-1940";
 const theme = "scenarios/" + midway + "/colors.json";
@@ -112,59 +112,3 @@ test("Missing palettes, foreign scenario IDs and CSS expressions are rejected be
   edit("units/air/wildcat.json", unit => { delete unit.colors; });
   assert.throws(load, /face color/);
 });
-
-test("Chrome paints model colors and both chart palettes from a private Library",
-  { skip: options.skip || !process.env.CHROME_BIN }, async t => {
-    const { root, edit } = example(t);
-    edit(theme, data => {
-      data.ui.bg = "#203040";
-      data.standard.ocean = "#010203";
-      data.strong.ocean = "#050607";
-      data.counterPalettes = {
-        usAir: { face: "#102e48", ink: "#f0f5f2" },
-        jpAir: { face: "#123d38", ink: "#f0f5f2" },
-        surface: { face: "#801234", ink: "#fedeab" }
-      };
-    });
-    edit("units/naval/yorktown.json", unit => {
-      unit.colors = { face: "#010203", ink: "#ffffff", map: "#391235", panel: "#abcdef" };
-    });
-    const server = await localServer(t, { prepare({ root: dir }) {
-      const catalogFile = path.join(dir, "catalog.json");
-      fs.writeFileSync(catalogFile, JSON.stringify([{ id: midway, launchBase: "./", libraryDir: root }]));
-      return { catalogFile };
-    } });
-    const host = await server.login("host");
-    const { data: { id } } = await server.request("/pilot/api/partidas", host,
-      { scenarioId: midway, mode: "ai", side: "us", speed: 1 }, 201);
-    const browser = await require("playwright").chromium.launch({ executablePath: process.env.CHROME_BIN });
-    t.after(() => browser.close());
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    const [name, value] = host.split("=");
-    await page.context().addCookies([{ name, value, url: server.origin }]);
-    await page.goto(server.origin + "/pilot/partida/" + id + "?scenarioId=" + midway);
-    await page.locator("#game-area").waitFor();
-    const card = page.locator('.base-button[data-key="yorktown"] .unit-counter');
-    await card.waitFor({ state: "attached" });
-    assert.deepEqual(await card.evaluate(node => {
-      const css = getComputedStyle(node);
-      return ["--bg", "--unit-color", "--counter-face", "--counter-ink"].map(key => css.getPropertyValue(key).trim());
-    }), ["#203040", "#abcdef", "#801234", "#fedeab"]);
-    const pixels = () => page.locator("#map").evaluate(canvas => {
-      const { width, height } = canvas;
-      const { data } = canvas.getContext("2d").getImageData(0, 0, width, height);
-      const counts = [0, 0, 0];
-      for (let i = 0; i < data.length; i += 4) {
-        const rgb = data[i] * 65536 + data[i + 1] * 256 + data[i + 2];
-        if (rgb === 0x010203) counts[0]++;
-        if (rgb === 0x050607) counts[1]++;
-        if (rgb === 0x391235) counts[2]++;
-      }
-      return counts;
-    });
-    const [ocean, contrast, ship] = await pixels();
-    assert.ok(ocean > 10000 && !contrast && ship > 0, JSON.stringify({ ocean, contrast, ship }));
-    await page.locator("#map-contrast").click();
-    const [normal, strong] = await pixels();
-    assert.ok(!normal && strong > 10000);
-  });

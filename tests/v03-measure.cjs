@@ -37,7 +37,7 @@ test("Measure live client reflow, touch targets and text contrast", { timeout: 1
         return { selector: node.id ? "#" + node.id : node.tagName.toLowerCase() + (node.className && typeof node.className === "string" ? "." + node.className.trim().split(/\s+/).join(".") : ""),
           width: Math.round(rect.width * 10) / 10, height: Math.round(rect.height * 10) / 10 };
       });
-      const ratios = ["#open-controls", "#start", "#contrast", ".band h2"].flatMap(selector => {
+      const ratios = ["#start", "#chat-toggle", "#contrast", ".band h2"].flatMap(selector => {
         const node = document.querySelector(selector);
         if (!node || !visible(node)) return [];
         const rgba = color => color.match(/[\d.]+/g).map(Number);
@@ -67,7 +67,8 @@ test("Measure live client reflow, touch targets and text contrast", { timeout: 1
     assert.deepEqual(metrics.violations, [], `${game} at ${width}: measurable text contrast`);
     if (game === "midway-de" && zoom === 1) {
       assert.deepEqual(metrics.small24, [], `Visible Midway controls at ${width} must reach 24 CSS pixels`);
-      for (const selector of [".new-game-link", "#toggle-report-filters", "#close-selection", "#chat-toggle", "#multi"]) {
+      for (const selector of ["#reset", "#toggle-report-filters", "#toggle-aircraft-guide", "#toggle-map-notes", "#close-selection",
+        "#chat-toggle", "#multi", "#zoom-in", "#zoom-out", ...(width <= 390 ? ["#previous", "#next"] : [])]) {
         const target = inner.locator(selector);
         await target.scrollIntoViewIfNeeded();
         const hit = await target.evaluate(node => {
@@ -86,7 +87,11 @@ test("Measure live client reflow, touch targets and text contrast", { timeout: 1
     if (game.startsWith("midway-de") && (width <= 390 || metrics.coarse) && zoom === 1) {
       assert.deepEqual(metrics.small24, [], "Visible Midway controls must reach 24 CSS pixels");
       for (const selector of ["#toggle-report-filters", "#toggle-aircraft-guide", "#toggle-map-notes", "#close-selection", "#chat-toggle"]) {
-        assert.ok(!metrics.small44.some(box => box.selector === selector), selector + " must reach 44 CSS pixels");
+        const target = inner.locator(selector);
+        await target.scrollIntoViewIfNeeded();
+        const box = await target.boundingBox();
+        assert.ok(box.width >= 44 && box.height >= 44, selector + " must reach 44 CSS pixels");
+        await target.click({ trial: true });
       }
     }
     results.push({ game, width, zoom, ...metrics });
@@ -95,16 +100,17 @@ test("Measure live client reflow, touch targets and text contrast", { timeout: 1
   }
   let client = frame(page);
   await client.locator("#language").selectOption("de");
+  await client.locator("#fleet .base-button").first().click();
+  await client.locator("#close-selection").waitFor();
   for (const width of [320, 390, 1440]) await measure("midway-de", client, width, 1);
   await measure("midway-de", client, 720, 1);
   await measure("midway-de", client, 1440, 2);
   await measure("midway-de-reset", client, 320, 1);
-  await client.locator("#map-contrast").click();
-  await measure("midway-de-contrast", client, 320, 1);
-  await client.locator("#map-contrast").click();
   page = players.pages()[1];
   client = frame(page);
   await client.locator("#language").selectOption("de");
+  await client.locator("#fleet .base-button").first().click();
+  await client.locator("#close-selection").waitFor();
   await measure("midway-de-touch", client, 1440, 1);
   page = players.pages()[0];
   await page.setViewportSize({ width: 1440, height: 900 });

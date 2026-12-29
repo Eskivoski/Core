@@ -82,14 +82,19 @@ before(() => {
   const keys = Object.keys(read(source).files);
   const component = (name, keep) => keys.filter(key => key.startsWith(name + "/"))
     .map(key => key.slice(name.length + 1)).filter(keep);
-  const server = component("Core", key => /^(engine\/modules\/aeronaval|interface\/web)\//.test(key) ||
+  // Retain the audited scenario and replace only the disposable client inputs.
+  const board = require("../scripts/midway-runtime-files.json").filter(file =>
+    file.startsWith("interface/web/") || file === "server/midway-board.cjs" || file === "server/midway-v07-assets.cjs");
+  fs.mkdirSync(path.join(source, "Core/interface/web/v07"), { recursive: true });
+  const server = component("Core", key => /^engine\/modules\/aeronaval\//.test(key) ||
     /^server\/(adapters\/midway-1942\/|authorization\/|rooms\/midway-organization\.cjs)/.test(key) ||
     /^server\/(map-chart|room-format|scenario-adapters|scenario-catalog|scenario-content|server)\.cjs$/.test(key));
   const web = component("Website", key => (/^[\w-]+\.(js|css|html)$/.test(key) && key !== "pilot-settings.js") ||
     /^assets\/(fonts|branding|artwork\/cards)\//.test(key) ||
     /^assets\/artwork\/(access-pack-binoculars.png|homepage-hero-pacific.png|welcome-pack-generals-map-table-wide.jpg)$/.test(key));
   pin = edit(source, {
-    [core]: [...server, "server/midway-service.cjs"].sort(),
+    ...Object.fromEntries(board.map(file => ["Core/" + file, bytes(path.join(__dirname, ".."), file)])),
+    [core]: [...server, ...board, "server/midway-service.cjs"].sort(),
     [site]: [...web, "midway-settings.js"].sort(),
     [settings]: "export const publicMidwayOrigin = location.origin;\n",
     [service]: "throw new Error('Synthetic service must never run');\n",
@@ -224,12 +229,14 @@ test("inventories reject instructions, missing files, collisions, previews and v
   for (const [list, failure] of [
     ["throw new Error('Do not execute')", /Invalid JSON/], [{ files }, /nonempty inventory/],
     [[], /nonempty inventory/], [files.slice().reverse(), /sorted unique/], [[files[0], ...files], /sorted unique/],
-    [files.filter(file => file !== "server/midway-service.cjs"), /Missing runtime entry/]
+    [files.filter(file => file !== "server/midway-service.cjs"), /Missing runtime entry/],
+    [files.filter(file => file !== "interface/web/v07/session.js"), /Missing runtime entry/]
   ]) build(dir, edit(dir, { [core]: list }), out, failure);
   for (const entry of [null, {}, 3, "*.js", "server", "server\\server.cjs", "./server/server.cjs",
     "../Website/index.html", "/server/server.cjs", "C:/file.js", "server/Server.cjs", "server/secret.cjs",
     "server/rooms/local-pilot.cjs", "server/rooms/circuit-pilot.cjs", "server/rooms/historical-pilot.cjs",
     "server/adapters/historical-air/content.cjs", "interface/circuit/index.html", "interface/historical-air/chart.js",
+    "interface/web/game.js", "interface/web/index.html", "interface/web/interface.js",
     "tests/t07-browser.cjs", "scripts/pilot-release.cjs", "README.md", inventory]) {
     build(dir, edit(dir, { [core]: [entry] }), out, /Unapproved Core inventory/);
   }
@@ -345,7 +352,10 @@ test("Draft v17 accepts the reviewed missions and rejects a re-pinned balance ch
   const balance = "Library/scenarios/midway-1942/deployment/balance.json";
   const data = read(dir, balance);
   data.airCombat.fighterAmmoMinutes++;
-  edit(dir, { [balance]: data });
+  const index = "Library/scenarios/midway-1942/content-inventory.json";
+  const inventory = read(dir, index);
+  inventory.files[balance.slice("Library/".length)].sha256 = hash(encode(data));
+  edit(dir, { [balance]: data, [index]: inventory });
   const other = createCatalog({ library: path.join(dir, "Library") }).main.current.format.metadata;
   assert.notEqual(other.definition.sha256, expected.definition.sha256);
   const changed = edit(dir, {}, m => { m.scenarios["midway-1942"] = other; });

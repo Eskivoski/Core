@@ -94,9 +94,9 @@ test("G01 drops detached, ambiguous and inactive members, including a retained r
 });
 
 test("G01 viewport zoom and origin shifts leave the native grouping decision intact", () => {
-  const source = fs.readFileSync(require.resolve("../interface/web/interface.js"), "utf8");
-  const ui = runInNewContext(source + "\nEskivoskiInterface");
-  const viewport = ui.createMapViewport({ width: 320, height: 240 }, engine.MAP);
+  const { createCamera } = require("../interface/web/v07/camera.js");
+  const viewport = createCamera({ clientWidth: 320, clientHeight: 240 });
+  viewport.resize(engine.MAP);
   const game = wave(pair);
   const first = position(game, pair[0]);
   const neighbour = structuredClone(game.flights[pair[1]]);
@@ -112,14 +112,14 @@ test("G01 viewport zoom and origin shifts leave the native grouping decision int
     return projection;
   }
   const overview = check();
-  viewport.zoomWithButton(3, viewport.reset, () => {});
+  viewport.zoomAt(3);
   const zoomed = check();
   assert.ok(zoomed.scale > overview.scale);
-  viewport.moveCamera(80, 30);
+  viewport.pan(80, 30);
   const shifted = check();
   assert.equal(shifted.scale, zoomed.scale);
-  assert.notEqual(shifted.x, zoomed.x);
-  assert.notEqual(shifted.y, zoomed.y);
+  assert.notEqual(shifted.to(first).x, zoomed.to(first).x);
+  assert.notEqual(shifted.to(first).y, zoomed.to(first).y);
 });
 
 test("G01 HTTP keeps both seats private and replays separate decisions at one time after restart", async t => {

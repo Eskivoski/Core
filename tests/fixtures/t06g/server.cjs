@@ -6,7 +6,6 @@ const path = require("node:path");
 const { loadScenario } = require("../../../server/scenario-content.cjs");
 const { library, midway } = require("../../scenario-fixture.cjs");
 const { authority, Denied } = require("./authority.cjs");
-const { chartAssets } = require("./chart.cjs");
 
 const host = "127.0.0.1";
 
@@ -30,14 +29,11 @@ function createLab(directory, defer = callback => setTimeout(callback, 12000), c
   const scenario = loadScenario(content, midway);
   if (!scenario.map.chart) throw new Error("Use Library M04");
   const lab = authority(directory, scenario);
-  const chart = chartAssets(scenario);
   const read = file => fs.readFileSync(path.join(__dirname, file), "utf8");
-  const html = read("index.html").replace("<!-- chart contrast -->", () => chart.contrastButton);
   const js = "text/javascript";
   const assets = new Map([
-    ["/", ["text/html", html]], ["/lab.css", ["text/css", chart.css + read("lab.css")]],
-    ["/text.js", [js, chart.text]], ["/interface.js", [js, chart.viewport]],
-    ["/chart.js", [js, chart.source]], ["/lab.js", [js, read("lab.js")]]
+    ["/", ["text/html", read("index.html")]], ["/lab.css", ["text/css", read("lab.css")]],
+    ["/lab.js", [js, read("lab.js")]]
   ]);
 
   const timers = new Map();

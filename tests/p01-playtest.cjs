@@ -61,7 +61,9 @@ function copy(source, destination, entries, types) {
 
 function prepare(input, expected, { root, users, host }) {
   const libraryDir = path.join(root, "library");
-  copy(input.library, libraryDir, ["units", "scenarios/" + midway], /\.(json|svg)$/);
+  const enabled = process.env.MIDWAY_V07_REFERENCE_ASSETS === "1";
+  const types = enabled ? /\.(json|svg)$|[\\/]v07[\\/]assets[\\/][^\\/]+\.(jpg|wav)$/ : /\.(json|svg)$/;
+  copy(input.library, libraryDir, ["units", "scenarios/" + midway], types);
   assert.deepEqual(revision(libraryDir), expected, "Library changed while copying");
   const catalogFile = path.join(root, "catalog.json");
   fs.writeFileSync(catalogFile, JSON.stringify([{ id: midway, launchBase: "./", libraryDir }]), { flag: "wx" });
@@ -77,6 +79,7 @@ function prepare(input, expected, { root, users, host }) {
   }
   host.subscriptions = { [midway]: host.subscriptions[midway] };
   return { website, catalogFile, settings: {
+    MIDWAY_V07_REFERENCE_ASSETS: enabled ? "1" : "0",
     MIDWAY_AUTH_EMAIL_DOMAIN: "example.test",
     MIDWAY_PILOT_ORGANIZATION: input.organization ? "1" : "0",
     MIDWAY_PILOT_GROUPING: input.grouping ? "1" : "0"

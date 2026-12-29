@@ -47,7 +47,7 @@ async function startPilot(t, historical) {
   const p = await localServer(t, { basePath, payments: true, prepare({ root, users, host, store }) {
     const catalogFile = path.join(root, "catalog.json");
     const catalog = [{ id: midway, launchBase: "./", libraryDir: library }];
-    const settings = {};
+    const settings = { MIDWAY_V07_REFERENCE_ASSETS: "1" };
     host.subscriptions = { [midway]: host.subscriptions[midway] };
     if (historical) {
       const lw = "supabase:" + users["one@example.test"];

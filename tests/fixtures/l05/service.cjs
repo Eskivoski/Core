@@ -175,7 +175,7 @@ function environment(scratch, app, config, mail, tls) {
     if (process.env[flag] === "1") remote[flag] = "1";
   }
   return {
-    ...remote, SystemRoot: process.env.SystemRoot, TMP: scratch, TEMP: scratch, TMPDIR: scratch,
+    ...remote, MIDWAY_V07_REFERENCE_ASSETS: "1", SystemRoot: process.env.SystemRoot, TMP: scratch, TEMP: scratch, TMPDIR: scratch,
     HOST: host, TRUSTED_PROXY_IP: host, PUBLIC_ORIGIN: config.origin, PUBLIC_BASE_PATH: prefix,
     LIBRARY_DIR: path.join(app.root, "Library"), SCENARIO_ID: "midway-1942",
     DATA_DIR: path.join(scratch, "rooms"), MIDWAY_INVITATIONS_DB: path.join(scratch, "profiles.sqlite"),

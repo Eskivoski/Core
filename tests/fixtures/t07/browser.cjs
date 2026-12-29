@@ -185,8 +185,9 @@ async function state(page, p, game) {
 
 async function invite(host, p) {
   const lobby = frame(host);
+  await lobby.locator("#new-room:visible").waitFor();
   await lobby.locator("#game-mode").selectOption("pvp");
-  await lobby.locator("#side").selectOption("us");
+  await lobby.locator("#lobby-side").selectOption("us");
   const game = await create(host, p, midway, lobby.locator("#new-room button"));
   const link = lobby.locator("#invite-url");
   await link.waitFor();

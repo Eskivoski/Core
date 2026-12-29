@@ -1,5 +1,13 @@
 # How the game works
 
+## Current private rehearsal
+
+All supported Midway rooms now use the [v.07 board with the approved v.08 palette](BOARD-RETIREMENT.md). Select a base, expand its groups, then choose an order and confirm any required points. While a recovered match waits for two votes, select a friendly flight to inspect its altitude, pending level change and payload. Orders stay locked. Use Save game for a private chart checkpoint and My Games to re-enter. Open replay reads a compatible recording locally. The result screen offers review and export only for completed Midway games.
+
+## Historical Edition 1 presentation
+
+The descriptions and captures below document the previous package. Its desktop limits, previews, toolbar and gestures no longer describe the current client.
+
 Read [mode availability](MODES.md) first. Invitations and opponent votes apply to two-player games. Human players can create Task Forces and reorganize eligible units in all three modes, subject to the available roster.
 
 The scenario is `midway-1942`, definition 4, rules 3. It incorporates the reviewed roster, flight, mission and web changes in one Edition 1 build. The earlier draft and pilot names identify historical sources. They are not separate options in Play.

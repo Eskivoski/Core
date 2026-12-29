@@ -66,7 +66,7 @@ async function fixture(t, own = false) {
   auth.listen(0, "127.0.0.1");
   await once(auth, "listening");
   t.after(() => { auth.close(); auth.closeAllConnections(); });
-  const restart = () => p.restart({ ...both, NODE_OPTIONS: '--require="' + preload.replaceAll("\\", "/") + '"',
+  const restart = () => p.restart({ ...both, MIDWAY_V07_REFERENCE_ASSETS: "1", NODE_OPTIONS: '--require="' + preload.replaceAll("\\", "/") + '"',
     MIDWAY_SUPABASE_AUTH_URL: "http://127.0.0.1:" + auth.address().port });
   await restart();
   const view = async cookie => (await p.request("/api/access", cookie)).headers["x-midway-view"];

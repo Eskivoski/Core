@@ -81,7 +81,7 @@ test("one catalog keeps Midway, its variant and the circuit on separate routes a
   assert.deepEqual(main.modes, ["demo", "ai", "pvp"]);
   assert.deepEqual(flight.modes, ["local"]);
   assert.throws(() => flight.engine.create("demo"), /Unsupported mode/);
-  assert.match(main.art, /^const MidwayUnitArt = /);
+  assert.equal(main.art, undefined);
   assert.match(main.clientScript, /^const MidwayUnitConfiguration = /);
   for (const key of ["sides", "art", "clientScript", "projectCounters"]) assert.ok(!Object.hasOwn(flight, key));
   assert.deepEqual(Object.keys(flight.scenario.deployment).sort(), ["aircraft", "id", "schemaVersion"]);

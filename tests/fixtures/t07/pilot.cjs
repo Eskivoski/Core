@@ -26,7 +26,7 @@ function inputs() {
     ["T06H", "server/rooms/midway-organization.cjs"],
     ["T05I", "interface/circuit/index.html"],
     ["T05I", "interface/circuit/assets.json"],
-    ["B08", "interface/web/index.html", "organization-action"],
+    ["M07-27", "interface/web/v07/session.js", "createBoard"],
     ["T05A", "tests/fixtures/t05a/scenarios/t05a-circuit/scenario.json"]
   ]) {
     const full = path.join(core, file);
@@ -65,7 +65,7 @@ async function pilot(t) {
         env: { TEMP: root, TMP: root, TMPDIR: root } });
       assert.ok(fs.existsSync(path.join(website, "index.html")), "T04C did not stage the Website entry point");
       return { website, catalogFile, settings: {
-        CIRCUIT_PILOT_PLAYERS_FILE: roster, MIDWAY_PILOT_ORGANIZATION: "1"
+        MIDWAY_V07_REFERENCE_ASSETS: "1", CIRCUIT_PILOT_PLAYERS_FILE: roster, MIDWAY_PILOT_ORGANIZATION: "1"
       } };
     }
   });

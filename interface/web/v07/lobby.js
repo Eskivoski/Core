@@ -55,12 +55,12 @@ export function lobby({ transport, roomId, connect, navigate, roomPath, games, d
     links.replaceChildren(...(list ?? []).map(game => {
       const row = document.createElement("li");
       const link = document.createElement("a");
-      link.href = roomPath(game.id);
+      link.href = roomPath(game.id, game.scenario.id);
       link.textContent = describe(game);
       link.onclick = event => {
         if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
         event.preventDefault();
-        navigate(roomPath(game.id));
+        navigate(roomPath(game.id, game.scenario.id));
       };
       row.append(link);
       return row;
@@ -133,8 +133,14 @@ export function lobby({ transport, roomId, connect, navigate, roomPath, games, d
     status("onlineUnavailable");
   };
 
+  const allowedModes = current => current.modes.filter(value => !demo || value === "demo");
   async function refresh() {
-    if (roomId || transport.leaving || document.hidden || !access?.accountSession) return;
+    if (roomId || transport.leaving || document.hidden || !access?.accountSession || !access.signedIn) return;
+    const result = await request(MidwayBasePath + "/api/access").catch(() => null);
+    if (!result?.ok || transport.leaving) return;
+    if (!result.data.signedIn || allowedModes(result.data).join() !== allowedModes(access).join()) {
+      return leavePrivateView();
+    }
     list = await games();
     if (!transport.leaving) render();
   }
@@ -148,8 +154,7 @@ export function lobby({ transport, roomId, connect, navigate, roomPath, games, d
     access = current;
     $("account-login").hidden = !access.supabaseLogin || access.signedIn;
     $("pilot-login").hidden = !access.pilotLogin || access.supabaseLogin || access.signedIn;
-    const modes = access.modes.filter(value => !demo || value === "demo");
-    $("new-room").hidden = Boolean(roomId) || !modes.length;
+    const modes = allowedModes(access);
     for (const option of mode.options) option.disabled = !modes.includes(option.value);
     mode.value = modes[0] ?? "";
     $("my-games").hidden = Boolean(roomId) || !access.accountSession || !access.signedIn;
@@ -158,6 +163,7 @@ export function lobby({ transport, roomId, connect, navigate, roomPath, games, d
       list = await games();
       setTimeout(check, 2000);
     }
+    $("new-room").hidden = Boolean(roomId) || !modes.length;
     status(key);
     render();
   }

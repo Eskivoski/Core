@@ -15,6 +15,7 @@ export const labels = {
   recoveryTime: ["Return leg · {0}", "Regreso · {0}", "Rückweg · {0}", "返程 · {0}", "Retorno · {0}"],
   reserveMargin: ["Recovery margin · {0}", "Margen al regresar · {0}", "Rückkehrreserve · {0}", "返航余量 · {0}", "Margem no retorno · {0}"],
   unknownOrder: ["No receipt. Check the current orders before trying again.", "Sin confirmación. Comprueba las órdenes antes de repetir.", "Keine Bestätigung. Vor erneutem Versuch Befehle prüfen.", "未收到回执。请先核对当前命令再重试。", "Sem confirmação. Confira as ordens antes de tentar novamente."],
+  nextLevel: ["Next level in {0}", "Siguiente nivel en {0}", "Nächste Stufe in {0}", "{0} 后到达下一高度", "Próximo nível dentro de {0}"],
   flightAltitude: ["Altitude", "Altitud", "Flughöhe", "飞行高度", "Altitude"],
   flightPower: ["Power setting", "Régimen de vuelo", "Flugleistung", "飞行功率", "Regime de voo"],
   lowFlightLevel: ["Low", "Baja", "Niedrig", "低空", "Baixa"],

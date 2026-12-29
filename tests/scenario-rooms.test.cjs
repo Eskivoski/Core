@@ -14,7 +14,6 @@ const selection = id => "?scenarioId=" + id;
 const creation = scenarioId => ({ scenarioId, mode: "pvp", side: "us", speed: 4 });
 const order = ({ epoch, revision }, cmd) => ({ epoch, revision, cmd, id: randomUUID() });
 const config = "/midway-configuration.js";
-const art = "/unit-art.js";
 const list = "/pilot/api/partidas";
 
 async function create(request, host, scenario) {
@@ -69,7 +68,7 @@ test("paths, creation, seat, permissions, operations and listing are scoped to e
   await request(list, host + "0", undefined, 401);
   await request("/pilot/unknown/api/access?scenarioId=unknown", host, undefined, 404);
   await request(access + selection(synthetic) + "&scenarioId=" + midway, host, undefined, 404);
-  for (const suffix of ["/", "/demo", "/api/access", "/api/partidas", config, art]) {
+  for (const suffix of ["/", "/demo", "/api/access", "/api/partidas", config]) {
     await request(alt + suffix + selection(midway), host, undefined, 404);
   }
   await request(alt + "/", host, undefined, 404);
@@ -83,7 +82,7 @@ test("paths, creation, seat, permissions, operations and listing are scoped to e
   await request("/pilot/partida/" + b.id, host, undefined, 404);
   await request("/old/api/partida/" + b.id + "/migrar", host, {}, 404);
   await request(b.api + "/entrar", one, { invite: a.initial.invite }, 403);
-  for (const suffix of ["/estado", config, art, "/repeticion", "/entrar", "/chat", "/orden"]) {
+  for (const suffix of ["/estado", config, "/repeticion", "/entrar", "/chat", "/orden"]) {
     const post = ["/entrar", "/chat", "/orden"].includes(suffix);
     const input = post ? { invite: b.initial.invite } : undefined;
     await request(crossed + suffix, host, input, 404);
@@ -127,7 +126,7 @@ test("paths, creation, seat, permissions, operations and listing are scoped to e
     await b.state(account, 403);
     await request(page, account, undefined, 403);
     await b.join(account, 403);
-    for (const suffix of [config, art, "/repeticion"]) await request(b.api + suffix, account, undefined, 403);
+    for (const suffix of [config, "/repeticion"]) await request(b.api + suffix, account, undefined, 403);
     await request(b.api + "/chat", account, {}, 403);
     await request(b.api + "/orden", account, {}, 403);
   }
@@ -193,9 +192,8 @@ test("P1 shared quota, parallel play, exact resources and finished replays survi
     assert.deepEqual(invitationQuota, { ...quota, used: 2, scenarioUsed: true });
     assert.equal((await request(room.api + config, host)).data.includes(room.initial.definition.sha256), true);
   }
-  const oldArt = (await request(b.api + art, two)).data;
-  assert.match(oldArt, /M0 0 L2 2/);
-  assert.notEqual((await request(a.api + art, one)).data, oldArt);
+  const originalConfig = (await request(b.api + config, two)).data;
+  assert.notEqual((await request(a.api + config, one)).data, originalConfig);
   const perform = async (room, account, cmd) =>
     (await request(room.api + "/orden", account, order(await room.state(account), cmd))).data;
   const both = async cmd => Promise.all([[a, one], [b, two]].map(async ([room, guest]) => {
@@ -234,7 +232,7 @@ test("P1 shared quota, parallel play, exact resources and finished replays survi
   assert.equal(unavailable.error, "incompatible_room");
   assert.deepEqual(Object.keys(unavailable).sort(), ["error", "message"]);
   await b.state(one, 404);
-  await request(b.api + art, host, undefined, 409);
+  await request(b.api + config, host, undefined, 409);
   await request(b.api + config, one, undefined, 404);
   assert.deepEqual((await request(list, host)).data.games.map(row => row.id), [a.id]);
   await a.state(one);
@@ -252,9 +250,9 @@ test("P1 shared quota, parallel play, exact resources and finished replays survi
   assert.equal((await c.join(one, 409)).error, "invitation_scenario");
   assert.equal((await b.join(two)).game.human, "jp");
   assert.equal((await b.state(host)).invitationQuota.used, 2);
-  assert.equal((await request(b.api + art, two)).data, oldArt);
-  assert.match((await request(c.api + art, host)).data, /M0 0 L4 2/);
-  for (const resource of [config, art]) {
+  assert.equal((await request(b.api + config, two)).data, originalConfig);
+  {
+    const resource = config;
     const preview = (await request(bases[synthetic] + resource, one)).data;
     assert.equal((await request(b.api + resource + "?fallback=lobby", one)).data, preview);
     assert.notEqual((await request(b.api + resource + "?fallback=lobby", two)).data, preview);

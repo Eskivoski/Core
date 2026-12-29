@@ -33,7 +33,7 @@ document.querySelector("header").append(error);
 const position = $("replay-position"), play = $("replay-play"), view = $("replay-view"), speed = $("replay-speed");
 const language = $("language");
 let data, index, cursor, request, previous, epoch = 0, selection = 0;
-const board = createBoard("../midway-v07-assets/", { review: true });
+const board = createBoard("../midway-v07-assets/", { review: true, languageChanged: localize });
 // Module evaluation can still be waiting for the asset manifest at iframe load.
 const embeddedReplay = !local && new Promise(resolve => {
   function receive(event) {
@@ -107,7 +107,6 @@ function setup(renderer) {
     play.textContent = tr("pause");
   };
   window.addEventListener("pagehide", stop);
-  language.addEventListener("change", localize);
   if (local) {
     $("import-replay").onclick = () => file.click();
     file.onchange = async () => {

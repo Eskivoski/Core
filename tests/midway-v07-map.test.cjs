@@ -28,13 +28,14 @@ test("canvas clicks survive anchored zoom, pan and server course commands at all
     const engine = read("engine/modules/aeronaval/midway-engine.js")
       .replace(/^  \/\/ BEGIN SERVER SIMULATION\n[\s\S]*?^  \/\/ END SERVER SIMULATION\n/gm, "");
     await page.addScriptTag({ content: [preview.clientScript, engine, read("engine/modules/aeronaval/flight-operations.js"),
-      read("interface/web/engine.js"), read("interface/web/interface.js")].join("\n") });
+      read("interface/web/engine.js"), read("interface/web/v07/camera.js").replaceAll("export ", "")].join("\n") });
     const info = await page.evaluate(() => {
       const canvas = document.querySelector("canvas");
-      const view = EskivoskiInterface.createMapViewport(canvas, Midway.MAP);
+      const view = createCamera(canvas);
+      view.resize(Midway.MAP);
       window.view = view;
-      canvas.onclick = event => { window.pick = view.mapPosition(view.cursorPosition(event)); };
-      canvas.onwheel = event => view.zoomWithWheel(event, view.reset, () => {});
+      canvas.onclick = event => { window.pick = view.projection().from(view.cursor(event)); };
+      canvas.onwheel = event => view.zoomAt(2, view.cursor(event));
       return [Midway.MAP, Midway.PATROL_RADIUS, typeof Midway.start];
     });
     assert.deepEqual(info, [M.MAP, M.PATROL_RADIUS, "undefined"]);
@@ -50,20 +51,24 @@ test("canvas clicks survive anchored zoom, pan and server course commands at all
     for (const target of targets) {
       const { x, y } = await page.evaluate(p => {
         view.reset();
+        window.fit = view.projection().scale;
         const pixel = view.projection().to(p);
         const rect = document.querySelector("canvas").getBoundingClientRect();
         return { x: pixel.x + rect.left, y: pixel.y + rect.top };
       }, target);
-      await page.mouse.click(x, y);
+      await page.mouse.move(x, y);
+      await page.evaluate(({ x, y }) => document.querySelector("canvas").dispatchEvent(
+        new PointerEvent("click", { clientX: x, clientY: y })), { x, y });
       check(await page.evaluate(() => window.pick), target);
       await page.mouse.wheel(0, -120);
-      await page.waitForFunction(() => view.camera.zoom > 1);
+      await page.waitForFunction(() => view.projection().scale > fit);
       const dx = target.x ? 4 : -4, dy = target.y ? 5 : -5;
       await page.evaluate(({ dx, dy }) => {
-        view.panTo({ ...view.camera, start: { x: 0, y: 0 } }, { x: dx, y: dy });
+        view.pan(dx, dy);
         window.pick = null;
       }, { dx, dy });
-      await page.mouse.click(x + dx, y + dy);
+      await page.evaluate(({ x, y }) => document.querySelector("canvas").dispatchEvent(
+        new PointerEvent("click", { clientX: x, clientY: y })), { x: x + dx, y: y + dy });
       check(await page.evaluate(() => window.pick), target);
     }
     // Fractional CSS transforms introduce sub-pixel rounding at exact edges.
@@ -74,6 +79,7 @@ test("canvas clicks survive anchored zoom, pan and server course commands at all
         canvas.height = width === 697 ? 753 : 275;
         canvas.style.cssText = "transform-origin:top left;transform:translate(89.125px,13.375px) scale(.83)";
         view.reset();
+        view.resize(Midway.MAP);
         const rect = canvas.getBoundingClientRect();
         canvas.onpointerup = canvas.onclick;
         return targets.map(p => {

@@ -177,8 +177,10 @@ function pilotEntries(root, files) {
   const present = file => Object.hasOwn(files, file);
   const air = historical.some(present);
   if (air && !historical.every(present)) fail("Incomplete historical pilot across repositories");
+  // Historical V05 source bundles remain verifiable by their original digest.
+  const webEntry = present("Core/server/midway-board.cjs") ? "Core/interface/web/v07/index.html" : "Core/interface/web/index.html";
   for (const file of ["Core/tests/t07-browser.cjs", "Core/interface/circuit/index.html",
-    "Core/interface/web/index.html", "Core/server/server.cjs", "Website/scripts/stage-family-pilot.cjs"]) {
+    webEntry, "Core/server/server.cjs", "Website/scripts/stage-family-pilot.cjs"]) {
     if (!present(file)) fail("Missing pilot source: " + file);
   }
 
