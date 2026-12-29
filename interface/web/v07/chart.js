@@ -306,6 +306,31 @@ export function flightMarks(unit, scout, selected) {
 const covers = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const around = ({ x, y }, r) => ({ x: x - r, y: y - r, w: r * 2, h: r * 2 });
 
+// Include the stroke and its antialiased edge around each rendezvous ring.
+export const meetingLabelObstacles = (marks, radius) => marks.map(mark => around(mark, radius + 2));
+
+// A fixed number of candidates keeps the work linear in the obstacle count.
+// Null leaves the point visible; the order and wave panels also identify it.
+export function meetingLabelBox(mark, w, h, width, height, obstacles) {
+  if (w + 4 > width || h + 4 > height) return null;
+  const maxX = width - w - 2, maxY = height - h - 2;
+  const clamp = (n, max) => Math.max(2, Math.min(max, n));
+  const xs = [mark.x + 9, mark.x - w - 9, mark.x - w / 2];
+  const ys = [mark.y - h - 4, mark.y + 8, mark.y - h / 2];
+  for (let i = 0; i <= 8; i++) {
+    xs.push(2 + (maxX - 2) * i / 8);
+    ys.push(2 + (maxY - 2) * i / 8);
+  }
+  let best = null, cost = Infinity;
+  for (const rawY of ys) for (const rawX of xs) {
+    const box = { x: clamp(rawX, maxX), y: clamp(rawY, maxY), w, h };
+    if (obstacles.some(other => covers(box, other))) continue;
+    const d = Math.hypot(box.x + w / 2 - mark.x, box.y + h / 2 - mark.y);
+    if (d < cost) { best = box; cost = d; }
+  }
+  return best;
+}
+
 function caption(ctx, text, x, y, color, size, ocean) {
   ctx.save();
   ctx.font = "600 " + size + "px system-ui";
@@ -531,12 +556,24 @@ export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
   for (const s of faces) symbol(ctx, assets, s);
   labels(ctx, t, faces, reserved, ui, tr);
   stackGuides(ctx, groups, active, ui);
-  for (const { points, label } of overlay.meetings ?? []) {
+  const meetingPaths = (overlay.meetings ?? []).map(({ points, label }) => ({ path: points.map(t.to), label }));
+  const meetingRadius = Math.max(5, 3.5 * scale);
+  const meetingObstacles = [...reserved, ...faces.map(s => around(s.p, s.radius)),
+    ...faces.map(s => s.label).filter(Boolean),
+    ...meetingLabelObstacles(meetingPaths.map(({ path }) => path[0]), meetingRadius)];
+  for (const { path, label } of meetingPaths) {
     const color = "#6b3c83";
-    const path = points.map(t.to), mark = path[0];
+    const mark = path[0];
     if (path.length > 1) line(ctx, path, color, [6, 3]);
-    ring(ctx, mark, Math.max(5, 3.5 * scale), color, [4, 3]);
-    caption(ctx, label, mark.x + 9, mark.y - 7, color, 11, ui.ocean);
+    ring(ctx, mark, meetingRadius, color, [4, 3]);
+    ctx.font = "600 11px system-ui";
+    const w = Math.ceil(ctx.measureText(label).width) + 6, h = 17;
+    const best = meetingLabelBox(mark, w, h, width, height, meetingObstacles);
+    if (best) {
+      line(ctx, [mark, { x: best.x + best.w / 2, y: best.y + best.h / 2 }], color, [2, 3]);
+      caption(ctx, label, best.x + 3, best.y + 12, color, 11, ui.ocean);
+      meetingObstacles.push(best);
+    }
   }
   const preview = active ? active.stack.members.find(s => s.unit.id === active.preview) :
     interactive && hovering && hitAt(faces, hovering);

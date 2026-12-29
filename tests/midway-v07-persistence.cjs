@@ -210,7 +210,7 @@ test("private notes and fleet order return to the same seat without pausing, exp
   assert.deepEqual(posts, ["checkpoint"]);
 });
 
-test("finished room, both replay paths, full inspection and invalid imports never replace play", { timeout: 90000 }, async t => {
+test("finished room, both replay paths, full inspection and invalid imports never replace play", { timeout: 180000 }, async t => {
   const { server, api, open, read, file, saved, advance, send, host } = await rehearsal(t, "ai");
   // Fast forward only this disposable binary with the real candidate ticks.
   await server.stop();
@@ -233,8 +233,34 @@ test("finished room, both replay paths, full inspection and invalid imports neve
   const calls = [];
   page.on("request", r => { if (r.url().includes(api) && !r.url().includes("/estado")) calls.push(r.method() + " " + new URL(r.url()).pathname.split("/").at(-1)); });
   assert.match(await page.textContent("#result"), /Japan.*33.*20/);
-  await page.click("#save-final-game");
-  await page.locator("#checkpoint-status").filter({ hasText: /Saved.*11:30:00/ }).waitFor();
+  const sizes = [[390,844], [390,500], [849,768], [850,768], [1024,768], [1119,768],
+    [1120,768], [1440,900], [1920,1080]];
+  const languages = ["en", "es", "de", "zh-CN", "pt-BR"];
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height });
+    for (const lang of languages) {
+      await page.selectOption("#language", lang);
+      for (const id of ["save-final-game", "replay-toggle", "export-replay"]) {
+        const button = page.locator("#" + id);
+        await button.focus();
+        const bounds = await button.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          return { focused: document.activeElement === el, rect: r.toJSON(), width: innerWidth,
+            height: innerHeight, scroll: el.scrollWidth, client: el.clientWidth };
+        });
+        const r = bounds.rect;
+        assert.ok(bounds.focused && r.left >= -1 && r.right <= width + 1 && r.top >= -1 && r.bottom <= height + 1 &&
+          bounds.scroll <= bounds.client + 2, `${width}x${height} ${lang} ${id} ${JSON.stringify(bounds)}`);
+      }
+      const [response] = await Promise.all([
+        page.waitForResponse(r => new URL(r.url()).pathname.endsWith("/checkpoint") && r.request().method() === "POST"),
+        page.click("#save-final-game")
+      ]);
+      assert.equal(response.status(), 200, `${width}x${height} ${lang} final save`);
+      await page.locator("#save-final-game:enabled").waitFor();
+    }
+  }
+  await page.selectOption("#language", "en");
   const prior = fs.readFileSync(file);
   await page.click("#replay-toggle");
   const frame = page.frameLocator("#battle-review iframe");
@@ -278,11 +304,31 @@ test("finished room, both replay paths, full inspection and invalid imports neve
   await viewer.selectOption("#language", "es");
   assert.equal(await viewer.textContent("#replay-time"), "11:30:00");
   if (process.env.M07_BOARD_OUTPUT) await viewer.screenshot({ path: path.join(process.env.M07_BOARD_OUTPUT, "local.png"), fullPage: true });
-  for (const lang of ["en", "de", "zh-CN", "pt-BR", "es"]) {
+  for (const [width, height] of sizes) for (const lang of languages) {
+    await viewer.setViewportSize({ width, height });
     await viewer.selectOption("#language", lang);
+    const context = `${width}x${height} ${lang}`;
     assert.ok(await viewer.locator("#replay-position").getAttribute("aria-label"));
-    assert.ok(await viewer.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.ok(await viewer.evaluate(() => document.documentElement.scrollWidth <= innerWidth), context);
+    for (const id of ["replay-view", "replay-speed", "replay-play", "replay-position", "replay-last"]) {
+      const control = viewer.locator("#" + id);
+      await control.focus();
+      assert.ok(await control.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return document.activeElement === el && r.left >= 0 && r.right <= innerWidth &&
+          r.top >= 0 && r.bottom <= innerHeight &&
+          (el.tagName !== "BUTTON" || el.scrollWidth <= el.clientWidth + 2);
+      }), context + " " + id);
+    }
+    await viewer.locator("#replay-position").fill("1");
+    await viewer.locator("#replay-position").press("ArrowRight");
+    assert.equal(await viewer.locator("#replay-position").inputValue(), "2", context + " keyboard seek");
+    await viewer.selectOption("#replay-view", "jp");
+    await viewer.locator('[data-unit="akagi"]').click();
+    assert.equal(await viewer.locator("#actions button:visible").count(), 0, context + " review orders");
   }
+  await viewer.selectOption("#language", "es");
+  await viewer.click("#replay-last");
   for (const malformed of ["{", '{"format":"Midway-room-replay","version":2}', '{"state":{},"format":"Midway-Dec-24-12-v01-save"}']) {
     await viewer.locator('[role="alert"]').evaluate(el => el.textContent = "");
     await viewer.setInputFiles("#replay-file", { name: "wrong.json", mimeType: "application/json", buffer: Buffer.from(malformed) });
@@ -291,7 +337,7 @@ test("finished room, both replay paths, full inspection and invalid imports neve
   }
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
-  assert.deepEqual(calls, ["POST checkpoint", "GET repeticion"]);
+  assert.deepEqual(calls, [...Array(45).fill("POST checkpoint"), "GET repeticion"]);
   assert.ok(fs.readFileSync(file).equals(prior));
   assert.deepEqual((await read()).game, end.game);
 });

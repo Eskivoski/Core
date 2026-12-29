@@ -110,7 +110,7 @@ test("seed 1 shares one target roll, charges each member once and uses survivors
   }
   const browser = fs.readFileSync(require.resolve("../engine/modules/aeronaval/midway-engine.js"), "utf8")
     .replaceAll("\r\n", "\n").replace(/^  \/\/ BEGIN SERVER SIMULATION\n[\s\S]*?^  \/\/ END SERVER SIMULATION\n/gm, "");
-  assert.doesNotMatch(browser + preview.clientScript, /resolveStrikes|waveAA|airstrike\(|escortFire|cruiserDefense/);
+  assert.doesNotMatch(browser + preview.clientScript, /resolveStrikes|waveAA|rollStrike|airstrike\(|escortFire|cruiserDefense/);
 });
 
 test("split elements draw without replacement, including an exhausted element and zero shares", () => {
@@ -173,6 +173,37 @@ test("separate groups, packages, sides and targets do not share rolls", () => {
     ["us", 2, "akagi", ["yorktown-sbd-1"]]
   ]);
   assert.equal(aa(s)[0].expected, 5 * .09 + .2);
+});
+
+test("independent releases keep their AA after the first drop destroys Midway", () => {
+  const ids = ["akagi-val-1", "akagi-val-2", "kaga-val-1"];
+  for (const lethal of [false, true]) {
+    const s = game(M, 7);
+    if (lethal) s.bases.midway.installations = 5;
+    const groups = ids.map(id => attack(s, id, "midway", null));
+    repeat(s, 2);
+    assert.deepEqual(aa(s).map(r => r.waveAA.members.map(m => m.unit)), ids.map(id => [id]));
+    assert.deepEqual(groups.map(g => g.count), [8, 8, 8]);
+    assert.deepEqual(rolls(s).map(r => r.result), lethal ? [1, 2, 1, 1] : [1, 2, 1, 2, 1, 2]);
+    assert.deepEqual(strikes(s).map(r => r.unit), lethal ? [ids[0]] : ids);
+    assert.equal(s.bases.midway.installations, lethal ? 0 : 150);
+    assert.equal(s.replayLosses.filter(r => r.key === "evBaseDestroyed").length, lethal ? 1 : 0);
+    assert.equal(s.reports.filter(r => r.key === "evStrikeHolding").length, lethal ? 2 : 0);
+    assert.equal(s.randomState, lethal ? 2967354766 : 1703683426);
+  }
+});
+
+test("nonconsecutive members share the first allocation and drop in flight order", () => {
+  const s = game(M, 7);
+  const ids = ["akagi-val-1", "akagi-val-2", "kaga-val-1"];
+  const groups = ids.map((id, i) => attack(s, id, "midway", i === 1 ? 2 : 1));
+  repeat(s, 2);
+  assert.deepEqual(aa(s).map(r => r.waveAA.members.map(m => m.unit)), [[ids[0], ids[2]], [ids[1]]]);
+  assert.deepEqual(strikes(s).map(r => r.unit), ids);
+  assert.deepEqual(strikes(s).map(r => r.aa), [0, 1, 2]);
+  assert.deepEqual(groups.map(g => g.count), [9, 8, 7]);
+  assert.deepEqual(rolls(s).map(r => r.result), [2, 2, 1, 2, 1]);
+  assert.equal(s.randomState, 2335519096);
 });
 
 test("a member entering 1.6 NM during movement is eligible only on the next tick", () => {
@@ -284,6 +315,30 @@ test("a sunk cruiser cannot support a ship, and a cruiser sunk this tick still c
   repeat(s);
   assert.equal(s.bases.tone.hp, 0);
   assert.deepEqual(aa(s).map(r => [r.waveAA.target, r.waveAA.cruisers]), [["tone", 0], ["akagi", 1]]);
+  // Tone fires its separate pass, then contributes support even though
+  // its lethal hit was drawn before the AA roll against the second flight.
+  assert.deepEqual(rolls(s).map(r => [r.waveAA?.target, r.result]), [
+    [undefined, 1], ["tone", 1], [undefined, 2], ["akagi", 2], [undefined, 3]
+  ]);
+  assert.equal(aa(s)[1].expected, 13 * .12 + .2 + .32);
+  assert.deepEqual(strikes(s).map(r => [r.unit, r.aa]), [[a, 1], [b, 2]]);
+  assert.equal(s.bases.akagi.hp, 55);
+  assert.equal(s.randomState, 2335519090);
+});
+
+test("a sinking cancels later independent drops without losing their allocated AA", () => {
+  const s = game(M, 7);
+  s.bases.akagi.hp = 1;
+  const groups = [attack(s, a, "akagi", null), attack(s, b, "akagi", null)];
+  repeat(s, 2);
+  assert.deepEqual(rolls(s).map(r => [r.waveAA?.target, r.result]), [
+    ["akagi", 2], [undefined, 3], ["akagi", 3]
+  ]);
+  assert.deepEqual(groups.map(g => g.count), [11, 10]);
+  assert.deepEqual(strikes(s).map(r => r.unit), [a]);
+  assert.equal(groups[1].order.kind, "orbit");
+  assert.equal(s.replayLosses.filter(r => r.key === "evShipSunk").length, 1);
+  assert.equal(s.randomState, 2967354766);
 });
 
 test("a first hit sinking the target leaves all allocated losses intact, with one sinking and one hold", () => {

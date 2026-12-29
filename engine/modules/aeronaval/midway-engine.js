@@ -2694,11 +2694,9 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     return allocation[index].lost;
   }
 
-  function airstrike(s, g, e, b, load = strikeLoad(g, e, b), aa) {
+  function rollStrike(s, g, e, b, load = strikeLoad(g, e, b), aa) {
     if (!load) return;
     const { impact, payload } = load;
-    const sighting = s.intel[g.side][b.id];
-    const target = b.island ? b.name : navalReference(sighting);
     if (INTERNAL_REPLAY) s.audit.push({ time: s.time, kind: "strike", side: g.side, unit: g.id, target: b.id,
       ...(draftMissions ? { payload, level: flightLevel(e) } : {}), ...(sharedAA && { element: e.id, aa }) });
     if (!sharedAA) {
@@ -2707,9 +2705,19 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       applyLoss(g, e, aa);
     }
     const hits = roll(s, e.count * impact);
+    const damage = hits * (b.island ? damagePerHit : payload === "torpedo" ? 21 : 15);
+    return { hits, damage, aa };
+  }
+
+  function airstrike(s, g, e, b, strike) {
+    if (!sharedAA) strike = rollStrike(s, g, e, b);
+    if (!strike) return;
+    const { hits, damage, aa } = strike;
+    const sighting = s.intel[g.side][b.id];
+    const target = b.island ? b.name : navalReference(sighting);
     if (hits > 0) {
       if (b.island) {
-        b.installations = Math.max(0, b.installations - hits * damagePerHit);
+        b.installations = Math.max(0, b.installations - damage);
         b.runwayRepairAt = s.time + runwayRepairDelay;
         for (let hit = 0; hit < hits; hit++) {
           const open = b.runways.filter(condition => condition >= runwayThreshold);
@@ -2720,7 +2728,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         updateRunways(s, b);
         if (b.installations === 0) b.hp = 0;
       } else {
-        b.hp = Math.max(0, b.hp - hits * (payload === "torpedo" ? 21 : 15));
+        b.hp = Math.max(0, b.hp - damage);
         b.deck = Math.max(0, b.deck - hits * 18);
         b.disabledUntil = Math.max(b.disabledUntil, s.time + 16 + 8 * hits);
         if (b.deck <= 0) {
@@ -3504,8 +3512,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   // Freeze the release roster after the independent cruiser passes and
   // before air movement. A crossing during movement belongs to the next tick.
   function resolveStrikes(s, groups, bases, positions) {
-    // Both maps are local to this step. No resolution cache enters a save.
-    const waves = new Map(), drops = new Map();
+    const waves = new Map(), releases = [], drops = new Map();
     for (const g of groups) {
       if (g.state !== "air") continue;
       for (const e of g.elements) {
@@ -3520,28 +3527,39 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         if (!load || recoveryNeeded(s, g, e)) continue;
         const key = JSON.stringify([g.side, g.package ?? g.id, b.id]);
         if (!waves.has(key)) waves.set(key, { b, members: [] });
-        waves.get(key).members.push({ g, e, load });
+        const wave = waves.get(key);
+        releases.push({ wave, index: wave.members.length });
+        wave.members.push({ g, e, load });
       }
     }
-    // All targets fire with their pre-impact support, even if a cruiser
-    // or the target itself is sunk by the first of several simultaneous hits.
-    for (const wave of waves.values()) {
-      for (const [i, member] of wave.members.entries()) member.aa = waveAA(s, wave, i);
+    // Draw AA on the first release of each wave. Interleave hit rolls in
+    // flight order, even when two members of a wave are not consecutive.
+    // A lethal hit suppresses further drops, but every exposed wave still
+    // receives target fire with the cruisers present before any damage.
+    const remaining = new Map();
+    for (const { wave, index } of releases) {
+      const { b, members } = wave;
+      const member = members[index];
+      const aa = waveAA(s, wave, index);
+      const left = remaining.get(b) ?? (b.island ? b.installations : b.hp);
+      if (left <= 0) continue;
+      member.strike = rollStrike(s, member.g, member.e, b, member.load, aa);
+      remaining.set(b, left - member.strike.damage);
     }
-    for (const { b, members } of waves.values()) {
-      for (const { g, e, load, aa } of members) {
-        if (b.hp <= 0) {
-          if (!g.count) reportFlightLoss(s, g, b.side, e);
-          continue;
-        }
-        e.route = [];
-        if (!b.island) {
-          e.last = copy(b.pos);
-          e.searchSince = null;
-        }
-        airstrike(s, g, e, b, load, aa);
-        drops.set(e, b.pos);
+    for (const { wave, index } of releases) {
+      const { b, members } = wave;
+      const { g, e, strike } = members[index];
+      if (!strike) {
+        if (!g.count) reportFlightLoss(s, g, b.side, e);
+        continue;
       }
+      e.route = [];
+      if (!b.island) {
+        e.last = copy(b.pos);
+        e.searchSince = null;
+      }
+      airstrike(s, g, e, b, strike);
+      drops.set(e, b.pos);
     }
     return drops;
   }
