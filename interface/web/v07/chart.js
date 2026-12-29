@@ -306,6 +306,9 @@ export function flightMarks(unit, scout, selected) {
 const covers = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const around = ({ x, y }, r) => ({ x: x - r, y: y - r, w: r * 2, h: r * 2 });
 
+// Include the stroke and its antialiased edge around each rendezvous ring.
+export const meetingLabelObstacles = (marks, radius) => marks.map(mark => around(mark, radius + 2));
+
 // A fixed number of candidates keeps the work linear in the obstacle count.
 // Null leaves the point visible; the order and wave panels also identify it.
 export function meetingLabelBox(mark, w, h, width, height, obstacles) {
@@ -553,13 +556,16 @@ export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
   for (const s of faces) symbol(ctx, assets, s);
   labels(ctx, t, faces, reserved, ui, tr);
   stackGuides(ctx, groups, active, ui);
+  const meetingPaths = (overlay.meetings ?? []).map(({ points, label }) => ({ path: points.map(t.to), label }));
+  const meetingRadius = Math.max(5, 3.5 * scale);
   const meetingObstacles = [...reserved, ...faces.map(s => around(s.p, s.radius)),
-    ...faces.map(s => s.label).filter(Boolean)];
-  for (const { points, label } of overlay.meetings ?? []) {
+    ...faces.map(s => s.label).filter(Boolean),
+    ...meetingLabelObstacles(meetingPaths.map(({ path }) => path[0]), meetingRadius)];
+  for (const { path, label } of meetingPaths) {
     const color = "#6b3c83";
-    const path = points.map(t.to), mark = path[0];
+    const mark = path[0];
     if (path.length > 1) line(ctx, path, color, [6, 3]);
-    ring(ctx, mark, Math.max(5, 3.5 * scale), color, [4, 3]);
+    ring(ctx, mark, meetingRadius, color, [4, 3]);
     ctx.font = "600 11px system-ui";
     const w = Math.ceil(ctx.measureText(label).width) + 6, h = 17;
     const best = meetingLabelBox(mark, w, h, width, height, meetingObstacles);

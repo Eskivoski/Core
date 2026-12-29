@@ -59,7 +59,13 @@ async function room(t, mode = "ai", runway = false) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "en-GB" });
     await page.addInitScript(() => {
       const original = CanvasRenderingContext2D.prototype.fillText;
+      const arc = CanvasRenderingContext2D.prototype.arc;
       window.meetingPaints = [];
+      window.meetingRings = [];
+      CanvasRenderingContext2D.prototype.arc = function (x, y, radius, ...rest) {
+        if (this.strokeStyle === "#6b3c83") window.meetingRings.push({ x, y, radius });
+        return arc.call(this, x, y, radius, ...rest);
+      };
       CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
         if (["Rendezvous", "Reunión", "Sammelpunkt", "集结点", "Encontro"].includes(text)) {
           window.meetingPaints.push({ text, x: x - 3, y: y - 12,
@@ -230,16 +236,21 @@ for (const first of [true, false]) {
             await page.waitForFunction(text => window.meetingPaints.some(p => p.text === text), label);
             const geometry = await page.evaluate(text => {
               const label = window.meetingPaints.filter(p => p.text === text).at(-1);
+              const ring = window.meetingRings.at(-1);
               const canvas = document.querySelector("#map").getBoundingClientRect();
               const badges = [...document.querySelectorAll(".unit-stack-count")].map(e => e.getBoundingClientRect().toJSON());
               return { label: { left: canvas.left + label.x, top: canvas.top + label.y,
-                right: canvas.left + label.x + label.w, bottom: canvas.top + label.y + label.h }, badges };
+                right: canvas.left + label.x + label.w, bottom: canvas.top + label.y + label.h }, badges,
+                ring: ring && { left: canvas.left + ring.x - ring.radius - 2,
+                  top: canvas.top + ring.y - ring.radius - 2, right: canvas.left + ring.x + ring.radius + 2,
+                  bottom: canvas.top + ring.y + ring.radius + 2 } };
             }, label);
             assert.ok(geometry.badges.length, language + ": missing stack badge");
-            for (const badge of geometry.badges) {
-              const a = geometry.label, b = badge;
+            assert.ok(geometry.ring, language + ": missing rendezvous ring");
+            for (const obstacle of [...geometry.badges, geometry.ring]) {
+              const a = geometry.label, b = obstacle;
               assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top,
-                language + ": rendezvous overlaps stack badge");
+                language + ": rendezvous caption overlaps ring or stack badge");
             }
             await capture("planner-narrow-" + language);
           }
