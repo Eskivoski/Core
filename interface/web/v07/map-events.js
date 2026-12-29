@@ -11,7 +11,7 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
   const shared = { byId, listen, model, time, tr, paint };
   const notes = createNotes({ ...shared, ui: assets.palette.ui });
   const setup = createDeployment({ ...shared, notes, port, assets, onEdit: () => orders.sync() });
-  const orders = createOrders({ ...shared, port, setup, current, node, profile, title, name, finishSelection });
+  const orders = createOrders({ ...shared, port, setup, current, node, profile, title, name, finishSelection, locate });
   const stacks = createStacks({ byId, paint, select, title, icon, symbolId, tr });
 
   function cancelPointer() {
@@ -58,12 +58,13 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     camera.reset();
     paint();
   });
-  listen(byId("center-map-unit"), "click", () => {
-    if (!focus) return;
+  function locate(point) {
+    if (!point) return;
     cancelPointer();
-    camera.center(focus);
+    camera.center(point);
     paint();
-  });
+  }
+  listen(byId("center-map-unit"), "click", () => locate(focus));
   function wheel(event) {
     event.preventDefault();
     if (pointer) return;
@@ -189,13 +190,8 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     paint();
   });
   return {
-    sync, paint, target: orders.target,
+    sync, paint, locate, target: orders.target,
     get aiming() { return setup.aiming || orders.aiming; },
-    locate(point) {
-      cancelPointer();
-      camera.center(point);
-      paint();
-    },
     note: point => notes.editAt(point),
     reset() {
       cancelPointer();

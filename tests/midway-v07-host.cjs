@@ -17,6 +17,7 @@ async function localHost(t) {
   const assets = loadReferenceAssets(file => execFileSync("git", ["show", "HEAD:" + assetDirectory + file],
     { cwd: process.env.LIBRARY_DIR, windowsHide: true }));
   const files = { "index.html": "text/html", "board.js": "text/javascript", "labels.js": "text/javascript",
+    "planner.js": "text/javascript", "planner-labels.js": "text/javascript", "planner.css": "text/css",
     "cards.js": "text/javascript", "chart.js": "text/javascript", "map-events.js": "text/javascript", "camera.js": "text/javascript",
     "orders.js": "text/javascript", "order-plans.js": "text/javascript",
     "reports.js": "text/javascript", "communications.js": "text/javascript", "report-labels.js": "text/javascript",

@@ -2,6 +2,16 @@
 // retained intelligence needed for strike eligibility outside the renderer.
 export function previewOrders(rules, seat, draft) {
   const { human, flights, bases } = seat;
+  if (draft.kind === "strikeTargets") {
+    if (!rules.coordination) return null;
+    return {
+      naval: rules.navalStrikeUnlocked(seat, human),
+      midway: draft.ids.every(id => {
+        const group = flights[id];
+        return group && (rules.TYPES[group.type].fighter || rules.canAttackMidway(seat, group));
+      })
+    };
+  }
   if (draft.kind === "options") {
     const { id } = draft;
     const g = flights[id];

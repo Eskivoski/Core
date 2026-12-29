@@ -1,0 +1,26 @@
+#coord-status {
+  overflow: auto;
+  max-height: 24vh;
+  flex: none;
+  padding: .4rem .6rem;
+  font-size: .82rem;
+  overflow-wrap: anywhere;
+}
+#coord-status summary { cursor: pointer }
+#coord-status .controls { gap: .28rem; margin-top: .25rem }
+#coord-status button { padding: .33rem .42rem }
+#coord-status button:disabled { opacity: .6; cursor: default }
+#coord-status [role=alert], .coord-error { color: var(--gold) }
+.coord-plan { display: grid; grid-template-columns: minmax(0,1fr); gap: .45rem }
+.coord-plan strong, .coord-plan label, .coord-plan span { display: block }
+.coord-plan input, .coord-plan select { margin-block: .12rem }
+.coord-plan strong:empty { display: none }
+.coord-plan input[aria-invalid=true] { border-color: var(--gold) }
+.coord-plan div:has(strong:not(:empty)), #coord-status article + article {
+  padding-top: .4rem;
+  border-top: 1px solid var(--border);
+}
+#actions .coord-plan input { padding-inline: .12rem; font-variant-numeric: tabular-nums }
+@media (width < 1120px) {
+  #actions .coord-plan input { font-size: .73rem }
+}

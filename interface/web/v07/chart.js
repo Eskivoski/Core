@@ -531,6 +531,13 @@ export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
   for (const s of faces) symbol(ctx, assets, s);
   labels(ctx, t, faces, reserved, ui, tr);
   stackGuides(ctx, groups, active, ui);
+  for (const { points, label } of overlay.meetings ?? []) {
+    const color = "#6b3c83";
+    const path = points.map(t.to), mark = path[0];
+    if (path.length > 1) line(ctx, path, color, [6, 3]);
+    ring(ctx, mark, Math.max(5, 3.5 * scale), color, [4, 3]);
+    caption(ctx, label, mark.x + 9, mark.y - 7, color, 11, ui.ocean);
+  }
   const preview = active ? active.stack.members.find(s => s.unit.id === active.preview) :
     interactive && hovering && hitAt(faces, hovering);
   if (preview && !preview.stack) {

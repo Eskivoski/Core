@@ -1,4 +1,5 @@
 import { inside, distance } from "./camera.js";
+import { createPlanner, eligible, strikeTime } from "./planner.js";
 import {
   navalSelection, forceActions, organizationChoices, targets, waveOf, targetUnit,
   orderCommand, flightForecast, remainingRoutes
@@ -15,7 +16,7 @@ const actions = { course: "route", retarget: "retargetWave", organization: "orga
 const pointLabel = p => [p.x, p.y].map(n => +n.toFixed(3)).join(", ");
 const routeLabel = route => route.map(pointLabel).join(" → ");
 
-export function createOrders({ byId, node, listen, model, port, current, finishSelection, setup, profile, title, name, tr, time, paint }) {
+export function createOrders({ byId, node, listen, model, port, current, finishSelection, setup, profile, title, name, tr, time, paint, locate }) {
   const panel = byId("actions"), status = byId("order-status");
   const detail = node("div", "", "order-detail small");
   const buttons = node("div", "", "controls");
@@ -42,7 +43,6 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
   const count = node("label", "", "small");
   const countText = node("span");
   count.append(countText, quantity);
-  panel.append(detail, form, count, buttons, forecast);
 
   let draft, pending, notice, signature, controls, paths, searches, lastSelection, setupEdit;
   const ignored = new Set();
@@ -52,7 +52,10 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
   const option = g => port.preview({ kind: "options", id: g.id }) ?? {};
   const waveIds = (wave, retarget) => port.preview({ kind: "members", wave, retarget }) ?? [];
   const canEdit = () => available() && !pending && !setup.pending && port.active?.() !== false;
-  const canPlot = () => draft && plotting(draft.mode) && !draft.loadout && !draft.target && !draft.stop;
+  const planner = createPlanner({ byId, node, listen, model, title, tr, port, locate, update, send, canEdit });
+  panel.append(detail, form, count, planner.editor, buttons, forecast);
+  const canPlot = () => draft && (plotting(draft.mode) || draft.mode === "coordPoint" || draft.mode === "coordTarget") &&
+    !draft.loadout && !draft.target && !draft.stop;
   const aiming = () => !!(canPlot() || draft && targets[draft.mode] && !draft.target);
   const label = id => {
     const unit = targetUnit(model(), id);
@@ -63,13 +66,13 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     if (!draft?.members) return current();
     return draft.members.map(id => model().flights[id]).filter(Boolean);
   }
-  function stamp() {
+  function stamp(revision = model().revision) {
     const seat = model();
     const groups = current();
     const offers = draft.mode === "organization" ? organizationChoices(seat, groups[0]) : null;
     const members = draft.members ? waveIds(draft.wave, draft.mode === "retarget") : null;
     const forces = !groups[0]?.type ? navalSelection(seat, ids()).forces.map(f => [f.number, f.memberIds]) : null;
-    return JSON.stringify([seat.epoch, seat.revision, seat.phase, members, forces, offers,
+    return JSON.stringify([seat.epoch, revision, seat.phase, members, forces, offers,
       groups.map(g => [g.id, g.counter?.part, g.base, g.package, g.order?.escortPackage,
         g.count, g.hp > 0, g.order?.coordination, g.type === "kate" && g.state === "air"])]);
   }
@@ -99,6 +102,7 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
       return update();
     }
     const opened = draft?.opened ?? model();
+    const submitted = cmd.kind === "coordinate" && draft;
     const selection = lastSelection;
     const expected = affected.map(u => u.id);
     const entry = cmd.kind === "organization" && opened.flights[cmd.from].counter.entryId;
@@ -114,14 +118,26 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     if (pending !== cmd) return;
     pending = null;
     if (result?.status === "accepted" && lastSelection === selection &&
-        ["order", "returnWave", "cancel", "course"].includes(cmd.kind)) finishSelection();
+        ["order", "returnWave", "cancel", "course", "coordinate"].includes(cmd.kind)) finishSelection();
     const accepted = result?.accepted;
     const missing = accepted && expected.filter(id => !accepted.includes(id));
     const list = values => values.map(id => title(opened.flights[id] ?? opened.bases[id] ?? id)).join(", ");
     if (result?.status !== "accepted") {
+      // The room consumes one revision even on a 422. Reopen for explicit
+      // review only if that was the sole change to this seat and selection.
+      if (submitted && result?.status === "rejected" && lastSelection === selection &&
+          model().revision === opened.revision + 1) {
+        draft = submitted;
+        if (stamp(opened.revision) === draft.stamp) {
+          draft.opened = model();
+          draft.stamp = stamp();
+        }
+      }
       const key = { conflict: "onlineStateChanged", rejected: "onlineRejected",
         blocked: "cannotOrder", unavailable: "cannotOrder" }[result?.status] ?? "unknownOrder";
       notice = () => tr(key);
+    } else if (cmd.kind === "coordDecision") {
+      notice = () => tr("coordDone");
     } else if (missing?.length) {
       notice = () => tr("orderPartial", list(accepted), list(missing));
     } else if (entry) {
@@ -137,6 +153,11 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     const { mode, ids } = draft;
     if (!unit || ids.includes(unit.id) || unit.sunk || unit.eliminated) return false;
     const seat = model();
+    if (draft.coordinated) {
+      const options = port.preview({ kind: "strikeTargets", ids });
+      return unit.id === "midway" ? options?.midway :
+        options?.naval && seat.contacts.includes(unit) && unit.live && unit.kind === "naval";
+    }
     if (mode === "transfer") return current().some(g => option(g).transfers?.includes(unit.id));
     if (mode === "escort") return seat.flights[unit.id] && unit.count && !profile(unit.type)?.fighter;
     if (unit.id === "midway") return seat.side === "jp" && unit.hp > 0 &&
@@ -148,6 +169,17 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     return true;
   }
   function target(unit) {
+    if (draft?.coordinated) {
+      if (draft.mode !== "coordTarget" || !canEdit()) return true;
+      if (!validTarget(unit)) notice = () => tr("coordInvalid");
+      else {
+        draft.target = unit.id;
+        draft.mode = "coordPlan";
+        notice = null;
+      }
+      update();
+      return true;
+    }
     if (!draft || !targets[draft.mode]) return false;
     if (draft.target || !canEdit()) return true;
     if (draft.mode === "attackRoute" && !draft.route.length || !validTarget(unit)) {
@@ -164,10 +196,15 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
   function append(point) {
     if (!canEdit() || !canPlot()) return;
     const { route } = draft;
+    const limit = draft.coordinated ? 31 : 32;
     notice = null;
     if (!inside(point, model().map)) notice = () => tr("navalRouteInvalid");
-    else if (route.length >= 32) notice = () => tr("waypointLimit", 32);
-    else if (route.length && distance(route.at(-1), point) <= .1) notice = () => tr("waypointDuplicate");
+    else if (draft.mode === "coordPoint") {
+      draft.point = point;
+      draft.mode = "coordTarget";
+      byId("tab-contacts").click();
+    } else if (route.length >= limit) notice = () => tr("waypointLimit", limit);
+    else if ((route.length || draft.point) && distance(route.at(-1) ?? draft.point, point) <= .1) notice = () => tr("waypointDuplicate");
     else {
       route.push(point);
       draft.risk = null;
@@ -177,6 +214,10 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
   function point(pos, hit) {
     if (!draft) return false;
     if (!canPlot()) return !aiming() || !hit;
+    if (draft.mode === "coordTarget") {
+      if (hit?.stack) return false;
+      if (hit?.contact || hit?.unit?.id === "midway" && model().side === "jp") return target(hit.unit);
+    }
     if (draft.mode === "attackRoute" && draft.route.length &&
         (hit?.contact || hit?.unit?.id === "midway")) return target(hit.unit);
     append(pos);
@@ -214,7 +255,14 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
   }
   function back() {
     if (!draft) return false;
-    if (draft.loadout) {
+    if (draft.mode === "coordPlan") {
+      delete draft.target;
+      draft.mode = "coordTarget";
+    } else if (draft.mode === "coordTarget") {
+      delete draft.point;
+      draft.route = [];
+      draft.mode = "coordPoint";
+    } else if (draft.loadout) {
       draft.loadout = false;
       delete draft.payload;
     } else if (draft.target && draft.mode === "attackRoute") {
@@ -323,6 +371,14 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     const choice = (key, extra, text) => button(key, () => begin(key, extra), text);
     const selected = ids();
     const immediate = (key, cmd) => button(key, () => send(cmd));
+    if (play && seat.capabilities.coordination && seat.coordinated?.some(p =>
+        p.side === seat.side && p.ids.some(id => selected.includes(id)))) {
+      // Reserved members cannot accept ordinary missions or profile edits.
+      // Only a queued launch can still be cancelled independently.
+      const queued = groups.filter(g => g.state !== "air" && g.order?.coordination);
+      if (queued.length) button("cancel", () => send({ kind: "cancel", ids: queued.map(g => g.id) }, queued));
+      return;
+    }
     const options = groups.map(option);
     const any = role => groups.some(g => profile(g.type)?.[role]);
     const kate = missions && groups.some((g, i) => g.type === "kate" && g.state !== "air" && options[i].route);
@@ -344,6 +400,14 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
       }
     }
     if (play && groups.length) {
+      if (eligible(seat, units, profile)) {
+        const targets = port.preview({ kind: "strikeTargets", ids: selected });
+        const blocked = !targets?.midway && !(targets?.naval &&
+          seat.contacts.some(c => c.live && c.kind === "naval" && !c.sunk && !c.eliminated));
+        button("coordAttack", () => begin("coordPoint", { coordinated: true, edits: new Map() }),
+          tr("coordAttack"), null, blocked);
+        if (blocked) info.push(tr("coordNeedTarget"));
+      }
       const scout = any("scout");
       const blocked = options.every(o => o.route === false);
       button("route", () => begin(scout ? "search" : "route", { kate: !scout && kate }),
@@ -426,13 +490,18 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
       const amount = value => profile(unit.type)?.cruise == null ?
         tr("minutes", +value.toFixed(1)) : tr("aircraftCardMiles", +value.toFixed(1));
       const row = single && !draft?.members ? [] : [title(unit)];
+      if (!draft && unit.order?.coordination) {
+        const plan = seat.coordinated.find(p => p.id === unit.order.coordination);
+        if (plan?.present.includes(unit.id)) row.push(tr("coordHolding"));
+        else if (unit.state !== "air") row.push(tr("coordTakeoff") + " " + strikeTime(unit.order.launchAt));
+      }
       if (fuel.length && fuel.every(Number.isFinite)) row.push(tr("minimumFuel", amount(Math.min(...fuel))));
       if (unit.launchPriority) row.push(tr("launchPrioritized"));
       const payload = (unit.type === "kate" && unit.state !== "air" && draft?.payload) || unit.order?.payload || unit.payload;
       if (payload) row.push(tr(payload === "torpedo" ? "flightTorpedo" : "flightBombs"));
       const order = cmd?.order ?? unit.order;
       if (!draft && unit.order?.target) row.push(label(unit.order.target));
-      if (order && (!draft || cmd.order && (targets[mode] ? objective : route.length))) {
+      if (order && !order.coordination && (!draft || cmd.order && (targets[mode] ? objective : route.length))) {
         const projection = flightForecast(port, unit, cmd?.order);
         if (projection?.search) searches.push(projection.search);
         const estimate = projection?.estimate;
@@ -464,7 +533,8 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
       lastSelection = selection;
       form.reset();
     }
-    if (draft && (!available() || draft.stamp !== stamp())) end("onlineStateChanged");
+    if (draft && (!available() || draft.stamp !== stamp() ||
+        draft.coordinated && !eligible(seat, units, profile))) end("onlineStateChanged");
     if (draft?.target) {
       const chosen = targetUnit(seat, draft.target);
       const escortWave = chosen?.order?.kind === "attack" ? chosen.package : null;
@@ -475,6 +545,8 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     searches = [];
     const editingSetup = setup.draft;
     const writable = !!available();
+    planner.syncStatus(pending, writable);
+    if (draft?.mode !== "coordPlan" && !planner.editor.hidden) planner.hide();
     byId("map-actions").hidden = !!draft || !!pending;
     panel.hidden = !writable || !first || first.side !== seat.side || !!pending || setup.pending;
     status.hidden = !writable || !notice && !pending;
@@ -488,14 +560,14 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
       b.type = "button";
       b.dataset.key = key;
       if (pressed != null) b.setAttribute("aria-pressed", pressed);
-      if (["confirm", "kateConfirm", "organizationConfirm"].includes(key)) b.className = "primary";
+      if (["confirm", "kateConfirm", "organizationConfirm", "coordConfirm"].includes(key)) b.className = "primary";
       b.disabled = disabled;
       handlers.set(key, action);
       rows.push(b);
     }
     const force = navalSelection(seat, ids());
     const { mode, route, target: objective } = draft ?? {};
-    const cmd = draft && orderCommand(draft);
+    const cmd = draft && !draft.coordinated && orderCommand(draft);
     const course = mode === "course" ? port.preview(cmd) : null;
     const choices = single && first.type ? organizationChoices(seat, first) : [];
     count.hidden = !draft?.choice?.amount || !!draft?.review;
@@ -511,6 +583,24 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
       if (editingSetup.route.length) info.push(routeLabel(editingSetup.route));
     } else if (mode === "organization") {
       organizationMenu({ info, first, choices, button });
+    } else if (draft?.coordinated) {
+      info.push(tr("coordAttack"), tr(mode === "coordPoint" ? "coordPickPoint" :
+        mode === "coordTarget" ? "coordPickTarget" : "coordSchedule"));
+      if (draft.point) info.push(tr("coordMapPoint") + " · " + pointLabel(draft.point));
+      if (mode === "coordPlan") {
+        info.push(label(objective) + " · " + pointLabel(targetUnit(seat, objective).pos));
+        planner.review(draft, button);
+      } else if (mode === "coordTarget") {
+        if (route.length) button("undo", () => {
+          route.pop();
+          notice = null;
+          update();
+        });
+        if (validTarget(seat.bases.midway)) {
+          button("midway", () => target(seat.bases.midway), seat.bases.midway.name);
+        }
+      }
+      button("back", back);
     } else if (draft) {
       editOrder({ info, units, course, cmd, button });
     } else {
@@ -525,7 +615,7 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     if (course?.courses.length > 1) {
       for (const b of course.courses) reports.push(label(b.id) + " · " + routeLabel(b.route));
     }
-    if (seat.phase === "play") forecasts({ seat, course, reports, cmd, single });
+    if (seat.phase === "play" && !draft?.coordinated) forecasts({ seat, course, reports, cmd, single });
 
     // Polls can change an ETA without interrupting keyboard input, focus or
     // the click in progress. Never retain a handler from a previous snapshot.
@@ -551,20 +641,23 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     get aiming() { return aiming(); },
     get editing() { return !!draft || !!pending; },
     overlay(cursor) {
-      if (!cursor || !canPlot() || !inside(cursor, model().map) || draft.route.length >= 32) return { paths, searches };
+      if (cursor && !inside(cursor, model().map)) cursor = null;
+      const meetings = planner.meetings(draft, cursor);
+      if (!cursor || !canPlot() || draft.route.length >= 32 || draft.point) return { paths, searches, meetings };
       const route = [...draft.route, cursor];
       if (draft.mode === "search") {
         const fans = draft.ids.map(id => port.preview({ kind: "order", id, order: { kind: "search", route } }));
-        return { paths: [], searches: fans.filter(Boolean) };
+        return { paths: [], searches: fans.filter(Boolean), meetings };
       }
       const courses = draft.mode === "course" && port.preview({ kind: "course", ids: draft.ids, route })?.courses;
-      return { paths: participants().map(unit => ({ draft: true, points: [setup.position(unit),
+      return { meetings, paths: participants().map(unit => ({ draft: true, points: [setup.position(unit),
         ...(courses ? courses.find(c => c.id === unit.id).route : route)] })) };
     },
     reset() {
       pending = lastSelection = signature = controls = setupEdit = null;
       paths = searches = [];
       ignored.clear();
+      planner.reset();
       end();
       buttons.replaceChildren();
       detail.textContent = forecast.textContent = status.textContent = "";
