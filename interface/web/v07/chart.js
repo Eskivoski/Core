@@ -306,6 +306,28 @@ export function flightMarks(unit, scout, selected) {
 const covers = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const around = ({ x, y }, r) => ({ x: x - r, y: y - r, w: r * 2, h: r * 2 });
 
+// A fixed number of candidates keeps the work linear in the obstacle count.
+// Null leaves the point visible; the order and wave panels also identify it.
+export function meetingLabelBox(mark, w, h, width, height, obstacles) {
+  if (w + 4 > width || h + 4 > height) return null;
+  const maxX = width - w - 2, maxY = height - h - 2;
+  const clamp = (n, max) => Math.max(2, Math.min(max, n));
+  const xs = [mark.x + 9, mark.x - w - 9, mark.x - w / 2];
+  const ys = [mark.y - h - 4, mark.y + 8, mark.y - h / 2];
+  for (let i = 0; i <= 8; i++) {
+    xs.push(2 + (maxX - 2) * i / 8);
+    ys.push(2 + (maxY - 2) * i / 8);
+  }
+  let best = null, cost = Infinity;
+  for (const rawY of ys) for (const rawX of xs) {
+    const box = { x: clamp(rawX, maxX), y: clamp(rawY, maxY), w, h };
+    if (obstacles.some(other => covers(box, other))) continue;
+    const d = Math.hypot(box.x + w / 2 - mark.x, box.y + h / 2 - mark.y);
+    if (d < cost) { best = box; cost = d; }
+  }
+  return best;
+}
+
 function caption(ctx, text, x, y, color, size, ocean) {
   ctx.save();
   ctx.font = "600 " + size + "px system-ui";
@@ -539,21 +561,8 @@ export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
     if (path.length > 1) line(ctx, path, color, [6, 3]);
     ring(ctx, mark, Math.max(5, 3.5 * scale), color, [4, 3]);
     ctx.font = "600 11px system-ui";
-    const w = Math.ceil(ctx.measureText(label).width) + 6, h = 17, gap = 4;
-    const xs = [mark.x + 9, mark.x - w - 9], ys = [mark.y - h - 4, mark.y + 8];
-    for (const box of meetingObstacles) {
-      xs.push(box.x - w - gap, box.x + box.w + gap);
-      ys.push(box.y - h - gap, box.y + box.h + gap);
-    }
-    let best, cost = Infinity;
-    for (const rawY of ys) for (const rawX of xs) {
-      const x = Math.max(2, Math.min(width - w - 2, rawX));
-      const y = Math.max(2, Math.min(height - h - 2, rawY));
-      const box = { x, y, w, h };
-      if (w + 4 > width || h + 4 > height || meetingObstacles.some(b => covers(box, b))) continue;
-      const d = Math.hypot(x - mark.x, y - mark.y);
-      if (d < cost) { best = box; cost = d; }
-    }
+    const w = Math.ceil(ctx.measureText(label).width) + 6, h = 17;
+    const best = meetingLabelBox(mark, w, h, width, height, meetingObstacles);
     if (best) {
       line(ctx, [mark, { x: best.x + best.w / 2, y: best.y + best.h / 2 }], color, [2, 3]);
       caption(ctx, label, best.x + 3, best.y + 12, color, 11, ui.ocean);

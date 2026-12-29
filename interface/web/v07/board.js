@@ -381,7 +381,7 @@ export async function createBoard(assetBase, { chartPort, definition, chartChang
   });
   for (const key of ["controls", "help"]) click("open-" + key, () => {
     byId("dialog-title").textContent = tr(key);
-    byId("instructions").textContent = key === "controls" ? tr("navigation") : byId("setup").querySelector("p").textContent;
+    byId("instructions").textContent = key === "controls" ? tr("navigation") + " " + tr("measureHelp") : tr("helpOverview");
     dialog.showModal();
   });
   for (const button of all("button[aria-expanded]")) {

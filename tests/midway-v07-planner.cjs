@@ -57,6 +57,17 @@ async function room(t, mode = "ai", runway = false) {
   }
   async function open(cookie = jp) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "en-GB" });
+    await page.addInitScript(() => {
+      const original = CanvasRenderingContext2D.prototype.fillText;
+      window.meetingPaints = [];
+      CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
+        if (["Rendezvous", "Reunión", "Sammelpunkt", "集结点", "Encontro"].includes(text)) {
+          window.meetingPaints.push({ text, x: x - 3, y: y - 12,
+            w: Math.ceil(this.measureText(text).width) + 6, h: 17 });
+        }
+        return original.call(this, text, x, y, ...rest);
+      };
+    });
     page.setDefaultTimeout(20000);
     page.on("pageerror", e => errors.push(e.message));
     const [name, value] = cookie.split("=");
@@ -213,7 +224,25 @@ for (const first of [true, false]) {
         await page.setViewportSize({ width, height });
         for (const language of ["en", "es", "de", "zh-CN", "pt-BR"]) {
           await el("#language").selectOption(language);
-          if (width === 390 && height === 844) await capture("planner-narrow-" + language);
+          if (width === 390 && height === 844) {
+            const label = { en: "Rendezvous", es: "Reunión", de: "Sammelpunkt",
+              "zh-CN": "集结点", "pt-BR": "Encontro" }[language];
+            await page.waitForFunction(text => window.meetingPaints.some(p => p.text === text), label);
+            const geometry = await page.evaluate(text => {
+              const label = window.meetingPaints.filter(p => p.text === text).at(-1);
+              const canvas = document.querySelector("#map").getBoundingClientRect();
+              const badges = [...document.querySelectorAll(".unit-stack-count")].map(e => e.getBoundingClientRect().toJSON());
+              return { label: { left: canvas.left + label.x, top: canvas.top + label.y,
+                right: canvas.left + label.x + label.w, bottom: canvas.top + label.y + label.h }, badges };
+            }, label);
+            assert.ok(geometry.badges.length, language + ": missing stack badge");
+            for (const badge of geometry.badges) {
+              const a = geometry.label, b = badge;
+              assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top,
+                language + ": rendezvous overlaps stack badge");
+            }
+            await capture("planner-narrow-" + language);
+          }
           const targets = ["meetAt", "deadline", ...ids].map(field);
           targets.push(key("coordConfirm"), key("back"));
           const seen = new Set();
@@ -242,6 +271,9 @@ for (const first of [true, false]) {
     }
     const result = await send(key("coordConfirm"));
     assert.deepEqual(result.game.coordinated[0].ids, ids);
+    const planPoint = result.game.coordinated[0].point;
+    assert.ok((await el("#coord-status summary").innerText()).includes(
+      [planPoint.x, planPoint.y].map(n => +n.toFixed(3)).join(", ")));
     assert.equal(result.game.coordinated[0].meetAt, first ? 29 : 22);
     const release = first ? 21.25 : 21;
     await advance(release - .25);

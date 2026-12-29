@@ -4,6 +4,7 @@ const startMinutes = 4 * 60 + 30;
 const fallbackKeys = { proceed: "coordProceed", cancel: "coordCancel" };
 const pad = n => String(n).padStart(2, "0");
 const finite = Number.isFinite;
+const pointLabel = p => [p.x, p.y].map(n => +n.toFixed(3)).join(", ");
 
 export function strikeTime(minutes) {
   if (!finite(minutes)) return "—";
@@ -187,6 +188,7 @@ export function createPlanner({ byId, node, listen, model, title, tr, port, loca
         p.wave, p.present.length, p.ids.length, strikeTime(p.deadline)));
       if (urgent) heading.setAttribute("role", "alert");
       const summary = node("summary", [name ? title(name) : tr("contactExpired"),
+        tr("coordMapPoint") + " · " + pointLabel(p.point),
         tr("coordMeeting") + " " + strikeTime(p.meetAt),
         urgent && !p.awaiting && tr("coordWindow", strikeTime(p.deadline)),
         p.fallback && tr("coordFallback") + " · " + tr(fallbackKeys[p.fallback])].filter(Boolean).join(" · "));
