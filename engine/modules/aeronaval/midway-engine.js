@@ -2717,7 +2717,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     return { hits, damage, aa };
   }
 
-  function airstrike(s, g, e, b, strike) {
+  function airstrike(s, g, e, b, strike, sinkings) {
     if (!sharedAA) strike = rollStrike(s, g, e, b);
     if (!strike) return;
     const { hits, damage, aa } = strike;
@@ -2773,6 +2773,9 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     if (sharedAA && g.elements.length > 1) e.spent = true;
     g.spent = !sharedAA || !g.elements.some(onStrike);
     if (b.hp <= 0) {
+      // Damage is final. In 6/5, flights moving before the lethal release
+      // still navigate by their live fix until the attacker's movement turn.
+      const loss = sharedAA && !b.island && { attacker: g, sighting, flights: [] };
       for (const pending of combatOrder(s.flights)) {
         if (pending.side !== g.side || pending.order?.kind !== "attack" ||
             pending.order.target !== b.id) continue;
@@ -2780,8 +2783,10 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
           cancelOrder(pending);
           continue;
         }
-        holdStrike(s, pending, b.id);
+        if (loss) loss.flights.push(pending);
+        else holdStrike(s, pending, b.id);
       }
+      if (loss) sinkings.set(b.id, loss);
     }
   }
 
@@ -3353,7 +3358,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     }
   }
 
-  function destination(s, g, e) {
+  function destination(s, g, e, priorFix) {
     if (!distanceFuel) checkRecovery(s, g, e);
     if (e.returning) return returnLeg(s, g, e);
     const spec = TYPES[g.type];
@@ -3402,12 +3407,12 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       e.returning = true;
       return returnLeg(s, g, e);
     }
-    const c = contactFor(s, g.side, e.target);
+    const c = priorFix ?? contactFor(s, g.side, e.target);
     if (c?.live) {
       e.last = copy(c.pos); e.searchSince = null;
     }
     if (e.kind === "attack" && e.route.length) {
-      if (e.target === "midway" ? s.bases.midway.hp <= 0 : s.intel[g.side][e.target]?.sunk) {
+      if (e.target === "midway" ? s.bases.midway.hp <= 0 : !priorFix && s.intel[g.side][e.target]?.sunk) {
         holdStrike(s, g, e.target);
         return null;
       }
@@ -3427,7 +3432,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
     }
     if (e.kind === "attack" && c?.live) {
       const b = s.bases[e.target];
-      if (b.hp > 0) {
+      if (b.hp > 0 || priorFix) {
         if (distance(e.pos, c.pos) <= STRIKE_RANGE) {
           if (draftMissions && e.torpedoTarget === e.target && flightLevel(e) > 0) {
             return withinMap(fromBearing(e.pos, e.heading ?? bearingTo(e.pos, c.pos), 2));
@@ -3521,7 +3526,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   // Freeze the release roster after the independent cruiser passes and
   // before air movement. A crossing during movement belongs to the next tick.
   function resolveStrikes(s, groups, bases, positions) {
-    const waves = new Map(), releases = [], drops = new Map();
+    const waves = new Map(), releases = [], drops = new Map(), sinkings = new Map();
     for (const g of groups) {
       if (g.state !== "air") continue;
       for (const e of g.elements) {
@@ -3567,14 +3572,20 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
         e.last = copy(b.pos);
         e.searchSince = null;
       }
-      airstrike(s, g, e, b, strike);
+      airstrike(s, g, e, b, strike, sinkings);
       drops.set(e, b.pos);
     }
-    return drops;
+    return { drops, sinkings };
   }
 
-  function advanceAir(s, g, wavePosition, combatMinutes, shared, drops) {
+  function advanceAir(s, g, wavePosition, combatMinutes, shared, strikes) {
     if (g.state !== "air") return;
+    const target = g.order?.target;
+    const loss = strikes?.sinkings.get(target);
+    if (loss?.attacker === g) {
+      for (const pending of loss.flights) holdStrike(s, pending, target);
+      strikes.sinkings.delete(target);
+    }
     for (const e of g.elements) {
       if (draftMissions && e.status === "landed" && s.bases[e.landing].kind === "carrier") {
         e.serviceRemaining = remainingService(s, s.bases[e.landing], e.serviceRemaining, STEP);
@@ -3605,7 +3616,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
           e.pos = withinMap(fromBearing(e.pos, e.heading, performance.speed * flightMinutes / 60));
         } else {
           // Finish the release leg before turning for home next tick.
-          const next = drops?.get(e) ?? destination(s, g, e);
+          const priorFix = onStrike(e) ? strikes?.sinkings.get(e.target)?.sighting : undefined;
+          const next = strikes?.drops.get(e) ?? destination(s, g, e, priorFix);
           if (next && !e.engagement) {
             performance = airPerformance(s, g, e);
             e.pos = outward(e.pos, next, performance.speed * flightMinutes / 60);
@@ -3750,8 +3762,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
       updateFlightLevels(s, groups, s.time);
     } else if (draftFlight) updateFlightLevels(s, groups, s.time - STEP);
     const waves = advanceAirWaves(s);
-    const drops = sharedAA ? resolveStrikes(s, groups, bases, waves.positions) : null;
-    for (const g of groups) advanceAir(s, g, waves.positions.get(g.id), combatMinutes, waves.shared?.get(g.id), drops);
+    const strikes = sharedAA ? resolveStrikes(s, groups, bases, waves.positions) : null;
+    for (const g of groups) advanceAir(s, g, waves.positions.get(g.id), combatMinutes, waves.shared?.get(g.id), strikes);
     if (draftFlight && !distanceFuel) completeFlightLevels(groups, s.time);
     for (const { key, active, carrier, hold } of waves.completed) {
       for (const g of active) {
