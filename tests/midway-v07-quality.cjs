@@ -111,6 +111,15 @@ test("setup, play and final controls and reference dialogs across languages and 
           const dialog = page.locator("dialog[open]");
           assert.ok(await dialog.isVisible(), context + " " + id);
           assert.ok((await dialog.locator("#instructions").innerText()).trim(), context + " empty reference");
+          if (id === "open-help") {
+            assert.ok((await dialog.locator("#instructions").innerText()).length > 100, context + " incomplete help");
+            const scrollable = await dialog.evaluate(el => el.scrollHeight > el.clientHeight + 1);
+            if (scrollable) {
+              await dialog.locator("button").focus();
+              await page.keyboard.press("End");
+              await page.waitForFunction(() => document.querySelector("dialog[open]").scrollTop > 0);
+            }
+          }
           await page.keyboard.press("Escape");
           assert.equal(await page.evaluate(() => document.activeElement.id), id, context + " focus return");
         }
