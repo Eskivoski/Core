@@ -14,6 +14,12 @@ function start(engine, seed, demo = false) {
   return s;
 }
 
+function finish(engine, s) {
+  for (let step = s.time * 4; step < 1680; step++) engine.tick(s);
+  assert.equal(s.phase, "end");
+  return [s.time, s.results.jp, s.results.us, s.results.winner];
+}
+
 test("single-factor fixtures leave the candidate intact and demo forces unchanged", () => {
   const total = (engine, demo) => Object.values(engine.create({ demo }).flights).reduce((n, g) => n + g.count, 0);
   const small = build("size"), forces = build("forces"), range = build("range");
@@ -26,7 +32,9 @@ test("single-factor fixtures leave the candidate intact and demo forces unchange
   assert.deepEqual(sample(forces, input), sample(M, input));
   const passive = { ...input, demo: false, active: false, seed: 627 };
   const game = sample(M, passive);
-  assert.deepEqual([game.minutes, game.jp, game.us, game.winner], [420, 10, 10, "draw"]);
+  const expected = finish(reference, start(reference, passive.seed));
+  assert.deepEqual(expected, [420, 21, 0, "jp"]);
+  assert.deepEqual([game.minutes, game.jp, game.us, game.winner], expected);
   assert.ok(game.waves.some(w => w.members.length > 1));
   assert.ok(sample(build("individual"), { ...passive, factor: "individual" }).waves.every(w => w.members.length === 1));
   const commitments = engine => {
@@ -97,7 +105,7 @@ function checkReleases(core, html, units, results, remaining) {
     results.map(result => Number(result.split("/")[1])));
 }
 
-for (const [seed, minute] of [[7, 345.5], [42, 340.5], [1942, 343.75]]) {
+for (const [seed, minute] of [[7, 345.5], [42, 341.75], [1942, 343.75]]) {
   test("trace wave membership, roll order and earlier interceptions through divergence on " + seed, t => {
     const core = start(M, seed), html = start(reference, seed);
     const vals = ["akagi-val-1", "akagi-val-2", "kaga-val-1", "kaga-val-2"];
@@ -134,17 +142,20 @@ for (const [seed, minute] of [[7, 345.5], [42, 340.5], [1942, 343.75]]) {
         checkReleases(core, html, vals, ["2/1", "1/1", "2/0", "1/1"], 20);
         assert.equal(core.randomState, 1568226667);
       }
-      if (seed === 42 && [332.5, 333, 340.25].includes(core.time)) {
-        const kaga = s => s.flights["kaga-zero-2"].elements[0];
-        if (core.time === 332.5) {
-          for (const s of [core, html]) assert.equal(kaga(s).engagement.d.id, "midway-pby-1-1-1");
-        } else if (core.time === 333) {
-          assert.deepEqual([kaga(core).kind, kaga(html).kind], ["patrol", "orbit"]);
-          assert.equal(kaga(core).ammo, 9.25);
-          assert.equal(kaga(html).ammo, 9.25);
-        } else {
-          assert.equal(kaga(core).engagement.d.id, "midway-pby-1-1-0");
-          assert.ok(!kaga(html).engagement);
+      if (seed === 42 && [332.5, 333, 340.25, 340.5].includes(core.time)) {
+        for (const s of [core, html]) {
+          const kaga = s.flights["kaga-zero-2"], zero = kaga.elements[0];
+          if (s.time === 332.5) {
+            assert.equal(zero.engagement.d.id, "midway-pby-1-1-1");
+            assert.equal(zero.patrolReturn, true);
+            continue;
+          }
+          assert.deepEqual([zero.kind, kaga.order.kind, zero.target, zero.ammo], ["orbit", "orbit", null, 9.25]);
+          assert.ok(!zero.engagement);
+          if (s.time === 340.5) {
+            assert.deepEqual(combat(s).filter(a => a[0] === s.time).map(a => a[1]), ["hiryu-zero-1"]);
+            assert.deepEqual(rolls(s), [0, 0]);
+          }
         }
       }
     }
@@ -154,9 +165,22 @@ for (const [seed, minute] of [[7, 345.5], [42, 340.5], [1942, 343.75]]) {
     t.diagnostic(JSON.stringify({ seed, minute, earlierCombats: prior(core).length,
       events: [core, html].map(s => ({ attacks: attacks(s), rolls: rolls(s), hitsAndAA: hits(s) })) }));
     if (seed === 42) {
-      assert.deepEqual(combat(core).slice(-2).map(a => a[1]), ["kaga-zero-2", "hiryu-zero-1"]);
-      assert.deepEqual(combat(html).filter(a => a[0] === minute).map(a => a[1]), ["hiryu-zero-1"]);
-      assert.deepEqual([rolls(core), rolls(html)], [[0, 0, 0, 0], [0, 0]]);
+      // Hiryu's next engagement resolves at 341.75 here and 342.25 in the HTML.
+      const current = s => combat(s).filter(a => a[0] === s.time).map(a => a.slice(1, 3));
+      const hiryu = [["hiryu-zero-1", "midway-pby-2"]];
+      assert.deepEqual([current(core), current(html)], [hiryu, []]);
+      assert.deepEqual([rolls(core), rolls(html)], [[1, 0], []]);
+      for (let step = 0; step < 2; step++) {
+        M.tick(core);
+        reference.tick(html);
+      }
+      assert.equal(html.time, 342.25);
+      assert.deepEqual([current(core), current(html)], [[], hiryu]);
+      assert.deepEqual([rolls(core), rolls(html)], [[], [1, 0]]);
+      assert.equal(core.randomState, html.randomState);
+      const expected = finish(reference, html);
+      assert.deepEqual(expected, [420, 0, 20, "us"]);
+      assert.deepEqual(finish(M, core), expected);
     } else {
       // The next difference is an interception. Its four draws can change
       // a later strike even when neither aircraft takes a combat loss.
