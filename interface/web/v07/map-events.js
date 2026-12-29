@@ -7,6 +7,7 @@ import { createStacks } from "./stacks.js";
 
 export function createChart({ byId, listen, model, selected, select, time, tr, assets, profile, port, tracks, title, icon, node, current, name, finishSelection, chartChanged }) {
   const canvas = byId("map"), camera = createCamera(canvas);
+  const measureForm = byId("measure-form"), measureResult = byId("measure-result");
   let sprites = [], pointer, measure, drag, focus, hovering;
   const shared = { byId, listen, model, time, tr, paint };
   const notes = createNotes({ ...shared, ui: assets.palette.ui, chartChanged });
@@ -18,7 +19,7 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     if (!pointer) return;
     const { id, ruler } = pointer;
     pointer = drag = null;
-    if (ruler) measure = null;
+    if (ruler) { measure = null; showMeasure(); }
     canvas.classList.remove("panning");
     if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
   }
@@ -43,8 +44,33 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     orders.sync();
     focus = setup.position(unit);
     notes.localize();
+    for (const input of measureForm.querySelectorAll("input")) {
+      input.max = input.name.startsWith("x") ? model().map.width : model().map.height;
+    }
+    showMeasure();
     paint();
   }
+
+  function showMeasure() {
+    const value = measure && new Intl.NumberFormat(document.documentElement.lang,
+      { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(distance(...measure));
+    measureResult.textContent = measure ? tr("measureResult", value) : "";
+  }
+  listen(measureForm, "submit", event => {
+    event.preventDefault();
+    const inputs = measureForm.elements;
+    cancelPointer();
+    measure = [{ x: inputs.x1.valueAsNumber, y: inputs.y1.valueAsNumber },
+      { x: inputs.x2.valueAsNumber, y: inputs.y2.valueAsNumber }];
+    showMeasure();
+    paint();
+  });
+  listen(byId("measure-clear"), "click", () => {
+    measure = null;
+    measureForm.reset();
+    showMeasure();
+    paint();
+  });
 
   for (const [id, factor] of [["zoom-in", zoomStep], ["zoom-out", 1 / zoomStep]]) {
     listen(byId(id), "click", () => {
@@ -150,6 +176,7 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     const { opened, moved, ruler, hit: startedOn, aiming } = pointer;
     pointer = null;
     canvas.classList.remove("panning");
+    if (ruler) showMeasure();
     if (drag) {
       const drop = drag;
       drag = null;
@@ -186,7 +213,7 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
     if (pointer) cancelPointer();
     else if (stacks.dismiss() || notes.dismiss() || setup.cancel() || orders.cancel()) return;
-    else measure = null;
+    else { measure = null; showMeasure(); }
     paint();
   });
   return {
@@ -196,6 +223,8 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     reset() {
       cancelPointer();
       measure = focus = hovering = null;
+      measureForm.reset();
+      showMeasure();
       camera.reset();
       setup.reset();
       orders.reset();

@@ -57,6 +57,23 @@ async function room(t, mode = "ai", runway = false) {
   }
   async function open(cookie = jp) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "en-GB" });
+    await page.addInitScript(() => {
+      const original = CanvasRenderingContext2D.prototype.fillText;
+      const arc = CanvasRenderingContext2D.prototype.arc;
+      window.meetingPaints = [];
+      window.meetingRings = [];
+      CanvasRenderingContext2D.prototype.arc = function (x, y, radius, ...rest) {
+        if (this.strokeStyle === "#6b3c83") window.meetingRings.push({ x, y, radius });
+        return arc.call(this, x, y, radius, ...rest);
+      };
+      CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
+        if (["Rendezvous", "Reunión", "Sammelpunkt", "集结点", "Encontro"].includes(text)) {
+          window.meetingPaints.push({ text, x: x - 3, y: y - 12,
+            w: Math.ceil(this.measureText(text).width) + 6, h: 17 });
+        }
+        return original.call(this, text, x, y, ...rest);
+      };
+    });
     page.setDefaultTimeout(20000);
     page.on("pageerror", e => errors.push(e.message));
     const [name, value] = cookie.split("=");
@@ -208,10 +225,66 @@ for (const first of [true, false]) {
     if (first) {
       await el(field("meetAt")).fill("04:59:00");
       for (const id of ids) await el(field(id)).fill("04:37:00");
-      await capture("planner-narrow");
+      for (const [width, height] of [[390, 844], [390, 500], [849, 700], [850, 700],
+        [1024, 700], [1119, 700], [1120, 700], [1440, 700], [1920, 700]]) {
+        await page.setViewportSize({ width, height });
+        for (const language of ["en", "es", "de", "zh-CN", "pt-BR"]) {
+          await el("#language").selectOption(language);
+          if (width === 390 && height === 844) {
+            const label = { en: "Rendezvous", es: "Reunión", de: "Sammelpunkt",
+              "zh-CN": "集结点", "pt-BR": "Encontro" }[language];
+            await page.waitForFunction(text => window.meetingPaints.some(p => p.text === text), label);
+            const geometry = await page.evaluate(text => {
+              const label = window.meetingPaints.filter(p => p.text === text).at(-1);
+              const ring = window.meetingRings.at(-1);
+              const canvas = document.querySelector("#map").getBoundingClientRect();
+              const badges = [...document.querySelectorAll(".unit-stack-count")].map(e => e.getBoundingClientRect().toJSON());
+              return { label: { left: canvas.left + label.x, top: canvas.top + label.y,
+                right: canvas.left + label.x + label.w, bottom: canvas.top + label.y + label.h }, badges,
+                ring: ring && { left: canvas.left + ring.x - ring.radius - 2,
+                  top: canvas.top + ring.y - ring.radius - 2, right: canvas.left + ring.x + ring.radius + 2,
+                  bottom: canvas.top + ring.y + ring.radius + 2 } };
+            }, label);
+            assert.ok(geometry.badges.length, language + ": missing stack badge");
+            assert.ok(geometry.ring, language + ": missing rendezvous ring");
+            for (const obstacle of [...geometry.badges, geometry.ring]) {
+              const a = geometry.label, b = obstacle;
+              assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top,
+                language + ": rendezvous caption overlaps ring or stack badge");
+            }
+            await capture("planner-narrow-" + language);
+          }
+          const targets = ["meetAt", "deadline", ...ids].map(field);
+          targets.push(key("coordConfirm"), key("back"));
+          const seen = new Set();
+          await el(targets[0]).focus();
+          for (let i = 0; i < 30; i++) {
+            const current = await page.evaluate(() => {
+              const e = document.activeElement, pane = e.closest(".aircraft-guide");
+              if (!pane) return null;
+              const a = e.getBoundingClientRect(), b = pane.getBoundingClientRect();
+              return { id: e.getAttribute("data-coord-time"), key: e.getAttribute("data-key"),
+                visible: a.top >= b.top - 1 && a.bottom <= b.bottom + 1 &&
+                  a.left >= b.left - 1 && a.right <= b.right + 1 };
+            });
+            if (current && (current.id || current.key)) {
+              const selector = current.id ? field(current.id) : key(current.key);
+              if (targets.includes(selector)) {
+                assert.ok(current.visible, width + "x" + height + " " + language + ": focused control clipped: " + selector);
+                seen.add(selector);
+              }
+            }
+            await page.keyboard.press("Tab");
+          }
+          assert.deepEqual([...seen].sort(), targets.slice().sort(), width + "x" + height + " " + language + ": keyboard traversal");
+        }
+      }
     }
     const result = await send(key("coordConfirm"));
     assert.deepEqual(result.game.coordinated[0].ids, ids);
+    const planPoint = result.game.coordinated[0].point;
+    assert.ok((await el("#coord-status summary").innerText()).includes(
+      [planPoint.x, planPoint.y].map(n => +n.toFixed(3)).join(", ")));
     assert.equal(result.game.coordinated[0].meetAt, first ? 29 : 22);
     const release = first ? 21.25 : 21;
     await advance(release - .25);

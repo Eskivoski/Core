@@ -124,8 +124,19 @@
           <div class="map-tool-buttons">
             <button id="toggle-aircraft-guide" data-label="aircraftGuide" aria-controls="aircraft-guide-list" aria-expanded="false"></button>
             <button id="toggle-map-notes" data-label="mapNotes" aria-controls="map-notes" aria-expanded="false">▤</button>
+            <button id="toggle-measure" data-label="measureDistance" aria-controls="measure-form" aria-expanded="false">↔</button>
           </div>
           <ul id="aircraft-guide-list" hidden></ul>
+          <form id="measure-form" hidden>
+            <strong data-text="measureDistance"></strong>
+            <label><span data-text="measureStartX"></span><input name="x1" type="number" min="0" step="any" required></label>
+            <label><span data-text="measureStartY"></span><input name="y1" type="number" min="0" step="any" required></label>
+            <label><span data-text="measureEndX"></span><input name="x2" type="number" min="0" step="any" required></label>
+            <label><span data-text="measureEndY"></span><input name="y2" type="number" min="0" step="any" required></label>
+            <button type="submit" data-text="measureApply"></button>
+            <button type="button" id="measure-clear" data-text="measureClear"></button>
+            <output id="measure-result" role="status" aria-live="polite"></output>
+          </form>
           <section id="map-notes" data-label="mapNotes" hidden>
             <button id="place-map-note" aria-pressed="false" data-text="mapNotePlace"></button>
             <div id="note-list"></div>
