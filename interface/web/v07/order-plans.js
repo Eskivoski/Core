@@ -26,8 +26,9 @@ export function previewOrders(rules, seat, draft) {
     };
   }
   if (draft.kind === "members") {
-    const groups = draft.retarget ? rules.waveGroups : rules.waveReturnGroups;
-    return groups(seat, human, draft.wave).map(g => g.id);
+    const groups = draft.retarget ? rules.waveGroups(seat, human, draft.wave) :
+      rules.waveReturnGroups(seat, human, draft.wave, draft.withRoute);
+    return groups.map(g => g.id);
   }
   if (draft.kind === "shadow") return rules.canShadow(seat, bases[draft.id], draft.target);
   if (draft.kind === "forecast") {

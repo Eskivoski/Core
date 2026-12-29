@@ -50,7 +50,8 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
   const available = () => port?.command && port.preview && !model().replay && !model().waitingForResume &&
     (model().phase === "play" || model().phase === "setup" && !model().ready[model().side]);
   const option = g => port.preview({ kind: "options", id: g.id }) ?? {};
-  const waveIds = (wave, retarget) => port.preview({ kind: "members", wave, retarget }) ?? [];
+  const waveIds = (wave, mode) => port.preview({ kind: "members", wave,
+    retarget: mode === "retarget", withRoute: mode === "withdrawalRoute" }) ?? [];
   const canEdit = () => available() && !pending && !setup.pending && port.active?.() !== false;
   const planner = createPlanner({ byId, node, listen, model, title, tr, port, locate, update, send, canEdit });
   panel.append(detail, form, count, planner.editor, buttons, forecast);
@@ -70,7 +71,7 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     const seat = model();
     const groups = current();
     const offers = draft.mode === "organization" ? organizationChoices(seat, groups[0]) : null;
-    const members = draft.members ? waveIds(draft.wave, draft.mode === "retarget") : null;
+    const members = draft.members ? waveIds(draft.wave, draft.mode) : null;
     const forces = !groups[0]?.type ? navalSelection(seat, ids()).forces.map(f => [f.number, f.memberIds]) : null;
     return JSON.stringify([seat.epoch, revision, seat.phase, members, forces, offers,
       groups.map(g => [g.id, g.counter?.part, g.base, g.package, g.order?.escortPackage,
@@ -435,11 +436,14 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
       const wave = waveOf(first);
       if (wave != null && units.every(u => waveOf(u) === wave)) {
         const member = groups.find((g, i) => options[i].wave);
-        if (member) choice("retarget", { wave, member: member.id, members: waveIds(wave, true) }, tr("retargetWave"));
-        const members = waveIds(wave, false);
+        if (member) choice("retarget", { wave, member: member.id, members: waveIds(wave, "retarget") }, tr("retargetWave"));
+        const members = waveIds(wave, "returnWave");
         if (members.length) {
           button("returnWave", () => send({ kind: "returnWave", wave }, members.map(id => seat.flights[id])));
-          if (missions) choice("withdrawalRoute", { wave, members });
+        }
+        if (missions) {
+          const routed = waveIds(wave, "withdrawalRoute");
+          if (routed.length) choice("withdrawalRoute", { wave, members: routed });
         }
       }
       if (groups.some(g => g.state === "air")) immediate("return",

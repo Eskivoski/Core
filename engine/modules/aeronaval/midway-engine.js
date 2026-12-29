@@ -1475,12 +1475,15 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   }
   // END SERVER SIMULATION
 
-  function waveReturnGroups(s, side, wave) {
+  function waveReturnGroups(s, side, wave, withRoute = false) {
     if (wave == null || (coordination && s.coordinated?.some(p => p.side === side && p.wave === wave))) return [];
+    // A v.07 recall leaves a strike already on its way home eligible for
+    // wave escort. A plotted withdrawal can still give it a new route.
+    const includeReturning = draftMissions && (configuration.rulesVersion !== 5 || withRoute);
     return Object.values(s.flights).filter(g => g.side === side &&
       (g.package === wave || g.order?.escortPackage === wave) &&
       (g.state === "air" ? g.elements.some(e => e.status === "air" &&
-        (!e.returning || (draftMissions && returningFromStrike(e)))) :
+        (!e.returning || (includeReturning && returningFromStrike(e)))) :
         waitingToLaunch(g)));
   }
 
@@ -1488,7 +1491,7 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   function returnWave(s, side, wave, route = []) {
     if (s.phase !== "play") return [];
     if (!Array.isArray(route) || route.length > 32 || ![...route].every(p => Number.isFinite(p?.x) && Number.isFinite(p?.y) && inMap(p))) return [];
-    const groups = waveReturnGroups(s, side, wave);
+    const groups = waveReturnGroups(s, side, wave, route.length > 0);
     if (groups.some(inCombat)) return [];
     const key = waveKey(side, wave);
     let formation = s.airWaves?.get(key);
