@@ -5,7 +5,7 @@ const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { parseArgs } = require("node:util");
+const { isDeepStrictEqual: same, parseArgs } = require("node:util");
 
 const names = ["Core", "Website", "Library"];
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -14,6 +14,36 @@ const fail = message => { throw new Error(message); };
 const libraryInventory = "scenarios/midway-1942/content-inventory.json";
 const libraryScope = /^(scenarios\/midway-1942|units)\//;
 const v06 = "scenarios/midway-1942/Midway Dec 27 v.06.html";
+
+// Library f0d340a classifies these four inputs as source-only. The reviewed
+// 6/5 extension admits exactly these bytes alongside the 4/3 inventory.
+const profileValidator = "scripts/validate-midway-v07-profiles.cjs";
+const v07Inputs = new Map([
+  ["deployment/balance-v07-profiles.json", "67a7d4af687b3b4936aee10bb2e798aa8d9f37e3cf0a2c6f28b7cfac49ac62e8"],
+  ["v07/deployment/units.json", "3d057795d0713129114719fcbe60df35533a6f9e4c6d55e6490a874c619bba3f"],
+  ["v07/map.json", "d787a1651b3320aa4aa501633822966caefa1b14210a17b1148cfab7bd532c2a"],
+  ["v07/scenario.json", "ff2fb771394e0ec135e376ee6d4f1940eab20dc79bf73efbb33903f937768198"]
+].map(([file, hash]) => ["Library/scenarios/midway-1942/" + file, hash]));
+const v07Metadata = {
+  scenario: { id: "midway-1942", version: 6, ruleset: "aeronaval.midway", rulesVersion: 5 },
+  definition: { schemaVersion: 1, sha256: "1baa2204318b8781f60b3198bbb9fa187a5b5974c5137173a1a1bc5137d1d2e2" },
+  saveVersion: 1, historyVersion: 1
+};
+const e01Metadata = {
+  scenario: { id: "midway-1942", version: 4, ruleset: "aeronaval.midway", rulesVersion: 3 },
+  definition: { schemaVersion: 1, sha256: "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279" },
+  saveVersion: 1, historyVersion: 1
+};
+
+function includesV07(root, files) {
+  const key = "Core/scripts/midway-runtime-files.json";
+  if (!Object.hasOwn(files, key)) return false;
+  const bytes = regular(path.join(root, key));
+  if (sha256(bytes) !== files[key]) fail("Content changed: " + key);
+  let inventory;
+  try { inventory = JSON.parse(bytes); } catch { fail("Invalid JSON: " + key); }
+  return Array.isArray(inventory) && inventory.includes(profileValidator);
+}
 
 // Exact paths for manifestless historical Library pins. Current pins classify
 // and hash the full Midway and unit scope in the Library inventory.
@@ -98,10 +128,13 @@ function checkPath(name, relative, indexedLibrary) {
   if (!allowed) fail("Unreviewed source path: " + name + "/" + relative);
 }
 
-function readLibraryInventory(root, files) {
+function readLibraryInventory(root, files, v07 = false) {
   const prefix = "Library/";
   const key = prefix + libraryInventory;
-  if (!Object.hasOwn(files, key)) return null;
+  if (!Object.hasOwn(files, key)) {
+    if (v07) fail("Missing Library content inventory for Midway 6/5");
+    return null;
+  }
   const paths = Object.keys(files).filter(file => file.startsWith(prefix))
     .map(file => file.slice(prefix.length)).filter(file => libraryScope.test(file) && file !== libraryInventory);
   const bytes = regular(path.join(root, key));
@@ -122,7 +155,17 @@ function readLibraryInventory(root, files) {
   for (const file of Object.keys(entries)) {
     if (!listed.has(file)) fail("Missing Library inventory file: " + prefix + file);
   }
-  return paths.filter(file => entries[file].use === "midway-runtime").map(file => prefix + file);
+  const selected = paths.filter(file => entries[file].use === "midway-runtime").map(file => prefix + file);
+  if (v07) {
+    if (!Object.hasOwn(files, "Core/" + profileValidator)) fail("Missing Midway profile validator");
+    for (const [file, hash] of v07Inputs) {
+      if (files[file] !== hash || entries[file.slice(prefix.length)]?.use !== "source-only") {
+        fail("Unexpected Midway 6/5 input: " + file);
+      }
+      selected.push(file);
+    }
+  }
+  return selected;
 }
 
 function git(cwd, args, input) {
@@ -262,7 +305,10 @@ function verifySource(root, expected) {
     checkPath(name, key.slice(name.length + 1), indexedLibrary);
   }
   verifyTree(root, files);
-  readLibraryInventory(root, files);
+  const v07 = includesV07(root, files);
+  if (!same(manifest.scenarioV07, v07 ? v07Metadata : undefined)) fail("Unexpected Midway 6/5 metadata");
+  if (v07 && !same(scenarios["midway-1942"], e01Metadata)) fail("Unexpected Midway definition or format for E01");
+  readLibraryInventory(root, files, v07);
   return manifest;
 }
 
@@ -325,9 +371,16 @@ function exportCandidate(options) {
       const key = name.toLowerCase();
       repositories[name] = exportTree(root, name, options[key], options[key + "-sha"], files);
     }
-    readLibraryInventory(root, files);
+    const v07 = includesV07(root, files);
+    readLibraryInventory(root, files, v07);
     const scenarios = scenarioMetadata(root, files);
-    const bytes = JSON.stringify({ schema: 1, repositories, scenarios, files }, null, 2) + "\n";
+    let scenarioV07;
+    if (v07) {
+      const { createMapPreview } = require(path.join(root, "Core/server/adapters/midway-1942/simulation.cjs"));
+      const { createRoomFormat } = require(path.join(root, "Core/server/room-format.cjs"));
+      scenarioV07 = createRoomFormat(createMapPreview(path.join(root, "Library")).scenario).metadata;
+    }
+    const bytes = JSON.stringify({ schema: 1, repositories, scenarios, scenarioV07, files }, null, 2) + "\n";
     write(path.join(root, "manifest.json"), bytes);
     return verify(root, sha256(bytes));
   } catch (error) {
@@ -349,7 +402,8 @@ function main([command, ...args]) {
   return command === "verify" ? verify(path.resolve(values.dir), values.sha256) : exportCandidate(values);
 }
 
-module.exports = { verifySource, readManifest, verifyTree, readLibraryInventory, regular, newDestination, sha256, write };
+module.exports = { verifySource, readManifest, verifyTree, readLibraryInventory, regular, newDestination, sha256, write,
+  profileValidator, v07Inputs, v07Metadata, e01Metadata };
 
 if (require.main === module) {
   try {

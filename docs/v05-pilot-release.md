@@ -35,6 +35,9 @@ The UTF-8 JSON has `schema: 1` and the following fields.
 - `scenarios` maps each available ID to the exported Core room metadata
   (`scenario` with `id`, `version`, `ruleset`, `rulesVersion`, plus `definition`
   with `schemaVersion` and `sha256`, `saveVersion` and `historyVersion`).
+- Dual packages keep `scenarios["midway-1942"]` at E01 4/3. The separate
+  top-level `scenarioV07` field uses the same metadata structure for 6/5.
+  It adds no catalog route. Earlier manifests omit the field.
 - `files` maps root-relative paths with forward slashes to SHA-256 hex
   digests of the source bytes. The external `manifestSha256` covers the
   manifest itself and identifies this exact candidate.
@@ -107,10 +110,11 @@ and v.08 palette reference outside the pilot archive.
 Give the verified source and its manifest digest to
 [`midway-release.cjs build`](l03-midway-release.md) to create the Midway
 runtime. Core and Website use their existing release inventories. Library's
-declared Midway resources must match the runtime selector, which resolves
-the scenario, its units, palette and artwork. The source manifest records
+declared Midway resources plus the [four hash-pinned 6/5 inputs](l03-midway-release.md#selection)
+for dual packages must match the runtime selector, which resolves each
+scenario, its units, palette and artwork. The source manifest records
 the owner repository and each raw input hash. The runtime manifest records
-the origin manifest digest, the existing room identity and each packaged
+the origin manifest digest, the supported room identities and each packaged
 file's hash.
 
 | Reference | Source files | Manifest SHA-256 |

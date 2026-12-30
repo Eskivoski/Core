@@ -66,8 +66,11 @@ function install(t) {
     fs.copyFileSync(path.join(source, name), file);
   }
   assert.deepEqual(files, [...new Set(files)].sort());
+  assert.deepEqual(files.filter(file => file.startsWith("scripts/")), ["scripts/validate-midway-v07-profiles.cjs"]);
   for (const name of files) {
-    assert.match(name, /^(engine\/modules\/aeronaval|interface\/web(?:\/v07)?|server(?:\/(?:authorization|adapters\/midway-1942|rooms))?)\/[\w-]+\.\w+$/);
+    if (name !== "scripts/validate-midway-v07-profiles.cjs") {
+      assert.match(name, /^(engine\/modules\/aeronaval|interface\/web(?:\/v07)?|server(?:\/(?:authorization|adapters\/midway-1942|rooms))?)\/[\w-]+\.\w+$/);
+    }
     assert.doesNotMatch(name, /pilot|lifecycle|capabilities/);
     copy(path.join(__dirname, ".."), "Core", name);
   }
@@ -293,6 +296,7 @@ test("L01 rejects unsafe routes, local modes and invalid private inputs before w
     HISTORICAL_PILOT_PLAYERS_FILE: [privateFile], CIRCUIT_PILOT_PLAYERS_FILE: [privateFile],
     MIDWAY_WEBSITE_PREVIEW_DIR: [runtime], MIDWAY_PILOT_LOGIN: ["1"], MIDWAY_PUBLIC_DEMO_ONLY: ["1"],
     MIDWAY_PILOT_ORGANIZATION: ["1"], MIDWAY_PILOT_GROUPING: ["1"],
+    MIDWAY_V07_RULES: ["true", "2", "01"],
     MIDWAY_SUPABASE_AUTH_URL: ["", "http://example.test", "https://example.test/?bad"],
     MIDWAY_SUPABASE_PUBLISHABLE_KEY: ["", " "],
     LIBRARY_DIR: [library, "Library"], DATA_DIR: ["", "relative", p.root, path.join(runtime, "new", "rooms")],

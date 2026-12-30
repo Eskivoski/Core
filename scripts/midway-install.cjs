@@ -59,6 +59,11 @@ function verify(dir, sha256, phase) {
   if (result.error || result.status !== 0 || receipt?.manifestSha256 !== sha256) {
     fail("Midway verification failed during " + phase);
   }
+  // An explicit 6/5 installation must never silently stage a 4/3-only package.
+  // L03 has checked the complete identity and both resolved definitions.
+  if (process.env.MIDWAY_V07_RULES === "1" && !receipt.scenarioV07) {
+    fail("Missing verified Midway 6/5 definition during " + phase);
+  }
 }
 
 // L03 owns the inventory and byte policy. Observe filesystem identity as
@@ -133,6 +138,7 @@ function discard(root, owned) {
 }
 
 function install(source, out, digest) {
+  if (![undefined, "0", "1"].includes(process.env.MIDWAY_V07_RULES)) fail("Invalid MIDWAY_V07_RULES");
   if (!/^[a-f0-9]{64}$/.test(digest)) fail("Expected the external manifest SHA-256");
   const parent = path.dirname(out);
   checkParents(source);

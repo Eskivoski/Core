@@ -77,7 +77,7 @@ async function laboratory(t) {
       DATA_DIR: path.join(copy, "rooms"), MIDWAY_INVITATIONS_DB: path.join(copy, "profiles.sqlite"),
       MIDWAY_ACCESS_FILE: path.join(copy, "access.json"), MIDWAY_SESSION_SECRET_FILE: path.join(copy, "auth.key"),
       MIDWAY_PAYMENTS_FILE: path.join(copy, "p1.json"), PREVIOUS_BASE_PATHS: "", LIBRARY_DIR: "",
-      MIDWAY_V07_REFERENCE_ASSETS: "0", MIDWAY_REMOTE_ORGANIZATION: "0", MIDWAY_REMOTE_GROUPING: "0",
+      MIDWAY_V07_REFERENCE_ASSETS: "0", MIDWAY_V07_RULES: "0", MIDWAY_REMOTE_ORGANIZATION: "0", MIDWAY_REMOTE_GROUPING: "0",
       NODE_OPTIONS: "", ...flags
     });
     await start({ coreServer: path.join(dir(name), "Core/server/midway-service.cjs") });
@@ -177,11 +177,12 @@ async function checkpoint(room, player, text, file) {
 
 // Complete a room created after activation on a copy. Compare both seats
 // again with the stopped state on the older and replacement installations.
-async function replayAfterRollback(t, p, fork, root, { room, roles }, flags) {
+async function replayAfterRollback(t, p, fork, root, { room, roles, definition }, flags) {
   const finished = fork(root);
   const clock = require.resolve("./fixtures/l05/clock.cjs").replaceAll("\\", "/");
   let digest;
-  for (const name of ["B", "Prior", "A"]) {
+  const readers = definition === e01 ? ["B", "Prior", "A"] : ["B", "A"];
+  for (const name of readers) {
     const completing = name === "B";
     await p.boot(name, completing ? finished : fork(finished),
       completing ? { ...flags, NODE_OPTIONS: '--require="' + clock + '"' } : flags);
@@ -202,7 +203,7 @@ async function replayAfterRollback(t, p, fork, root, { room, roles }, flags) {
       assert.equal(game.phase, "end");
       assert.equal(game.time, 420);
       const replay = await room.call("repeticion", player);
-      assert.equal(replay.definition.sha256, e01);
+      assert.equal(replay.definition.sha256, definition);
       assert.equal(replay.frames.length, flags.MIDWAY_REMOTE_ORGANIZATION === "1" ? 422 : 421);
       assert.deepEqual(game.results, saved(finished, room.id).state.results);
       const bytes = JSON.stringify(replay);
@@ -212,21 +213,24 @@ async function replayAfterRollback(t, p, fork, root, { room, roles }, flags) {
     }
     await p.stop();
   }
-  t.diagnostic("Both seat replays matched on B, Prior and A through minute 420");
+  t.diagnostic("Both seat replays matched through minute 420 on " + readers.join(", "));
 }
 
-for (const organized of [false, true]) {
+const editions = process.env.M07_RELEASE_V07_PINS ? [false, true] : [false];
+for (const activeRules of editions) for (const organized of [false, true]) {
   const format = organized ? 2 : 1;
-  test("E01 solo and PvP cross installation and package rollback with format " + format, async t => {
+  const edition = activeRules ? "Installed 6/5 with retained E01" : "E01";
+  test(edition + " solo and PvP cross installation and package rollback with format " + format, async t => {
     const fork = checkpoints(t);
     const p = await laboratory(t);
-    const flags = organized ? both : {};
+    const baseline = organized ? both : {};
+    const flags = activeRules ? { ...baseline, MIDWAY_V07_RULES: "1" } : baseline;
     const games = [];
     const invitations = [];
     const verify = root => checkDatabase(root, invitations);
     let lastCookie;
     async function run(name, root, add, saveCharts = false) {
-      await p.boot(name, root, flags);
+      await p.boot(name, root, name === "Historical" ? baseline : flags);
       // The stub supplies no refresh token. Require reauthentication after restarts.
       if (lastCookie) assert.deepEqual((await p.request("/api/access", lastCookie)).data.modes, ["demo"]);
       const accounts = {};
@@ -245,14 +249,15 @@ for (const organized of [false, true]) {
             invitations.push(room.id);
             await room.call("release-control", accounts[guest], {});
           }
-          games.push({ room, roles, mode });
+          games.push({ room, roles, mode, definition: activeRules && name === "A" ? preview : e01 });
         }
       }
       for (const entry of games) {
-        const { room, mode, roles, last } = entry;
+        const { room, mode, roles, last, definition } = entry;
         const players = roles.map(role => accounts[role]);
         const pathToSave = path.join(root, "rooms", room.id + ".bin");
         const before = saved(root, room.id);
+        assert.equal(before.definition.sha256, definition);
         assert.equal(before.saveVersion, format);
         assert.equal(before.historyVersion, format);
         if (last) {
@@ -265,7 +270,7 @@ for (const organized of [false, true]) {
             assert.equal(state.game.human, side);
             assert.equal(state.game.time, last.state.time);
             assert.equal(state.revision, last.seats[side].revision);
-            assert.equal(state.definition.sha256, e01);
+            assert.equal(state.definition.sha256, definition);
             assert.notEqual(state.epoch, entry.epochs[index]);
             if (last.seats[side].chart) {
               // Prior can preserve the bytes but its packaged renderer cannot
@@ -291,13 +296,15 @@ for (const organized of [false, true]) {
         entry.epochs = [];
         for (const player of players) {
           const state = await room.view(player);
-          assert.deepEqual([state.scenario.version, state.scenario.rulesVersion], [4, 3]);
+          assert.deepEqual([state.scenario.version, state.scenario.rulesVersion], definition === e01 ? [4, 3] : [6, 5]);
           if (saveCharts) await checkpoint(room, player, "private-" + state.game.human + "-" + mode, pathToSave);
           entry.epochs.push(state.epoch);
           if (player === players[0]) entry.stale = order(state, { kind: "pause", paused: true });
           await room.call("release-control", player, {});
         }
         const next = saved(root, room.id);
+        assert.deepEqual(next.definition, before.definition);
+        assert.deepEqual(next.scenario, before.scenario);
         assert.ok(next.state.time > (last?.state.time ?? 0));
         if (last) {
           assert.deepEqual(next.players, last.players);
@@ -319,9 +326,23 @@ for (const organized of [false, true]) {
     await run("A", active, ["two", "other"], true);
     const cold = fork(active);
     await run("B", cold);
-    // Previous package on a disposable branch of the latest state only.
+    // Never use an incompatible writer for the recovery branch.
     const rollback = fork(cold);
-    await run("Prior", rollback);
+    if (activeRules) {
+      for (const name of ["Historical", "Prior", "B"]) {
+        const copy = fork(cold);
+        const rooms = path.join(copy, "rooms");
+        const before = inventory(rooms);
+        await p.boot(name, copy, baseline);
+        const owner = await p.login("two");
+        for (const { room } of games.slice(2)) {
+          assert.equal((await room.view(owner, 409)).error, "incompatible_room");
+          await room.call("orden", owner, {}, 409);
+        }
+        await p.stop();
+        assert.deepEqual(inventory(rooms), before);
+      }
+    } else await run("Prior", rollback);
     const forward = fork(rollback);
     await run("A", forward);
     assert.equal(games.length, 4);
@@ -349,8 +370,8 @@ for (const organized of [false, true]) {
   });
 }
 
-// The 6/5 writer is the test-only M07-12 process. The installed binaries
-// receive only cold disposable copies, including expired and future headers.
+// The original M07-12 preview remains a distinct compatibility case. Run
+// installed readers in default E01 mode against cold disposable copies.
 for (const version of [1, 2]) {
   test("6/5 solo and PvP survive rejected writers and resume on their original reader, format " + version, async t => {
     const fork = checkpoints(t);
@@ -418,7 +439,7 @@ for (const version of [1, 2]) {
       Object.assign(s.overrides, { DATA_DIR: rooms, MIDWAY_INVITATIONS_DB: path.join(copy, "test.sqlite"),
         MIDWAY_PILOT_ORGANIZATION: "0", MIDWAY_PAYMENTS_FILE: path.join(s.root, "p1.json"),
         PUBLIC_BASE_PATH: basePath, PUBLIC_ORIGIN: origin, PREVIOUS_BASE_PATHS: "", TRUSTED_PROXY_IP: "127.0.0.1",
-        LIBRARY_DIR: "", ...both });
+        LIBRARY_DIR: "", MIDWAY_V07_RULES: "0", ...both });
       await s.start({ coreServer: path.join(dir(name), "Core/server/midway-service.cjs") });
       const request = (url, cookie, body, status) => s.request(basePath + url, cookie, body, status,
         { Origin: origin, "X-Midway-Client-IP": "127.0.0.1" });

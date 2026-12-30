@@ -42,7 +42,8 @@ Both commands print JSON with `manifestSha256` and `fileCount` on success
 and return nonzero on error. Discard interrupted builds. The digest covers
 the exact UTF-8 bytes of `manifest.json`, including the final LF. Its
 `format` is `eskivoski.midway.runtime.v1`. It carries `sourceManifestSha256`,
-V05 `repositories`, the complete Midway entry as `scenario` and a sorted
+V05 `repositories`, the complete default Midway entry as `scenario`,
+the additional `scenarioV07` identity for dual packages and a sorted
 `files` map of relative paths to SHA-256, excluding the manifest itself.
 Verification checks exact names, directories, independent regular files,
 bytes, path policy and the resolved room metadata. Keep permissions and
@@ -74,15 +75,28 @@ commits and protect the external digest.
   including profile references for unused models. The scenario palette
   travels in `scenarios/midway-1942/colors.json` and unit palettes travel
   inside the selected model files. Unused unit files and their
-  artwork stay out. Both definitions must match the source manifest and
-  the same reviewed release below. Each runtime contains one definition.
-  Retain the matching Library separately for older saves. The standalone
-  Midway service does not load an external revision catalog.
+  artwork stay out. Each resolved definition must match its complete source
+  metadata and the corresponding reviewed release below. A dual runtime
+  keeps the E01 root unchanged and adds 6/5 in the same Library. Keep a
+  matching installation for any other retained edition. The standalone
+  service does not load an external revision catalog.
 
   | Midway version | Rules | Definition SHA-256 |
   | --- | --- | --- |
   | 1 | 1 | `b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de` |
   | 4 (Draft v17) | 3 | `e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279` |
+  | 6 (v.07) | 5 | `1baa2204318b8781f60b3198bbb9fa187a5b5974c5137173a1a1bc5137d1d2e2` |
+
+- With Library `f0d340a2036a383ceea1247df929df2099dfe68a`, the dual
+  package extends the declared Midway runtime by exactly four reviewed
+  `source-only` files under `scenarios/midway-1942/`. They are
+  `v07/scenario.json`, `v07/map.json`, `v07/deployment/units.json` and
+  `deployment/balance-v07-profiles.json`. [V05](../scripts/pilot-release.cjs)
+  pins each raw SHA-256 independently of the Library inventory. L03 checks
+  those hashes and resolves both definitions with the trusted operator
+  checkout. The only Core script admitted to the runtime is
+  `scripts/validate-midway-v07-profiles.cjs`. Its dynamic import is needed
+  when the server binds flight profiles and deck capacities to the roster.
 
 - Packaging does not start the service or test the browser dependency
   graph. Test `node Core/server/midway-service.cjs` with the final inventories,

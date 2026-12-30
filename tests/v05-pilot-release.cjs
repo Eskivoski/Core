@@ -40,8 +40,8 @@ function run(args, failure) {
   return invoke(tool, args, failure);
 }
 
-function invoke(script, args, failure) {
-  const result = spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
+function invoke(script, args, failure, env = process.env) {
+  const result = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env });
   assert.ifError(result.error);
   assert.equal(result.status, failure ? 1 : 0, result.stderr);
   if (failure) return assert.match(result.stderr, failure);
@@ -231,16 +231,22 @@ test("candidate checkouts produce separate reproducible source and Midway runtim
     const packaged = manifest(runtime);
     assert.deepEqual(packaged, manifest(runtimeCopy));
     const midway = "Library/scenarios/midway-1942/";
+    const v07 = new Set(["v07/scenario.json", "v07/map.json", "v07/deployment/units.json",
+      "deployment/balance-v07-profiles.json"].map(file => midway + file));
+    const validator = "Core/scripts/validate-midway-v07-profiles.cjs";
+    assert.ok(packaged.files[validator]);
+    for (const key of v07) assert.ok(packaged.files[key], key);
     const { files: inventory } = JSON.parse(fs.readFileSync(path.join(candidate, midway, "content-inventory.json")));
     for (const [file, { use, sha256 }] of Object.entries(inventory)) {
       const key = "Library/" + file;
       assert.equal(sources.files[key], sha256, key);
-      assert.equal(packaged.files[key], use === "midway-runtime" ? sha256 : undefined, key);
+      if (v07.has(key)) assert.equal(use, "source-only");
+      assert.equal(packaged.files[key], use === "midway-runtime" || v07.has(key) ? sha256 : undefined, key);
     }
     for (const [key, sha256] of Object.entries(packaged.files)) {
       const origin = key === "Website/pilot-settings.js" ? "Website/midway-settings.js" : key;
       assert.equal(sources.files[origin], sha256, key);
-      assert.doesNotMatch(key, /(^|\/)(docs|scripts|tests|cartography)\/|\.md$/);
+      if (key !== validator) assert.doesNotMatch(key, /(^|\/)(docs|scripts|tests|cartography)\/|\.md$/);
     }
     for (const key of [midway + "Midway Dec 27 v.06.html", midway + "cartography/index.html",
       midway + "cartography/geo.js", "Core/docs/master/images/waves/us.png",
@@ -268,6 +274,23 @@ test("candidate checkouts produce separate reproducible source and Midway runtim
     assert.equal(packaged.scenario.definition.sha256, "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279");
     const { createCatalog } = require(path.join(runtime, "Core/server/scenario-catalog.cjs"));
     assert.deepEqual(createCatalog({ library: path.join(runtime, "Library") }).main.current.format.metadata, packaged.scenario);
+    assert.deepEqual(packaged.scenarioV07, sources.scenarioV07);
+    assert.deepEqual(packaged.scenarioV07, {
+      scenario: { id: "midway-1942", version: 6, ruleset: "aeronaval.midway", rulesVersion: 5 },
+      definition: { schemaVersion: 1, sha256: "1baa2204318b8781f60b3198bbb9fa187a5b5974c5137173a1a1bc5137d1d2e2" },
+      saveVersion: 1, historyVersion: 1
+    });
+    const { createMapPreview } = require(path.join(runtime, "Core/server/adapters/midway-1942/simulation.cjs"));
+    const { createRoomFormat } = require(path.join(runtime, "Core/server/room-format.cjs"));
+    const rules = createMapPreview(path.join(runtime, "Library"));
+    assert.deepEqual(createRoomFormat(rules.scenario).metadata, packaged.scenarioV07);
+    const install = path.join(__dirname, "../scripts/midway-install.cjs");
+    const installed = path.join(parent, "installed");
+    const active = { ...process.env, MIDWAY_V07_RULES: "1" };
+    assert.deepEqual(invoke(install, ["--source", runtime, "--sha256", result.manifestSha256, "--out", installed], null, active),
+      { manifestSha256: result.manifestSha256 });
+    assert.deepEqual(invoke(release, ["verify", "--dir", installed, "--sha256", result.manifestSha256]), result);
+    checkRulesRejections({ second, runtimeCopy, release, install, active, parent });
     t.diagnostic("Source " + input.manifestSha256 + " (" + input.fileCount + " files), runtime " +
       result.manifestSha256 + " (" + result.fileCount + " files)");
 
@@ -292,3 +315,74 @@ test("candidate checkouts produce separate reproducible source and Midway runtim
       assert.ok(!fs.existsSync(out));
     }
   });
+
+// Re-pin independent copies. A caller who supplies a new manifest cannot
+// authorize an extra script, change a rule input or substitute an edition.
+function checkRulesRejections({ second, runtimeCopy, release, install, active, parent }) {
+  const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+  function reject(root, change, error) {
+    const source = root === second;
+    const file = path.join(root, "manifest.json");
+    const bytes = fs.readFileSync(file);
+    const manifest = JSON.parse(bytes);
+    const original = new Map();
+    function replace(key, content) {
+      const target = path.join(root, key);
+      original.set(target, fs.existsSync(target) ? fs.readFileSync(target) : null);
+      if (content === null) {
+        delete manifest.files[key];
+        fs.unlinkSync(target);
+        // Keep the synthetic tree consistent with its re-pinned file map.
+        const directory = path.dirname(target);
+        if (!fs.readdirSync(directory).length) fs.rmdirSync(directory);
+        return;
+      }
+      fs.writeFileSync(target, content);
+      manifest.files[key] = digest(content);
+    }
+    change(manifest, replace);
+    const updated = JSON.stringify(manifest, null, 2) + "\n";
+    fs.writeFileSync(file, updated);
+    const hash = digest(updated);
+    invoke(source ? tool : release, ["verify", "--dir", root, "--sha256", hash], error);
+    if (!source) {
+      const out = path.join(parent, "bad-install");
+      invoke(install, ["--source", root, "--sha256", hash, "--out", out], /source preflight/, active);
+      assert.equal(fs.existsSync(out), false);
+    }
+    for (const [file, content] of original) {
+      if (content === null) fs.unlinkSync(file);
+      else {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, content);
+      }
+    }
+    fs.writeFileSync(file, bytes);
+  }
+  const base = "Library/scenarios/midway-1942/";
+  const index = base + "content-inventory.json";
+  const input = base + "deployment/balance-v07-profiles.json";
+  for (const root of [second, runtimeCopy]) {
+    reject(root, manifest => { manifest.scenarioV07.historyVersion++; }, /Unexpected Midway 6\/5 metadata/);
+    reject(root, manifest => { delete manifest.scenarioV07; }, /Midway 6\/5 metadata/);
+    reject(root, ({ files }, replace) => {
+      replace(input, Buffer.concat([fs.readFileSync(path.join(root, input)), Buffer.from("\n")]));
+      if (root === second) {
+        const inventory = JSON.parse(fs.readFileSync(path.join(root, index)));
+        inventory.files[input.slice("Library/".length)].sha256 = files[input];
+        replace(index, JSON.stringify(inventory));
+      }
+    }, /Unexpected Midway 6\/5 input/);
+  }
+  reject(second, manifest => { manifest.scenarios["midway-1942"] = manifest.scenarioV07; },
+    /Unexpected Midway definition or format/);
+  reject(second, (_, replace) => {
+    const inventory = JSON.parse(fs.readFileSync(path.join(second, index)));
+    inventory.files[input.slice("Library/".length)].use = "midway-runtime";
+    replace(index, JSON.stringify(inventory));
+  }, /Unexpected Midway 6\/5 input/);
+  reject(runtimeCopy, (_, replace) => replace("Core/scripts/validate-midway-v07-profiles.cjs", null),
+    /Missing runtime entry: Core\/scripts\/validate-midway-v07-profiles/);
+  reject(runtimeCopy, (_, replace) => replace(base + "v07/scenario.json", null), /Unexpected Midway 6\/5 input/);
+  reject(runtimeCopy, (_, replace) => replace("Core/scripts/extra.cjs", ""), /Unexpected runtime path/);
+}
