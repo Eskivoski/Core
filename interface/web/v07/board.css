@@ -91,7 +91,8 @@ main {
 #log button { text-align: start; padding: 0; background: none; border: 0; line-height: inherit }
 #log button:hover time { text-decoration: underline }
 #urgent-report, #contact-detail { font-size: .8rem; overflow: auto; overflow-wrap: anywhere; padding: .35rem; border-inline-start: 3px solid var(--gold); margin-bottom: .35rem }
-#urgent-report { max-height: 10rem; color: var(--gold) }
+#urgent-report { flex-shrink: 0; max-height: 10rem; color: var(--gold) }
+#urgent-report button { min-width: 24px; min-height: 24px }
 #contact-detail { border-color: var(--teal); max-height: 9rem }
 #urgent-report button, #contact-detail button, #midway-report { font-size: .75rem; padding: .2rem .4rem; margin-block: .16rem }
 #midway-report[aria-pressed=true] { border-color: var(--teal) }

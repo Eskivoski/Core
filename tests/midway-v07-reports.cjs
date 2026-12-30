@@ -62,6 +62,46 @@ test("all emitted Midway event names have five complete translations", () => {
   }
 });
 
+test("a long log leaves both urgent actions visible and reachable by keyboard", async t => {
+  const { page, paint } = await mount(t);
+  const seat = play("jp");
+  seat.events = [{ key: "evStrikeHolding", unit: "akagi-val-1", args: ["Val 8", "Enterprise"], time: 45 },
+    ...Array.from({ length: 60 }, (_, i) => ({ key: "evStart", time: 45 - i / 2, args: [] }))];
+  await paint(seat);
+  const filters = page.locator("#toggle-report-filters");
+  for (const [width, height] of [[1120, 510], [1120, 420], [1440, 900], [1920, 1080], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    for (const language of ["en", "es", "de", "pt-BR", "zh-CN"]) {
+      await page.selectOption("#language", language);
+      for (const expanded of [false, true]) {
+        if (await page.locator("#report-filters").isVisible() !== expanded) await filters.press("Enter");
+        await (expanded ? page.locator("#report-filters button").last() : filters).focus();
+        const label = width + "x" + height + " " + language + " filters=" + expanded;
+        for (const id of ["urgent-locate", "dismiss-urgent"]) {
+          await page.keyboard.press("Tab");
+          const bounds = await page.locator("#" + id).evaluate(button => {
+            const box = button.getBoundingClientRect();
+            const panel = button.parentElement.getBoundingClientRect();
+            return {
+              focused: button === document.activeElement,
+              visible: box.top >= panel.top - 1 && box.bottom <= panel.bottom + 1 &&
+                box.left >= panel.left - 1 && box.right <= panel.right + 1 &&
+                box.top >= -1 && box.bottom <= innerHeight + 1 && box.width >= 24 && box.height >= 24,
+              target: document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === button
+            };
+          });
+          assert.deepEqual(bounds, { focused: true, visible: true, target: true }, label + " " + id);
+        }
+        assert.ok(await page.locator("#log").evaluate(log =>
+          log.clientHeight >= 24 && log.scrollHeight > log.clientHeight), label);
+      }
+    }
+  }
+  await page.keyboard.press("Enter");
+  assert.ok(await page.locator("#urgent-report").isHidden());
+  assert.equal(await page.evaluate(() => document.activeElement.id), "log");
+});
+
 test("private reports filter tones, locate friendly units, honor the 12-minute boundary and retain dismissal", async t => {
   const { page, paint, requests } = await mount(t);
   const seat = play();
