@@ -16,7 +16,17 @@ const historical = sibling("E01");
 const lab = process.env.M07_RELEASE_LAB;
 assert.ok(lab && path.isAbsolute(lab), "Set M07_RELEASE_LAB to a fresh absolute scratch path outside Git");
 
-const current = {
+// A new rehearsal takes externally reviewed pins. Never derive the expected
+// hashes from the package under test, or pass newer pins to older tools.
+const candidate = process.env.M07_RELEASE_V07_PINS;
+if (candidate !== undefined) assert.match(candidate, /^[a-f0-9]{40}:[a-f0-9]{64}:[a-f0-9]{64}$/);
+const [commit, sourceHash, runtimeHash] = candidate?.split(":") ?? [];
+const current = candidate ? {
+  core: commit,
+  library: "f0d340a2036a383ceea1247df929df2099dfe68a",
+  website: "1712df73520559ea8dcc2fa78551b3d43a6d06a9",
+  source: sourceHash, runtime: runtimeHash
+} : {
   core: "04a118cbdca6793ae6da2f886d401df335c7565d",
   library: "756fb4254fc48a981fe9a844769a2a8247d23631",
   website: "cdb67e4d90c20491d0d97bba1c306a83522e0d06",
@@ -47,7 +57,8 @@ const install = (input, hash, output) =>
 function run(checkout, [script, ...args], failure) {
   const cmd = path.join(checkout, "scripts", script + ".cjs");
   const result = spawnSync(process.execPath, [cmd, ...args], {
-    windowsHide: true, encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "", NODE_PATH: "" }
+    windowsHide: true, encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "", NODE_PATH: "",
+      MIDWAY_V07_RULES: candidate && checkout === release ? "1" : "0" }
   });
   assert.ifError(result.error);
   assert.equal(result.status, failure ? 1 : 0, script + ": " + result.stderr);
@@ -60,7 +71,9 @@ function checkTools() {
   // The test runner can contain later tests. Use only the exact clean
   // worktree for the release exporter, builder, installer and verifier.
   execFileSync("git", ["diff", "--exit-code", "--quiet", current.core, "--", "server", "engine",
-    "scripts/midway-release.cjs", "scripts/midway-install.cjs"], { cwd: core, windowsHide: true });
+    "scripts/midway-release.cjs", "scripts/midway-install.cjs", "scripts/validate-midway-v07-profiles.cjs",
+    "scripts/midway-runtime-files.json", ...(candidate ? ["scripts/pilot-release.cjs"] : [])],
+  { cwd: core, windowsHide: true });
   for (const [repo, pin] of [[release, current.core], [prior, previous.core], [historical, original.core]]) {
     const git = (...args) => execFileSync("git", args, { cwd: repo, windowsHide: true, encoding: "utf8" }).trim();
     assert.equal(git("rev-parse", "HEAD"), pin);
@@ -89,7 +102,10 @@ function verifyCopies() {
   for (const [name, pin] of Object.entries(packages)) {
     run(tools(name), verify("pilot-release", dir(name, "source"), pin.source));
     const args = verify("midway-release", dir(name), pin.runtime);
-    run(tools(name), args);
+    const receipt = run(tools(name), args);
+    if (candidate && pin === current) {
+      assert.equal(receipt.scenarioV07.definition.sha256, "1baa2204318b8781f60b3198bbb9fa187a5b5974c5137173a1a1bc5137d1d2e2");
+    }
     if (pin === original) run(historical, args);
     assert.deepEqual(inventory(dir(name)), inventory(dir(name, "runtime")));
   }
