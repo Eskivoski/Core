@@ -33,11 +33,17 @@ const dataDir = path.resolve(process.env.DATA_DIR || "./data-014");
 const origin = process.env.PUBLIC_ORIGIN ? new URL(process.env.PUBLIC_ORIGIN).origin : null;
 const secure = origin?.startsWith("https://") ?? false;
 const host = process.env.HOST || "127.0.0.1";
-const referenceMedia = process.env.MIDWAY_V07_REFERENCE_ASSETS === "1";
-// Validate the rights boundary before opening any media or private stores.
-if (referenceMedia && (host !== "127.0.0.1" || !origin || new URL(origin).hostname !== host)) {
+const localReferenceMedia = process.env.MIDWAY_V07_REFERENCE_ASSETS === "1";
+const publicReferenceMedia = process.env.MIDWAY_V07_PUBLIC_ASSETS === "1";
+// The installed entry point validates the HTTPS origin, proxy and listener
+// before requiring this server. Keep the local opt-in independent of it.
+if (localReferenceMedia && (host !== "127.0.0.1" || !origin || new URL(origin).hostname !== host)) {
   throw new Error("Reference assets require loopback");
 }
+if (publicReferenceMedia && (!installed || !secure)) {
+  throw new Error("Public reference assets require the installed HTTPS service");
+}
+const referenceMedia = localReferenceMedia || publicReferenceMedia;
 const basePathPattern = /^(?:\/[a-zA-Z0-9_-]+)+$/;
 const basePath = process.env.PUBLIC_BASE_PATH || "";
 if (basePath && !basePathPattern.test(basePath)) throw new Error("Invalid PUBLIC_BASE_PATH");
