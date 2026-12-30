@@ -332,6 +332,9 @@ function checkRulesRejections({ second, runtimeCopy, release, install, active, p
       if (content === null) {
         delete manifest.files[key];
         fs.unlinkSync(target);
+        // Keep the synthetic tree consistent with its re-pinned file map.
+        const directory = path.dirname(target);
+        if (!fs.readdirSync(directory).length) fs.rmdirSync(directory);
         return;
       }
       fs.writeFileSync(target, content);
@@ -349,7 +352,10 @@ function checkRulesRejections({ second, runtimeCopy, release, install, active, p
     }
     for (const [file, content] of original) {
       if (content === null) fs.unlinkSync(file);
-      else fs.writeFileSync(file, content);
+      else {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, content);
+      }
     }
     fs.writeFileSync(file, bytes);
   }
