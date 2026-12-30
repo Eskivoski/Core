@@ -244,6 +244,7 @@ test("L01 rejects unsafe routes, local modes and invalid private inputs before w
     HISTORICAL_PILOT_PLAYERS_FILE: [privateFile], CIRCUIT_PILOT_PLAYERS_FILE: [privateFile],
     MIDWAY_WEBSITE_PREVIEW_DIR: [runtime], MIDWAY_PILOT_LOGIN: ["1"], MIDWAY_PUBLIC_DEMO_ONLY: ["1"],
     MIDWAY_PILOT_ORGANIZATION: ["1"], MIDWAY_PILOT_GROUPING: ["1"],
+    MIDWAY_V07_RULES: ["true", "2", "01"],
     MIDWAY_SUPABASE_AUTH_URL: ["", "http://example.test", "https://example.test/?bad"],
     MIDWAY_SUPABASE_PUBLISHABLE_KEY: ["", " "],
     LIBRARY_DIR: [library, "Library"], DATA_DIR: ["", "relative", p.root, path.join(runtime, "new", "rooms")],

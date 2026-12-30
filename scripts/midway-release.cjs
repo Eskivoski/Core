@@ -3,9 +3,11 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { isDeepStrictEqual: same, parseArgs } = require("node:util");
-const { verifySource, readManifest, verifyTree, readLibraryInventory,
+const { verifySource, readManifest, verifyTree, readLibraryInventory, profileValidator, v07Inputs, v07Metadata,
   regular, newDestination, sha256, write } = require("./pilot-release.cjs");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
+const { createRoomFormat } = require("../server/room-format.cjs");
+const { createMapPreview } = require("../server/adapters/midway-1942/simulation.cjs");
 const { instances } = require("../server/adapters/midway-1942/content.cjs");
 const { assetDirectory, loadReferenceAssets } = require("../server/midway-v07-assets.cjs");
 const { boardFiles } = require("../server/midway-board.cjs");
@@ -32,7 +34,7 @@ const allowed = {
     "engine/modules/aeronaval/midway-engine.js", "engine/modules/aeronaval/naval-task-forces.js",
     "interface/web/engine.js", "interface/web/favicon.ico", ...boardFiles,
     "interface/web/room-transport.js",
-    "interface/web/text.js",
+    "interface/web/text.js", profileValidator,
     ...["computer", "content", "counters", "operational-groups", "organization", "organization-recovery",
       "recovery", "simulation"].map(name => "server/adapters/midway-1942/" + name + ".cjs"),
     ...["invitations", "paypal", "policy", "supabase"].map(name => "server/authorization/" + name + ".cjs"),
@@ -96,7 +98,7 @@ function selectComponent(name, list) {
 
 // The reader indexes unit types by ID. Check references against the pinned
 // file map before letting it resolve any artwork or scenario data on disk.
-function selectLibrary(root, files, expected) {
+function selectLibrary(root, files, expected, scenarioV07) {
   const base = "Library/scenarios/midway-1942/";
   const scenario = base + "scenario.json";
   const manifest = json(root, files, scenario);
@@ -134,6 +136,15 @@ function selectLibrary(root, files, expected) {
   }
   const deployment = json(root, files, base + assets.deployment);
   const used = new Set(instances(deployment).map(entry => entry.typeId));
+  if (scenarioV07 !== undefined) {
+    if (expected.scenario.version !== 4 || !same(scenarioV07, v07Metadata)) fail("Unexpected Midway 6/5 metadata");
+    for (const [key, hash] of v07Inputs) {
+      if (files[key] !== hash) fail("Unexpected Midway 6/5 input: " + key);
+      read(root, files, key);
+      selected.add(key);
+    }
+    for (const unit of instances(json(root, files, base + "v07/deployment/units.json"))) used.add(unit.typeId);
+  }
   const resolved = new Set();
   for (const key of Object.keys(files)) {
     const match = /^Library\/units\/(air|land|naval)\/([\w-]+)\.json$/.exec(key);
@@ -155,16 +166,20 @@ function selectLibrary(root, files, expected) {
   for (const key of selected) if (!Object.hasOwn(files, key)) fail("Missing Midway resource: " + key);
 
   // Use only the operator's trusted Core, even when checking a complete V05.
-  const { metadata } = createCatalog({ library: path.join(root, "Library") }).main.current.format;
+  const library = path.join(root, "Library");
+  const { metadata } = createCatalog({ library }).main.current.format;
   const release = releases.get(metadata.scenario.version);
   if (!release || metadata.scenario.rulesVersion !== release.rulesVersion ||
       metadata.definition.sha256 !== release.sha256 || !same(metadata, expected)) {
     fail("Unexpected Midway definition or format");
   }
+  if (scenarioV07 && !same(createRoomFormat(createMapPreview(library).scenario).metadata, scenarioV07)) {
+    fail("Unexpected resolved Midway 6/5 definition or format");
+  }
   return [...selected];
 }
 
-function checkComponents(root, files, origins) {
+function checkComponents(root, files, scenarioV07, origins) {
   const paths = origins ? [...origins.keys()] : Object.keys(files);
   for (const key of ["Core/server/midway-service.cjs", "Core/server/server.cjs", "Core/server/midway-board.cjs",
     ...["interface/web/engine.js", "interface/web/favicon.ico", "interface/web/room-transport.js",
@@ -174,6 +189,15 @@ function checkComponents(root, files, origins) {
     if (!paths.includes(key)) fail("Missing runtime entry: " + key);
   }
   const simulation = "Core/server/adapters/midway-1942/simulation.cjs";
+  const validator = "Core/" + profileValidator;
+  if (scenarioV07 !== undefined) {
+    // Both editions need the complete server, adapter and engine dependency set.
+    for (const file of allowed.Core) {
+      if (!paths.includes("Core/" + file)) fail("Missing runtime entry: Core/" + file);
+    }
+  } else if (paths.includes(validator) || read(root, files, "Core/server/midway-service.cjs").includes("MIDWAY_V07_RULES")) {
+    fail("Missing Midway 6/5 metadata");
+  }
   const formationRoute = "Core/engine/modules/aeronaval/formation-route.js";
   if (paths.includes(simulation) && !paths.includes(formationRoute) &&
       read(root, files, origins?.get(simulation) ?? simulation).includes("formation-route.js")) {
@@ -218,7 +242,7 @@ function directory(input, output = false) {
 
 function verify(root, expected) {
   const manifest = readManifest(root, expected);
-  const { sourceManifestSha256, scenario, files } = manifest;
+  const { sourceManifestSha256, scenario, scenarioV07, files } = manifest;
   if (manifest.format !== format || !digest(sourceManifestSha256)) fail("Invalid runtime manifest");
   const keys = Object.keys(files);
   const selected = [];
@@ -230,12 +254,12 @@ function verify(root, expected) {
     }
   }
   verifyTree(root, files);
-  checkComponents(root, files);
-  selected.push(...selectLibrary(root, files, scenario));
-  const checked = { format, sourceManifestSha256, repositories: repositories(manifest.repositories), scenario,
+  checkComponents(root, files, scenarioV07);
+  selected.push(...selectLibrary(root, files, scenario, scenarioV07));
+  const checked = { format, sourceManifestSha256, repositories: repositories(manifest.repositories), scenario, scenarioV07,
     files: Object.fromEntries(selected.sort().map(key => [key, files[key]])) };
   if (sha256(encode(checked)) !== expected) fail("Unexpected runtime inventory or manifest encoding");
-  return { manifestSha256: expected, fileCount: keys.length };
+  return { manifestSha256: expected, fileCount: keys.length, scenarioV07 };
 }
 
 function build(source, sourceManifestSha256, out) {
@@ -247,8 +271,9 @@ function build(source, sourceManifestSha256, out) {
   const scenario = input.scenarios["midway-1942"];
   const origins = Object.keys(allowed).flatMap(name =>
     selectComponent(name, json(source, input.files, name + "/" + inventory)));
-  const library = selectLibrary(source, input.files, scenario);
-  const reviewedLibrary = readLibraryInventory(source, input.files);
+  const { scenarioV07 } = input;
+  const library = selectLibrary(source, input.files, scenario, scenarioV07);
+  const reviewedLibrary = readLibraryInventory(source, input.files, !!scenarioV07);
   if (reviewedLibrary && !same(reviewedLibrary.sort(), library.slice().sort())) {
     fail("Midway runtime selection differs from the Library content inventory");
   }
@@ -260,9 +285,9 @@ function build(source, sourceManifestSha256, out) {
     if (!Object.hasOwn(input.files, key)) fail("Missing reviewed file: " + key);
     plan.set(target, key);
   }
-  checkComponents(source, input.files, plan);
+  checkComponents(source, input.files, scenarioV07, plan);
   const files = Object.fromEntries([...plan.keys()].sort().map(key => [key, input.files[plan.get(key)]]));
-  const bytes = encode({ format, sourceManifestSha256, repositories: repositories(input.repositories), scenario, files });
+  const bytes = encode({ format, sourceManifestSha256, repositories: repositories(input.repositories), scenario, scenarioV07, files });
   const root = newDestination(out);
   try {
     for (const [target, origin] of plan) {

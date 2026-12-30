@@ -28,6 +28,7 @@ function checkRoutes() {
   check(/^[!-~]+$/.test(env.MIDWAY_SUPABASE_PUBLISHABLE_KEY ?? ""), "MIDWAY_SUPABASE_PUBLISHABLE_KEY");
 
   check(!env.SCENARIO_ID || env.SCENARIO_ID === "midway-1942", "SCENARIO_ID");
+  check([undefined, "0", "1"].includes(env.MIDWAY_V07_RULES), "MIDWAY_V07_RULES");
   for (const name of ["SCENARIO_CATALOG_FILE", "PREVIOUS_BASE_PATHS", "MIDWAY_WEBSITE_PREVIEW_DIR",
     "CIRCUIT_PILOT_PLAYERS_FILE", "HISTORICAL_PILOT_PLAYERS_FILE"]) check(!env[name], name);
   for (const name of ["MIDWAY_PILOT_LOGIN", "MIDWAY_PILOT_ORGANIZATION", "MIDWAY_PILOT_GROUPING",
@@ -37,6 +38,15 @@ function checkRoutes() {
   check(!env.LIBRARY_DIR || (path.isAbsolute(env.LIBRARY_DIR) && !path.relative(library, env.LIBRARY_DIR)), "LIBRARY_DIR");
   check(fs.lstatSync(library).isDirectory(), "Library");
   env.LIBRARY_DIR = library;
+  if (env.MIDWAY_V07_RULES === "1") {
+    // Fail before opening private storage if this installation cannot serve both generations.
+    const { createCatalog } = require("./scenario-catalog.cjs");
+    const catalog = createCatalog({ library }, { enableMidwayV07Rules: true });
+    const e01 = "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279";
+    const v07 = "1baa2204318b8781f60b3198bbb9fa187a5b5974c5137173a1a1bc5137d1d2e2";
+    check(catalog.main.current.format.metadata.definition.sha256 === v07 &&
+      catalog.definitionInfo(e01)?.current === false, "MIDWAY_V07_RULES");
+  }
 }
 
 function contains(parent, child) {

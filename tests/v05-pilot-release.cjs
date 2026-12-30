@@ -231,16 +231,22 @@ test("candidate checkouts produce separate reproducible source and Midway runtim
     const packaged = manifest(runtime);
     assert.deepEqual(packaged, manifest(runtimeCopy));
     const midway = "Library/scenarios/midway-1942/";
+    const v07 = new Set(["v07/scenario.json", "v07/map.json", "v07/deployment/units.json",
+      "deployment/balance-v07-profiles.json"].map(file => midway + file));
+    const validator = "Core/scripts/validate-midway-v07-profiles.cjs";
+    assert.ok(packaged.files[validator]);
+    for (const key of v07) assert.ok(packaged.files[key], key);
     const { files: inventory } = JSON.parse(fs.readFileSync(path.join(candidate, midway, "content-inventory.json")));
     for (const [file, { use, sha256 }] of Object.entries(inventory)) {
       const key = "Library/" + file;
       assert.equal(sources.files[key], sha256, key);
-      assert.equal(packaged.files[key], use === "midway-runtime" ? sha256 : undefined, key);
+      if (v07.has(key)) assert.equal(use, "source-only");
+      assert.equal(packaged.files[key], use === "midway-runtime" || v07.has(key) ? sha256 : undefined, key);
     }
     for (const [key, sha256] of Object.entries(packaged.files)) {
       const origin = key === "Website/pilot-settings.js" ? "Website/midway-settings.js" : key;
       assert.equal(sources.files[origin], sha256, key);
-      assert.doesNotMatch(key, /(^|\/)(docs|scripts|tests|cartography)\/|\.md$/);
+      if (key !== validator) assert.doesNotMatch(key, /(^|\/)(docs|scripts|tests|cartography)\/|\.md$/);
     }
     for (const key of [midway + "Midway Dec 27 v.06.html", midway + "cartography/index.html",
       midway + "cartography/geo.js", "Core/docs/master/images/waves/us.png",
@@ -268,6 +274,21 @@ test("candidate checkouts produce separate reproducible source and Midway runtim
     assert.equal(packaged.scenario.definition.sha256, "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279");
     const { createCatalog } = require(path.join(runtime, "Core/server/scenario-catalog.cjs"));
     assert.deepEqual(createCatalog({ library: path.join(runtime, "Library") }).main.current.format.metadata, packaged.scenario);
+    assert.deepEqual(packaged.scenarioV07, sources.scenarioV07);
+    assert.deepEqual(packaged.scenarioV07, {
+      scenario: { id: "midway-1942", version: 6, ruleset: "aeronaval.midway", rulesVersion: 5 },
+      definition: { schemaVersion: 1, sha256: "1baa2204318b8781f60b3198bbb9fa187a5b5974c5137173a1a1bc5137d1d2e2" },
+      saveVersion: 1, historyVersion: 1
+    });
+    const { createMapPreview } = require(path.join(runtime, "Core/server/adapters/midway-1942/simulation.cjs"));
+    const { createRoomFormat } = require(path.join(runtime, "Core/server/room-format.cjs"));
+    const rules = createMapPreview(path.join(runtime, "Library"));
+    assert.deepEqual(createRoomFormat(rules.scenario).metadata, packaged.scenarioV07);
+    const install = path.join(__dirname, "../scripts/midway-install.cjs");
+    const installed = path.join(parent, "installed");
+    assert.deepEqual(invoke(install, ["--source", runtime, "--sha256", result.manifestSha256, "--out", installed]),
+      { manifestSha256: result.manifestSha256 });
+    assert.deepEqual(invoke(release, ["verify", "--dir", installed, "--sha256", result.manifestSha256]), result);
     t.diagnostic("Source " + input.manifestSha256 + " (" + input.fileCount + " files), runtime " +
       result.manifestSha256 + " (" + result.fileCount + " files)");
 

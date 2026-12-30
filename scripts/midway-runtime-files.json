@@ -36,6 +36,7 @@
   "interface/web/v07/session.html",
   "interface/web/v07/session.js",
   "interface/web/v07/stacks.js",
+  "scripts/validate-midway-v07-profiles.cjs",
   "server/adapters/midway-1942/computer.cjs",
   "server/adapters/midway-1942/content.cjs",
   "server/adapters/midway-1942/counters.cjs",

@@ -105,12 +105,12 @@ function fixture(t) {
     fs.writeFileSync(name, bytes);
   }
 
-  function run({ from = source, target = out, hash = digest, fault = "", extra = [], error } = {}) {
+  function run({ from = source, target = out, hash = digest, fault = "", extra = [], rules, error } = {}) {
     const preload = ["disk", "replace", "modify"].includes(fault) ? ["--require", hook] : [];
     const result = spawnSync(process.execPath, [...preload, installer, "--source", from, "--out", target,
       "--sha256", hash, ...extra], {
       cwd: source, encoding: "utf8", windowsHide: true,
-      env: { ...process.env, SOURCE: source, OUT: target, LOG: log, FAULT: fault }
+      env: { ...process.env, SOURCE: source, OUT: target, LOG: log, FAULT: fault, MIDWAY_V07_RULES: rules }
     });
     assert.ifError(result.error);
     assert.equal(result.status, error ? 1 : 0, result.stderr);
@@ -153,6 +153,8 @@ test("two installations preserve bytes, verify four times each and share no file
 
 test("rejects untrusted receipts, invalid arguments and damaged bytes before staging", t => {
   const { run, source, out } = fixture(t);
+  run({ rules: "true", error: /Invalid MIDWAY_V07_RULES/ });
+  run({ rules: "1", error: /Missing verified Midway 6\/5 definition during source preflight/ });
   run({ hash: "bad", error: /SHA-256/ });
   run({ hash: "0".repeat(64), error: /source preflight/ });
   run({ fault: "invalid", error: /source preflight/ });
