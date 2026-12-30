@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { isDeepStrictEqual: same, parseArgs } = require("node:util");
-const { verifySource, readManifest, verifyTree, readLibraryInventory, profileValidator, v07Inputs, v07Metadata,
+const { verifySource, readManifest, verifyTree, readLibraryInventory, profileValidator, v07Inputs, v07Metadata, e01Metadata,
   regular, newDestination, sha256, write } = require("./pilot-release.cjs");
 const { createCatalog } = require("../server/scenario-catalog.cjs");
 const { createRoomFormat } = require("../server/room-format.cjs");
@@ -16,7 +16,7 @@ const format = "eskivoski.midway.runtime.v1";
 // supplies a consistent manifest for a different simulation.
 const releases = new Map([
   [1, { rulesVersion: 1, sha256: "b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de" }],
-  [4, { rulesVersion: 3, sha256: "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279" }]
+  [4, { rulesVersion: e01Metadata.scenario.rulesVersion, sha256: e01Metadata.definition.sha256 }]
 ]);
 const inventory = "scripts/midway-runtime-files.json";
 const settings = "Website/midway-settings.js";

@@ -329,6 +329,11 @@ function checkRulesRejections({ second, runtimeCopy, release, install, active, p
     function replace(key, content) {
       const target = path.join(root, key);
       original.set(target, fs.existsSync(target) ? fs.readFileSync(target) : null);
+      if (content === null) {
+        delete manifest.files[key];
+        fs.unlinkSync(target);
+        return;
+      }
       fs.writeFileSync(target, content);
       manifest.files[key] = digest(content);
     }
@@ -358,15 +363,20 @@ function checkRulesRejections({ second, runtimeCopy, release, install, active, p
       replace(input, Buffer.concat([fs.readFileSync(path.join(root, input)), Buffer.from("\n")]));
       if (root === second) {
         const inventory = JSON.parse(fs.readFileSync(path.join(root, index)));
-        inventory.files[input.slice(8)].sha256 = files[input];
+        inventory.files[input.slice("Library/".length)].sha256 = files[input];
         replace(index, JSON.stringify(inventory));
       }
     }, /Unexpected Midway 6\/5 input/);
   }
+  reject(second, manifest => { manifest.scenarios["midway-1942"] = manifest.scenarioV07; },
+    /Unexpected Midway definition or format/);
   reject(second, (_, replace) => {
     const inventory = JSON.parse(fs.readFileSync(path.join(second, index)));
-    inventory.files[input.slice(8)].use = "midway-runtime";
+    inventory.files[input.slice("Library/".length)].use = "midway-runtime";
     replace(index, JSON.stringify(inventory));
   }, /Unexpected Midway 6\/5 input/);
+  reject(runtimeCopy, (_, replace) => replace("Core/scripts/validate-midway-v07-profiles.cjs", null),
+    /Missing runtime entry: Core\/scripts\/validate-midway-v07-profiles/);
+  reject(runtimeCopy, (_, replace) => replace(base + "v07/scenario.json", null), /Unexpected Midway 6\/5 input/);
   reject(runtimeCopy, (_, replace) => replace("Core/scripts/extra.cjs", ""), /Unexpected runtime path/);
 }

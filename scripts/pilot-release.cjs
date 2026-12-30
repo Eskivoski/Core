@@ -29,6 +29,11 @@ const v07Metadata = {
   definition: { schemaVersion: 1, sha256: "1baa2204318b8781f60b3198bbb9fa187a5b5974c5137173a1a1bc5137d1d2e2" },
   saveVersion: 1, historyVersion: 1
 };
+const e01Metadata = {
+  scenario: { id: "midway-1942", version: 4, ruleset: "aeronaval.midway", rulesVersion: 3 },
+  definition: { schemaVersion: 1, sha256: "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279" },
+  saveVersion: 1, historyVersion: 1
+};
 
 function includesV07(root, files) {
   const key = "Core/scripts/midway-runtime-files.json";
@@ -302,6 +307,7 @@ function verifySource(root, expected) {
   verifyTree(root, files);
   const v07 = includesV07(root, files);
   if (!same(manifest.scenarioV07, v07 ? v07Metadata : undefined)) fail("Unexpected Midway 6/5 metadata");
+  if (v07 && !same(scenarios["midway-1942"], e01Metadata)) fail("Unexpected Midway definition or format for E01");
   readLibraryInventory(root, files, v07);
   return manifest;
 }
@@ -397,7 +403,7 @@ function main([command, ...args]) {
 }
 
 module.exports = { verifySource, readManifest, verifyTree, readLibraryInventory, regular, newDestination, sha256, write,
-  profileValidator, v07Inputs, v07Metadata };
+  profileValidator, v07Inputs, v07Metadata, e01Metadata };
 
 if (require.main === module) {
   try {

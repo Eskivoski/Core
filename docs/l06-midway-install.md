@@ -18,9 +18,19 @@ release record. Match the three Git commits and trees, V05 source digest,
 against that record after verification. Wave 13 uses 1/1. The private
 [M07-29 rehearsal](https://github.com/Eskivoski/Coordination/issues/31) uses E01 4/3
 with definition `e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279`.
-The 6/5 preview has no installed reader. The V05 digest identifies a
+That rehearsal predates the dual package. The V05 digest identifies a
 different artifact. Hashing an incoming file yourself cannot establish
 approval.
+
+For a dual release, verify both `scenario` (E01) and `scenarioV07` (6/5)
+against [the reviewed identities](l03-midway-release.md#selection). Set
+`MIDWAY_V07_RULES=1` for the installer to require the verified 6/5 entry
+on all four checks. Set it separately on the installed service to select
+6/5 for new rooms and keep 4/3 readable. Startup checks both definitions
+before opening private data. An unset flag or `0` keeps E01 as the default.
+Once a 6/5 room exists, disabling the flag leaves that room inaccessible.
+Keep an independently verified dual installation with the flag enabled
+and recover forward using a copy of the latest stopped state.
 
 Use disjoint absolute local paths for the package, tools and destination.
 Use a private existing parent with space for a full copy. Supply a new
@@ -215,6 +225,19 @@ source screenshots, so the historical reconstruction uses Prior's tools.
 Set `$scratch` to a new private directory outside the checkouts. Use Node 24,
 Git and OpenSSL 3. Set `OPENSSL_BIN` if needed. Run from Core in PowerShell.
 
+The original recipe above uses the #220 test inputs and its matching test
+runner. For a dual release use the new runner and set both Core and
+`Release220` to the reviewed combined commit. Keep `Prior` and `E01`
+unchanged. Use Library `f0d340a2036a383ceea1247df929df2099dfe68a`, Website
+`1712df73520559ea8dcc2fa78551b3d43a6d06a9` and Coordination
+`65cabdcc3d8f7a30b39f07b656249dff95cf63e3`. Supply the full Core SHA
+and the two external manifest digests from the reviewed build record
+before running the commands below.
+
+```powershell
+$env:M07_RELEASE_V07_PINS = "$($coreSha):$($sourceSha256):$($runtimeSha256)"
+```
+
 ```powershell
 $env:TEMP = $env:TMP = $env:TMPDIR = (Resolve-Path $scratch).Path
 $env:M07_RELEASE_LAB = Join-Path $env:TEMP "packages"
@@ -228,7 +251,10 @@ if ($LASTEXITCODE) { throw "Recovery rehearsal failed" }
 Keep the four verified copies private. They contain reference media even
 when the route is disabled. The tests use temporary synthetic accounts,
 loopback services and separate cold copies. They exercise the real installed
-entry points and a separate test-only 6/5 process. Prior can preserve E01
+entry points and a separate test-only 6/5 process. The dual rehearsal
+also starts real 6/5 solo and PvP rooms alongside older E01 saves in both
+formats. It checks recovery on the second installation and rejection on
+isolated older readers and in E01-only mode. Prior can preserve E01
 charts on disk but cannot show or checkpoint them. Block a rollback that
 would strand those players. Keep the compatible v.07 installation available.
 
