@@ -46,11 +46,13 @@ const historical = process.env.HISTORICAL_PILOT_PLAYERS_FILE ? require("./rooms/
 const circuitPlayers = circuit?.pilotPlayers(process.env);
 const historicalPlayers = historical?.pilotPlayers(process.env);
 const localRequest = circuit || historical ? require("./rooms/local-pilot.cjs").localRequest : null;
+const v07Rules = process.env.MIDWAY_V07_RULES ?? "0";
+if (v07Rules !== "0" && v07Rules !== "1") throw new Error("MIDWAY_V07_RULES must be 0 or 1");
 const scenarios = createCatalog({
   file: process.env.SCENARIO_CATALOG_FILE, basePath, singleId: process.env.SCENARIO_ID || "midway-1942",
   library: path.resolve(process.env.LIBRARY_DIR || path.join(__dirname, "../../Library"))
 }, { enableTestCircuit: Boolean(circuitPlayers), enableHistoricalPilot: Boolean(historicalPlayers),
-  enableMidwayV07Assets: referenceMedia });
+  enableMidwayV07Rules: v07Rules === "1", enableMidwayV07Assets: referenceMedia });
 // Only Midway saves may enter the root directory's clock and retention loop,
 // even if a turn-based save is accidentally copied into that directory.
 const catalog = {

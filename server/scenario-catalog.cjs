@@ -15,7 +15,8 @@ const reserved = new Set(["api", "partida", "demo", "login", "web"]);
 // Only operator-supplied paths enter the loader. A route selects the current
 // release for creation. Existing rooms are indexed by their T03 fingerprint.
 function createCatalog({ file, library, singleId = midway, basePath = "" },
-  { enableTestCircuit, enableHistoricalPilot, enableMidwayV07Assets } = {}) {
+  { enableTestCircuit, enableHistoricalPilot, enableMidwayV07Assets, enableMidwayV07Rules = false } = {}) {
+  assert.equal(typeof enableMidwayV07Rules, "boolean", "Invalid Midway rules option");
   const choose = identity => selectAdapter(identity, { enableTestCircuit, enableHistoricalPilot });
   const entries = file ? JSON.parse(fs.readFileSync(file, "utf8")) : [{ id: singleId, launchBase: "./" }];
   assert.ok(Array.isArray(entries) && entries.length, "Empty scenario catalog");
@@ -23,6 +24,15 @@ function createCatalog({ file, library, singleId = midway, basePath = "" },
   const byId = new Map();
   const revisions = new Map();
   let legacy;
+
+  function register(route, { scenario, restore, ...simulation }) {
+    const format = createRoomFormat(scenario, restore);
+    const fingerprint = format.metadata.definition.sha256;
+    assert.ok(!revisions.has(fingerprint), "Duplicate scenario definition");
+    const context = Object.freeze({ route, scenario, format, ...simulation });
+    revisions.set(fingerprint, context);
+    return context;
+  }
 
   for (const { id, launchBase, libraryDir = library, previousLibraries = [] } of entries) {
     assert.ok(typeof launchBase === "string" && (launchBase === "./" || /^[a-zA-Z0-9_-]+\/$/.test(launchBase)),
@@ -48,13 +58,13 @@ function createCatalog({ file, library, singleId = midway, basePath = "" },
         const { TYPES, MAP, ZONES } = simulation.engine;
         for (const table of [TYPES, MAP, ZONES]) freezeData(table);
       }
-      const format = createRoomFormat(scenario, restore);
-      const fingerprint = format.metadata.definition.sha256;
-      assert.ok(!revisions.has(fingerprint), "Duplicate scenario definition");
-      const context = Object.freeze({ route, scenario, format, ...simulation });
-      revisions.set(fingerprint, context);
+      const context = register(route, { scenario, restore, ...simulation });
       if (!route.current) {
-        route.current = context;
+        // Keep the original root reachable by its own digest. The operator
+        // selects creation once, never via a request or a saved header.
+        route.current = id === midway && enableMidwayV07Rules
+          ? register(route, adapter.createV07Simulation(directory, context.format.metadata.definition))
+          : context;
         if (id === midway && enableMidwayV07Assets) {
           route.referenceAssets = loadReferenceAssets(name =>
             fs.readFileSync(path.join(directory, assetDirectory, name)));
@@ -66,6 +76,7 @@ function createCatalog({ file, library, singleId = midway, basePath = "" },
   }
   const main = routes.get("");
   assert.ok(main, "Missing account base");
+  if (enableMidwayV07Rules) assert.equal(main.id, midway, "Midway v.07 requires the Midway root");
 
   function resolve(pathname) {
     const first = pathname.split("/", 2)[1];

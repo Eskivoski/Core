@@ -6,6 +6,13 @@ const { projectCounters } = require("./adapters/midway-1942/counters.cjs");
 const midwayAdapter = {
   content: require("./adapters/midway-1942/content.cjs"),
   supportsLegacy: require("./adapters/midway-1942/recovery.cjs").supportsLegacy,
+  createV07Simulation(library, rootDefinition) {
+    const simulation = midway.createV07Simulation(library, rootDefinition);
+    return {
+      ...simulation,
+      projectCounters: (bases, flights) => projectCounters(simulation.scenario, bases, flights)
+    };
+  },
   createSimulation(scenario) {
     return {
       ...midway.createSimulation(scenario),

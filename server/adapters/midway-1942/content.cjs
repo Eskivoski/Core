@@ -6,9 +6,9 @@ const sides = Object.freeze(["jp", "us"]);
 const overrideFields = new Set(["speed", "sea", "air", "fuel", "service"]);
 const instances = deployment => [...deployment.surface, ...deployment.groups];
 
-// Scenario and rules revisions advance independently. The 5/4 drafts belong
-// to their original packages. Reserve 6/5 for changed outcomes, with no reader
-// or writer until its simulation and resolved definition have been reviewed.
+// Only root manifests use this table. The separate 6/5 manifest requires
+// the reviewed profile bundle and an explicit catalog option. Keep draft
+// 5/4 files with their original packages.
 const revisions = new Map([[1, 1], [2, 1], [3, 2], [4, 3]]);
 const ruleVersions = new Set(revisions.values());
 
