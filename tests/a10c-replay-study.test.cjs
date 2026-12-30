@@ -81,10 +81,15 @@ test("A10C smoke checks complete responses, live authorization, measurements and
   for (const trial of [...report.trials, report.validation]) {
     const cached = trial.mode === "slot";
     assert.equal(trial.warm.client.status, 403);
+    assert.equal(trial.warm.server.result, "bypass");
+    assert.equal(trial.warm.server.authorized, undefined);
+    assert.equal(trial.warm.server.projectionStart, undefined);
     assert.equal(trial.warm.server.retainedBytes, 0);
     for (const phase of ["first", "repeat"]) {
       const { server, client } = trial[phase];
       assert.equal(server.result, cached ? (phase === "first" ? "miss" : "hit") : "current");
+      assert.ok(server.start <= server.authorized && server.authorized <= server.projectionStart);
+      assert.ok(server.projectionStart <= server.projectionEnd && server.projectionEnd <= server.jsonStart);
       assert.equal(client.sha256, replay.sha256);
       assert.equal(client.bytes, replay.jsonBytes);
       assert.equal(server.retainedBytes, cached ? client.bytes : 0);

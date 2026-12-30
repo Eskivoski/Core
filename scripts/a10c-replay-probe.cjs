@@ -41,7 +41,7 @@ function loadServer(probe) {
   const filename = require.resolve("../server/server.cjs");
   const source = fs.readFileSync(filename, "utf8").replaceAll("\r\n", "\n");
   const gate = '    if (room.state.phase !== "end") return json(res, 403, { error: "unfinished" });';
-  const anchor = gate + "\n    return json(res, 200, { roomId: room.id, ...roomMetadata(room),";
+  const anchor = gate + "\n    return json(res, 200, roomReplay(context.scenario, room));\n";
   assert.equal(source.split(anchor).length, 2, "Review the replay delivery hook");
   const instrumented = source.replace(anchor, anchor.replace(gate, gate + "\n    if (probe(room, side, res)) return;"));
   return compileFunction(instrumented + "\nreturn server;", ["require", "__dirname", "probe"], { filename })(
