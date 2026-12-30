@@ -403,7 +403,10 @@ function createRecovery(scenario, engine, validateOrganization) {
     if (engine.aircraftCapacity && !validDeckLoads(room.state, engine, scenario.deployment, Boolean(retired))) {
       throw new Error("Invalid Midway aircraft inventory or service queue");
     }
-    if (scenario.manifest.rulesVersion === 5 && !validIdentification(room.state)) throw new Error("Invalid naval identification");
+    if (scenario.manifest.rulesVersion === 5) {
+      if (room.state.randomState < 0 || room.state.randomState > 0xffffffff) throw new Error("Invalid Midway RNG state");
+      if (!validIdentification(room.state)) throw new Error("Invalid naval identification");
+    }
     if (engine.draftFlight && !validFlightProfiles(room.state)) throw new Error("Invalid Midway flight profiles");
     if (engine.draftMissions && !validMissionState(room.state, engine)) throw new Error("Invalid Midway mission state");
     if (!validAirWaves(room.state, engine, retired)) throw new Error("Invalid Midway air waves");

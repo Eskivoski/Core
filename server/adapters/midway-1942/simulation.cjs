@@ -41,8 +41,8 @@ function createSimulation(scenario) {
   return { ...simulation, restore: createRecovery(scenario, simulation.engine) };
 }
 
-// Offline map, roster, flight and deck preview. The catalog still selects scenario.json and has
-// neither a 6/5 reader nor a 6/5 writer. Keep the resolved inputs fingerprinted.
+// Shared by the offline preview and the opt-in catalog. This constructor
+// alone grants no room access. Only the pinned pair below gets a writer.
 function createMapPreview(library) {
   function validateIdentity(manifest) {
     assert.ok(manifest.id === "midway-1942" && manifest.version === 6 &&
@@ -54,8 +54,7 @@ function createMapPreview(library) {
     () => ({ content: { ...content, validateIdentity } }), "v07/scenario.json");
   content.validateLayout(scenario);
   validatePreviewGeometry(scenario);
-  // The validator and input are source-only. Bind the profiles to the actual
-  // preview roster and include them in its digest before freezing the data.
+  // Bind the profiles to the actual roster before computing its digest.
   const { loadCandidateProfiles } = require("../../../scripts/validate-midway-v07-profiles.cjs");
   const { flightProfiles, deckCapacity } = loadCandidateProfiles(library, scenario);
   scenario.balance.flightProfiles = flightProfiles;
@@ -66,6 +65,22 @@ function createMapPreview(library) {
   const { TYPES, MAP, ZONES } = simulation.engine;
   for (const table of [TYPES, MAP, ZONES]) freezeData(table);
   return Object.freeze({ ...simulation, scenario, definition: definitionFor(scenario) });
+}
+
+// Both definitions share units and balance data in one Library. Never
+// silently change an existing reader or fall back on partial installation.
+const e01Digest = "e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279";
+const v07Digest = "1baa2204318b8781f60b3198bbb9fa187a5b5974c5137173a1a1bc5137d1d2e2";
+
+function isV07Definition(scenario) {
+  return scenario.manifest.rulesVersion === 5 && definitionFor(scenario).sha256 === v07Digest;
+}
+
+function createV07Simulation(library, rootDefinition) {
+  assert.equal(rootDefinition.sha256, e01Digest, "Midway v.07 requires the E01 root definition");
+  const { definition, ...simulation } = createMapPreview(library);
+  assert.equal(definition.sha256, v07Digest, "Unexpected Midway v.07 definition");
+  return { ...simulation, restore: createRecovery(simulation.scenario, simulation.engine) };
 }
 
 function validatePreviewGeometry({ map, deployment }) {
@@ -256,4 +271,4 @@ function buildSimulation(scenario) {
   };
 }
 
-module.exports = { createSimulation, createMapPreview };
+module.exports = { createSimulation, createMapPreview, createV07Simulation, isV07Definition };

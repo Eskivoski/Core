@@ -21,14 +21,19 @@ function create({ engine, sides }, { mode, hostSide }) {
 
 // Private T03 frames follow the HTTP server's capture format. The integration
 // test compares these against server.cjs without introducing a listener here.
-function capture({ engine, sides }, { state, history }) {
+function capture({ engine, sides, scenario }, { state, history }) {
+  const v07 = scenario.manifest.rulesVersion === 5;
   const ships = Object.values(state.bases).map(b => ({
     id: b.id, side: b.side, name: b.name, kind: b.kind, island: b.island,
+    ...(engine.aircraftCapacity && Number.isFinite(engine.carrierCapacity(b)) && {
+      capacity: engine.carrierCapacity(b), aboard: engine.aboard(state, b), capacityUnit: "aircraft"
+    }),
     pos: b.pos, heading: b.heading ?? 0, route: b.route, hp: b.hp, installations: b.installations,
     deck: b.deck, runways: b.runways, disabledUntil: b.disabledUntil, lostAt: b.lostAt
   }));
   const flights = Object.values(state.flights).map(g => ({
     id: g.id, side: g.side, name: g.name, type: g.type, base: g.base, home: g.home, origin: g.origin,
+    ...(v07 && g.lineage && { lineage: g.lineage }),
     ...(engine.draftMissions && g.transferDestination ? { transferDestination: g.transferDestination } : {}),
     count: g.count, initial: g.initial, state: g.state,
     ...(engine.draftFlight ? { flightLevel: g.flightLevel ?? 0, maxSpeed: Boolean(g.maxSpeed) } : {}),
@@ -40,14 +45,17 @@ function capture({ engine, sides }, { state, history }) {
     until: g.until,
     airborne: g.elements.filter(e => e.status === "air").map(e => ({
       pos: e.pos, heading: e.heading, fuel: e.fuel, count: e.count, kind: e.kind, engaged: Boolean(e.engagement),
+      ...(v07 && typeof e.returning === "boolean" && { returning: e.returning }),
       ...(engine.draftMissions && e.ammo !== undefined ? { ammo: e.ammo } : {}),
       ...(engine.draftFlight ? { level: e.level, levelTarget: e.levelTarget, levelChangeAt: e.levelChangeAt,
         maxSpeed: Boolean(g.maxSpeed) } : {})
     })),
     heading: g.elements.find(e => e.status === "air")?.heading ?? 0
   }));
-  const contacts = Object.fromEntries(sides.map(side => [side,
-    engine.visibleContacts(Object.values(state.intel[side]), state.time)]));
+  const contacts = Object.fromEntries(sides.map(side => {
+    const visible = engine.visibleContacts(Object.values(state.intel[side]), state.time);
+    return [side, v07 ? visible.map(({ confusionAt, visualSince, ...c }) => c) : visible];
+  }));
   history.push(structuredClone({ time: state.time, ships, flights, contacts, midwayIntel: state.midwayIntel }));
 }
 
