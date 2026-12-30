@@ -14,9 +14,11 @@ control. Do not run tools from the delivery.
 
 Obtain the approved **runtime** manifest SHA-256 through an independent
 release record. Match the three Git commits and trees, V05 source digest,
-`eskivoski.midway.runtime.v1` format and Midway definition
-`b13c4b3ee5d8a04b2936358969e1522d3e66ef6edf18ccc82bfa1110e7dad4de`
-against that record after verification. The V05 digest identifies a
+`eskivoski.midway.runtime.v1` format and exact [Midway definition](l03-midway-release.md#selection)
+against that record after verification. Wave 13 uses 1/1. The private
+[M07-29 rehearsal](https://github.com/Eskivoski/Coordination/issues/31) uses E01 4/3
+with definition `e28651f0ee7b79edb6b5827b0afff6dd902e2ac1da13a11d4edc7e3932f8d279`.
+The 6/5 preview has no installed reader. The V05 digest identifies a
 different artifact. Hashing an incoming file yourself cannot establish
 approval.
 
@@ -199,6 +201,38 @@ both installations again. A content change requires a new release and
 acceptance run. Production requires a separate decision.
 
 ## Isolated installer checks
+
+For the [M07-29 package and rollback rehearsal](../tests/midway-v07-release.cjs)
+use a trusted Core worktree containing the test, with sibling Library,
+Website and Coordination Git worktrees. Use the exact input objects in
+[the build fixture](../tests/fixtures/m07-29-packages.cjs) and Coordination
+`c8ff8ab72828bc40eb901527640adaa02eba1525`. Provide three clean sibling Core
+worktrees named `Release220` at `04a118cbdca6793ae6da2f886d401df335c7565d`,
+`Prior` at `a57cfce926f5d234c0738eec92c3f4ce4b5d02d3` and
+`E01` at `e7e5e30e2dc72372918aae9e3db6d53ca84ecc41`. The latter verifies
+the historical runtime independently. The older exporter rejects its own
+source screenshots, so the historical reconstruction uses Prior's tools.
+Set `$scratch` to a new private directory outside the checkouts. Use Node 24,
+Git and OpenSSL 3. Set `OPENSSL_BIN` if needed. Run from Core in PowerShell.
+
+```powershell
+$env:TEMP = $env:TMP = $env:TMPDIR = (Resolve-Path $scratch).Path
+$env:M07_RELEASE_LAB = Join-Path $env:TEMP "packages"
+$env:COORDINATION_DIR = (Resolve-Path ../Coordination).Path
+node tests/fixtures/m07-29-packages.cjs
+if ($LASTEXITCODE) { throw "Package rehearsal failed" }
+node --test --test-concurrency=1 tests/midway-v07-release.cjs
+if ($LASTEXITCODE) { throw "Recovery rehearsal failed" }
+```
+
+Keep the four verified copies private. They contain reference media even
+when the route is disabled. The tests use temporary synthetic accounts,
+loopback services and separate cold copies. They exercise the real installed
+entry points and a separate test-only 6/5 process. Prior can preserve E01
+charts on disk but cannot show or checkpoint them. Block a rollback that
+would strand those players. Keep the compatible v.07 installation available.
+
+### Installer fault injection
 
 From trusted Core, set the temporary directory to an absolute private
 scratch path outside the checkout. The tests create their own minimal

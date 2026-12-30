@@ -7,6 +7,7 @@ const { mock } = require("node:test");
 const { createMapPreview } = require("../../server/adapters/midway-1942/simulation.cjs");
 const { createRecovery } = require("../../server/adapters/midway-1942/recovery.cjs");
 const { createRoomFormat } = require("../../server/room-format.cjs");
+const { versions } = require("../../server/rooms/midway-organization.cjs");
 const catalog = require("../../server/scenario-catalog.cjs");
 
 assert.equal(process.env.HOST, "127.0.0.1");
@@ -23,7 +24,9 @@ if (process.env.MIDWAY_V07_REFERENCE_ASSETS === "1") {
 main.current = { ...preview, format, route: main };
 mock.method(catalog, "createCatalog", () => ({
   main, bases: { [main.id]: main.base }, resolve: path => ({ route: main, path }),
-  context: room => format.matches(room) && main.current, recover: format.recover
+  // Match the second header only for the isolated organized recovery rehearsal.
+  context: room => format.matches(room, room.organization === true ? versions : undefined) && main.current,
+  recover: format.recover
 }));
 const create = engine.create;
 mock.method(engine, "create", options => {
