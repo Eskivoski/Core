@@ -74,6 +74,7 @@ const libraryPathExceptions = new Set([
   "scenarios/Battle of Britain v.2/Battle over Britain Dec 28 v.10.html",
   "scenarios/Battle of Britain v.2/Battle over Britain Dec 28 v.11.html",
   "scenarios/Battle of Britain v.2/Battle over Britain Dec 28 v.12.html",
+  "scenarios/Battle of Britain v.2/Battle over Britain Dec 28 v.14.html",
   "scenarios/Battle of Britain v.2/Battle-over-Britain-test-3.html",
   "scenarios/Battle of Britain v.2/Dia-del-Aguila-Jugable-v22.html",
   "scenarios/Battle of Britain v.2/La-Batalla-de-Inglaterra-v.24.html",

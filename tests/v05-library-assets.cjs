@@ -105,6 +105,7 @@ test("export and verification reject near misses while existing SVG paths remain
     december.replace("v.02", "v.03"), december.replace("Dec", "dec"), december + ".js",
     december.replace(" v.2/", " v.3/"),
     decemberLatest.replace("v.12", "v.09"), decemberLatest.replace("v.12", "v.13"),
+    decemberLatest.replace("v.12", "v.15"),
     decemberLatest.replace("Dec", "dec"), decemberLatest + ".js", decemberLatest.replace(" v.2/", " v.3/"),
     map + "-copy.png", map + ".jpg", map.replace("assets", "other") + ".png"]) {
     const out = path.join(parent, "rejected");

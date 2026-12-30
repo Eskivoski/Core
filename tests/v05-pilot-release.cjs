@@ -249,7 +249,7 @@ test("candidate checkouts produce separate reproducible source and Midway runtim
       assert.ok(sources.files[key], key);
       assert.ok(!packaged.files[key], key);
     }
-    for (const version of ["02", "06", "08", "10", "11", "12"]) {
+    for (const version of ["02", "06", "08", "10", "11", "12", "14"]) {
       const archive = "scenarios/Battle of Britain v.2/Battle over Britain Dec 28 v." + version + ".html";
       if (git(source("Library"), "ls-tree", "-r", pins.Library, "--", archive)) {
         const bytes = execFileSync("git", ["cat-file", "blob", pins.Library + ":" + archive],
