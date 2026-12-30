@@ -40,8 +40,8 @@ function run(args, failure) {
   return invoke(tool, args, failure);
 }
 
-function invoke(script, args, failure) {
-  const result = spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
+function invoke(script, args, failure, env = process.env) {
+  const result = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env });
   assert.ifError(result.error);
   assert.equal(result.status, failure ? 1 : 0, result.stderr);
   if (failure) return assert.match(result.stderr, failure);
@@ -286,9 +286,11 @@ test("candidate checkouts produce separate reproducible source and Midway runtim
     assert.deepEqual(createRoomFormat(rules.scenario).metadata, packaged.scenarioV07);
     const install = path.join(__dirname, "../scripts/midway-install.cjs");
     const installed = path.join(parent, "installed");
-    assert.deepEqual(invoke(install, ["--source", runtime, "--sha256", result.manifestSha256, "--out", installed]),
+    const active = { ...process.env, MIDWAY_V07_RULES: "1" };
+    assert.deepEqual(invoke(install, ["--source", runtime, "--sha256", result.manifestSha256, "--out", installed], null, active),
       { manifestSha256: result.manifestSha256 });
     assert.deepEqual(invoke(release, ["verify", "--dir", installed, "--sha256", result.manifestSha256]), result);
+    checkRulesRejections({ second, runtimeCopy, release, install, active, parent });
     t.diagnostic("Source " + input.manifestSha256 + " (" + input.fileCount + " files), runtime " +
       result.manifestSha256 + " (" + result.fileCount + " files)");
 
@@ -313,3 +315,58 @@ test("candidate checkouts produce separate reproducible source and Midway runtim
       assert.ok(!fs.existsSync(out));
     }
   });
+
+// Re-pin independent copies. A caller who supplies a new manifest cannot
+// authorize an extra script, change a rule input or substitute an edition.
+function checkRulesRejections({ second, runtimeCopy, release, install, active, parent }) {
+  const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+  function reject(root, change, error) {
+    const source = root === second;
+    const file = path.join(root, "manifest.json");
+    const bytes = fs.readFileSync(file);
+    const manifest = JSON.parse(bytes);
+    const original = new Map();
+    function replace(key, content) {
+      const target = path.join(root, key);
+      original.set(target, fs.existsSync(target) ? fs.readFileSync(target) : null);
+      fs.writeFileSync(target, content);
+      manifest.files[key] = digest(content);
+    }
+    change(manifest, replace);
+    const updated = JSON.stringify(manifest, null, 2) + "\n";
+    fs.writeFileSync(file, updated);
+    const hash = digest(updated);
+    invoke(source ? tool : release, ["verify", "--dir", root, "--sha256", hash], error);
+    if (!source) {
+      const out = path.join(parent, "bad-install");
+      invoke(install, ["--source", root, "--sha256", hash, "--out", out], /source preflight/, active);
+      assert.equal(fs.existsSync(out), false);
+    }
+    for (const [file, content] of original) {
+      if (content === null) fs.unlinkSync(file);
+      else fs.writeFileSync(file, content);
+    }
+    fs.writeFileSync(file, bytes);
+  }
+  const base = "Library/scenarios/midway-1942/";
+  const index = base + "content-inventory.json";
+  const input = base + "deployment/balance-v07-profiles.json";
+  for (const root of [second, runtimeCopy]) {
+    reject(root, manifest => { manifest.scenarioV07.historyVersion++; }, /Unexpected Midway 6\/5 metadata/);
+    reject(root, manifest => { delete manifest.scenarioV07; }, /Midway 6\/5 metadata/);
+    reject(root, ({ files }, replace) => {
+      replace(input, Buffer.concat([fs.readFileSync(path.join(root, input)), Buffer.from("\n")]));
+      if (root === second) {
+        const inventory = JSON.parse(fs.readFileSync(path.join(root, index)));
+        inventory.files[input.slice(8)].sha256 = files[input];
+        replace(index, JSON.stringify(inventory));
+      }
+    }, /Unexpected Midway 6\/5 input/);
+  }
+  reject(second, (_, replace) => {
+    const inventory = JSON.parse(fs.readFileSync(path.join(second, index)));
+    inventory.files[input.slice(8)].use = "midway-runtime";
+    replace(index, JSON.stringify(inventory));
+  }, /Unexpected Midway 6\/5 input/);
+  reject(runtimeCopy, (_, replace) => replace("Core/scripts/extra.cjs", ""), /Unexpected runtime path/);
+}

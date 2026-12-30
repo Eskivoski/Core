@@ -65,8 +65,11 @@ function install(t) {
     fs.copyFileSync(path.join(source, name), file);
   }
   assert.deepEqual(files, [...new Set(files)].sort());
+  assert.deepEqual(files.filter(file => file.startsWith("scripts/")), ["scripts/validate-midway-v07-profiles.cjs"]);
   for (const name of files) {
-    assert.match(name, /^(engine\/modules\/aeronaval|interface\/web(?:\/v07)?|server(?:\/(?:authorization|adapters\/midway-1942|rooms))?)\/[\w-]+\.\w+$/);
+    if (name !== "scripts/validate-midway-v07-profiles.cjs") {
+      assert.match(name, /^(engine\/modules\/aeronaval|interface\/web(?:\/v07)?|server(?:\/(?:authorization|adapters\/midway-1942|rooms))?)\/[\w-]+\.\w+$/);
+    }
     assert.doesNotMatch(name, /pilot|lifecycle|capabilities/);
     copy(path.join(__dirname, ".."), "Core", name);
   }

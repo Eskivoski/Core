@@ -33,7 +33,10 @@ const v07Metadata = {
 function includesV07(root, files) {
   const key = "Core/scripts/midway-runtime-files.json";
   if (!Object.hasOwn(files, key)) return false;
-  const inventory = JSON.parse(regular(path.join(root, key)));
+  const bytes = regular(path.join(root, key));
+  if (sha256(bytes) !== files[key]) fail("Content changed: " + key);
+  let inventory;
+  try { inventory = JSON.parse(bytes); } catch { fail("Invalid JSON: " + key); }
   return Array.isArray(inventory) && inventory.includes(profileValidator);
 }
 
