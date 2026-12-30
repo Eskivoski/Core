@@ -75,14 +75,15 @@ test("visible opponents provide display offsets without averaging or moving fixe
   assert.deepEqual(projectTracks({ ...model, contacts: [] }, new Set()).contacts, []);
 });
 
-test("the first Japanese interception agrees across both server projections in E01 and the offline preview", t => {
+test("the first Japanese interception uses each seat's observed fix and the same display offset", t => {
   for (const context of [createCatalog({ library }).main.current, createMapPreview(library)]) {
     const { engine } = context;
     const state = engine.create({ human: "us", computerSide: "jp" });
     state.randomState = 1642;
     engine.start(state);
     for (let i = 0; i < 1680 && !state.engagements.length && state.phase === "play"; i++) engine.tick(state);
-    assert.ok(state.engagements.length);
+    const preview = context.scenario.manifest.rulesVersion === 5;
+    assert.deepEqual([state.time, state.engagements.length], preview ? [64.75, 2] : [44.25, 1]);
     const visible = serverOperations().visible(() => context, projectCounters, projectClassifications, createHmac);
     const seats = ["us", "jp"].map(side => {
       const { flights, intel } = visible({ state, secret: "local", mode: "ai" }, side);
@@ -92,16 +93,26 @@ test("the first Japanese interception agrees across both server projections in E
       assert.equal(JSON.stringify([flights, contacts]), before);
       return { flights, ...tracks };
     });
-    for (const { a, d } of state.engagements) {
+    for (const { a, d, velocity } of state.engagements) {
       const own = (seat, e) => seat.flights[e.group].elements.find(element => element.id === e.id);
       const [us, jp] = seats;
       const defender = own(us, d), attacker = own(jp, a);
       const observed = (seat, e) => seat.contacts.find(c => c.id === e.opponents[0]);
+      const fix = observed(jp, attacker);
+      assert.equal(fix.seen, state.time);
+      assert.deepEqual(fix.pos, state.intel.jp[d.id].pos);
+      assert.deepEqual(jp.positions.get(fix), fix.pos);
+      assert.deepEqual(us.positions.get(defender), d.pos);
+      // Detection precedes movement. In this 6/5 encounter the Catalina
+      // drifts on its turn after interception. Japan keeps the observed fix.
+      const delta = preview ? p(velocity.x / 4, velocity.y / 4) : p(0, 0);
+      near(Math.hypot(delta.x, delta.y), preview ? engine.TYPES.pby.cruise / 240 : 0);
+      point(d.pos, p(fix.pos.x + delta.x, fix.pos.y + delta.y));
       const mark = jp.positions.get(attacker);
-      point(us.positions.get(defender), d.pos);
-      point(jp.positions.get(observed(jp, attacker)), d.pos);
-      point(us.positions.get(observed(us, defender)), mark);
-      near(Math.hypot(mark.x - d.pos.x, mark.y - d.pos.y), 1);
+      const seen = us.positions.get(observed(us, defender));
+      near(Math.hypot(mark.x - fix.pos.x, mark.y - fix.pos.y), 1);
+      near(Math.hypot(seen.x - d.pos.x, seen.y - d.pos.y), 1);
+      point(seen, p(mark.x + delta.x, mark.y + delta.y));
     }
     t.diagnostic("Scenario " + context.scenario.manifest.version + " at " + state.time +
       " min, active fights " + state.engagements.length);
