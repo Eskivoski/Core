@@ -15,6 +15,7 @@ const previous = "6ab9810c555171619bfdcbc914edb0526456d0c6";
 const current = "00ed36102d7815570edfbf25724b50d47bd74ef4";
 const html = "scenarios/Battle of Britain v.2/Dia-del-Aguila-Jugable-v22.html";
 const december = "scenarios/Battle of Britain v.2/Battle over Britain Dec 28 v.02.html";
+const decemberLatest = december.replace("v.02", "v.12");
 const map = "scenarios/desert-war/assets/La-Guerra-del-Desierto-mapa-v3-ETOPO1";
 const assets = [html, map + ".png", map + ".svg"];
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -103,6 +104,8 @@ test("export and verification reject near misses while existing SVG paths remain
   for (const relative of [html.replace("v22", "v23"), html.replace(" v.2", " v.3"), html + ".js",
     december.replace("v.02", "v.03"), december.replace("Dec", "dec"), december + ".js",
     december.replace(" v.2/", " v.3/"),
+    decemberLatest.replace("v.12", "v.09"), decemberLatest.replace("v.12", "v.13"),
+    decemberLatest.replace("Dec", "dec"), decemberLatest + ".js", decemberLatest.replace(" v.2/", " v.3/"),
     map + "-copy.png", map + ".jpg", map.replace("assets", "other") + ".png"]) {
     const out = path.join(parent, "rejected");
     const rejection = /Unsafe source path in Library|Unreviewed source path: Library/;
@@ -114,9 +117,10 @@ test("export and verification reject near misses while existing SVG paths remain
     fs.writeFileSync(path.join(root, "manifest.json"), bytes);
     verify(root, sha256(bytes), rejection);
   }
-  for (const mode of ["100755", "120000"]) {
+  for (const [file, mode] of [[december, "100755"], [december, "120000"],
+    [decemberLatest, "100755"], [decemberLatest, "120000"]]) {
     const out = path.join(parent, "rejected");
-    build(out, withFile(december, mode), repo, /Expected regular non-executable files in Library/);
+    build(out, withFile(file, mode), repo, /Expected regular non-executable files in Library/);
     assert.ok(!fs.existsSync(out));
   }
 });
