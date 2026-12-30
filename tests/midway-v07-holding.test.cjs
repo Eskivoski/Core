@@ -176,6 +176,96 @@ test("seed 7 holds after Soryu sinks and resumes the same decision from a privat
   close(e.fuel, 237.89208333332954);
 });
 
+const reverseKeys = roster => Object.fromEntries(Object.entries(roster).reverse());
+
+test("seed 13 reports returns and redirects in flight order across inverted and recovered rosters", () => {
+  const before = passiveJapan(13, 340);
+  assert.equal(before.nextAI, 340.25);
+  const waves = [["enterprise-sbd-2"], ["hornet-sbd-1", "hornet-sbd-2"], ["yorktown-sbd-1", "yorktown-sbd-2"]];
+  const participants = [...waves.flat(), "midway-vindicator-1"];
+  const capture = serverOperations().capture(() => preview);
+  const restore = createRecovery(preview.scenario, M);
+
+  for (const live of [false, true]) {
+    const s = M.attachRandom(structuredClone(snapshot(before)));
+    if (live) {
+      // Bring Kaga into sight five miles west of Hornet's SBDs on the decision tick.
+      const { x, y } = s.flights["hornet-sbd-1"].elements[0].pos;
+      Object.assign(s.bases.kaga, { pos: point(x - 5, y), route: [] });
+    }
+    const inverse = M.attachRandom(structuredClone(snapshot(s)));
+    inverse.flights = reverseKeys(inverse.flights);
+    inverse.bases = reverseKeys(inverse.bases);
+    const room = { id: "c".repeat(24), state: structuredClone(snapshot(inverse)), history: [], hostSide: "jp",
+      mode: "ai", seats: { jp: {} }, secret: "local", ready: {} };
+    capture(room);
+    restore(room);
+    assert.deepEqual(snapshot(room.state), snapshot(inverse));
+
+    for (const state of [s, inverse, room.state]) {
+      M.tick(state);
+      assert.equal(state.time, 340.25);
+      assert.equal(state.randomState, 3463731748);
+      const redirects = state.audit.filter(e => e.time === state.time && e.kind === "retarget");
+      assert.deepEqual(redirects.map(e => e.units), live ? waves : []);
+      for (const id of participants) {
+        const g = state.flights[id];
+        assert.equal(g.order.kind, live ? "attack" : "return");
+        assert.equal(g.elements[0].returning, !live);
+        if (live) assert.equal(g.order.target, "kaga");
+      }
+      const key = live ? "evStrikeRedirected" : "evStrikeReturning";
+      const names = entries => entries.filter(e => e.time === state.time && e.key === key).map(e => e.args[0]);
+      const expected = participants.map(id => state.flights[id].name);
+      assert.deepEqual(names(state.reports), expected);
+      assert.deepEqual(names(state.events.us), expected.toReversed());
+      assert.deepEqual(snapshot(state), snapshot(s));
+    }
+  }
+});
+
+function manualWave(engine) {
+  const { s, g } = holding(engine);
+  s.human = "us";
+  s.computerSide = null;
+  const peer = hold(s, "midway-sbd-1", g.package);
+  s.intel.us.kaga = { id: "kaga", kind: "naval", live: true, pos: point(156), seen: s.time, unitType: "carrier" };
+  return { s, peer };
+}
+
+test("either member selects the same pending wave without changing the ledger or E01 order", () => {
+  const legacy = createCatalog({ library }).main.current.engine;
+  // Yorktown precedes Midway in the deployment, unlike lexical ID order.
+  const wave = [id, "midway-sbd-1"];
+  for (const engine of [M, legacy]) for (const selected of wave) {
+    const { s } = manualWave(engine);
+    s.flights = reverseKeys(s.flights);
+    const ledger = Object.keys(s.flights);
+    const expected = engine === M ? wave : wave.toReversed();
+    assert.deepEqual(engine.retargetWave(s, "us", selected, "kaga"), expected);
+    assert.deepEqual(s.audit.at(-1).units, expected);
+    assert.deepEqual(Object.keys(s.flights), ledger);
+    for (const member of wave) assert.equal(s.flights[member].elements[0].target, "kaga");
+  }
+});
+
+test("manual redirection still rejects invalid selections and blocked waves atomically", () => {
+  const { s, peer } = manualWave(M);
+  function reject(side, selected, target) {
+    const before = structuredClone(snapshot(s));
+    assert.deepEqual(M.retargetWave(s, side, selected, target), []);
+    assert.deepEqual(snapshot(s), before);
+  }
+  reject("jp", id, "kaga");
+  reject("us", "yorktown-wildcat-1", "kaga");
+  reject("us", id, "unseen");
+  peer.e.engagement = { velocity: point(0, 0) };
+  reject("us", id, "kaga");
+  delete peer.e.engagement;
+  peer.g.armed = false;
+  reject("us", id, "kaga");
+});
+
 test("seed 1642 keeps the original SBD recovery destinations after launching from Midway", () => {
   const s = passiveJapan(1642, 340.25);
   for (const carrier of ["enterprise", "hornet", "yorktown"]) {

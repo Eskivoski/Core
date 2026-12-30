@@ -1453,7 +1453,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   function retargetWave(s, side, id, target) {
     const member = s.flights[id];
     if (s.phase !== "play" || member?.side !== side || !isWaveMember(member)) return [];
-    const groups = waveGroups(s, side, member.package);
+    // The audit, command receipt and AI reports share the simulation's flight order.
+    const groups = combatOrder(waveGroups(s, side, member.package));
     const order = { kind: "attack", target };
     if (groups.some(g => ((draftMissions ? side !== s.computerSide : side === s.human) && inCombat(g)) || !validOrder(s, g, order))) return [];
     const sighting = contactFor(s, side, target);
