@@ -11,6 +11,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { library: defaultLibrary, midway } = require("./scenario-fixture.cjs");
 const { loadScenario } = require("../server/scenario-content.cjs");
+const { assetDirectory } = require("../server/midway-v07-assets.cjs");
 const { definitionFor } = require("../server/room-format.cjs");
 const files = require("../scripts/midway-runtime-files.json");
 
@@ -218,13 +219,54 @@ test("L01 boots only the inventory and Midway data, serving the lobby and enforc
   assert.deepEqual(snapshot(p.runtime), before);
 });
 
+test("the installed HTTPS service exposes the verified reference assets only after public opt-in",
+  { skip: !process.env.M07_CHECK_ASSETS }, async t => {
+    const p = install(t);
+    const media = path.join(p.runtime, "Library", assetDirectory);
+    fs.cpSync(path.join(library, assetDirectory), media, { recursive: true });
+    const before = snapshot(p.runtime);
+    const read = file => fs.readFileSync(path.join(media, file));
+    const manifest = read("manifest.json");
+    const assetRoute = "/midway-v07-assets/";
+    let origin = await p.start();
+    const request = (route, options) => fetch(origin + prefix + route,
+      { signal: AbortSignal.timeout(5000), ...options });
+    assert.equal((await request(assetRoute + "manifest.json")).status, 404);
+    assert.match(await (await request("/")).text(), /data-media="false"/);
+    await p.stop();
+
+    p.env.MIDWAY_V07_PUBLIC_ASSETS = "1";
+    origin = await p.start();
+    const response = await request(assetRoute + "manifest.json");
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-cache");
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.match(response.headers.get("content-security-policy"), /^default-src 'none'/);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), manifest);
+    assert.match(await (await request("/")).text(), /data-media="true"/);
+    const { files } = JSON.parse(manifest);
+    for (const [file, { href, type, sha256 }] of Object.entries(files)) {
+      const asset = await request(assetRoute + href);
+      assert.equal(asset.status, 200, file);
+      assert.equal(asset.headers.get("content-type"), type, file);
+      assert.equal(asset.headers.get("etag"), '"' + sha256 + '"', file);
+      assert.deepEqual(Buffer.from(await asset.arrayBuffer()), read(file), file);
+    }
+    assert.equal((await request(assetRoute + "manifest.json", { method: "POST" })).status, 404);
+    assert.equal((await request(assetRoute + "manifest.json?scenarioId=other")).status, 404);
+    assert.equal((await request(assetRoute + "detection.wav")).status, 404);
+    assert.equal((await fetch(origin + assetRoute + "manifest.json")).status, 404);
+    await p.stop();
+    assert.deepEqual(snapshot(p.runtime), before);
+  });
+
 test("L01 rejects unsafe routes, local modes and invalid private inputs before writing anything", t => {
   const p = install(t);
   const { env, runtime, privateDir } = p;
   const privateFile = path.join(privateDir, "invalid.json");
-  function reject(change, diagnostic) {
+  function reject(change, diagnostic, entry = p.entry) {
     const before = snapshot(p.root);
-    const result = spawnSync(process.execPath, [p.entry], { cwd: p.root, env: { ...env, ...change },
+    const result = spawnSync(process.execPath, [entry], { cwd: p.root, env: { ...env, ...change },
       windowsHide: true, timeout: 5000, encoding: "utf8" });
     const label = Object.keys(change).join(", ");
     assert.ifError(result.error);
@@ -235,6 +277,13 @@ test("L01 rejects unsafe routes, local modes and invalid private inputs before w
     assert.deepEqual(snapshot(p.root), before, label);
   }
   reject({ MIDWAY_V07_REFERENCE_ASSETS: "1" }, "Reference assets require loopback");
+  const publicMedia = { MIDWAY_V07_PUBLIC_ASSETS: "1" };
+  reject(publicMedia, "Public reference assets require the installed HTTPS service",
+    path.join(runtime, "Core/server/server.cjs"));
+  reject({ ...publicMedia, PUBLIC_ORIGIN: "http://127.0.0.1" }, "PUBLIC_ORIGIN");
+  reject({ ...publicMedia, HOST: "0.0.0.0" }, "HOST");
+  reject({ ...publicMedia, TRUSTED_PROXY_IP: "" }, "TRUSTED_PROXY_IP");
+  reject({ ...publicMedia, MIDWAY_V07_REFERENCE_ASSETS: "1" }, "Reference assets require loopback");
   for (const [name, values] of Object.entries({
     PUBLIC_ORIGIN: ["", "http://example.test", "https://example.test/path", "https://user@example.test"],
     PUBLIC_BASE_PATH: ["", "/other", prefix + "/"],
