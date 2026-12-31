@@ -2,7 +2,7 @@ import { inside, distance } from "./camera.js";
 import { createPlanner, eligible, strikeTime } from "./planner.js";
 import {
   navalSelection, forceActions, organizationChoices, targets, waveOf, targetUnit,
-  orderCommand, flightForecast, remainingRoutes
+  orderCommand, flightForecast, canFollowContact, remainingRoutes
 } from "./order-plans.js";
 
 const organizationKeys = {
@@ -54,7 +54,7 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
     retarget: mode === "retarget", withRoute: mode === "withdrawalRoute" }) ?? [];
   const canEdit = () => available() && !pending && !setup.pending && port.active?.() !== false;
   const planner = createPlanner({ byId, node, listen, model, title, tr, port, locate, update, send, canEdit });
-  panel.append(detail, form, count, planner.editor, buttons, forecast);
+  panel.append(forecast, detail, form, count, planner.editor, buttons);
   const canPlot = () => draft && (plotting(draft.mode) || draft.mode === "coordPoint" || draft.mode === "coordTarget") &&
     !draft.loadout && !draft.target && !draft.stop;
   const aiming = () => !!(canPlot() || draft && targets[draft.mode] && !draft.target);
@@ -165,8 +165,7 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
       ["attack", "attackRoute", "retarget"].includes(mode);
     if (!seat.contacts.includes(unit) || unit.kind !== (mode === "intercept" ? "air" : "naval")) return false;
     if (mode === "shadow") return port.preview({ kind: mode, id: ids[0], target: unit.id });
-    if (mode === "follow") return unit.live && current().some(g =>
-      flightForecast(port, g, { kind: mode, target: unit.id }));
+    if (mode === "follow") return current().some(g => canFollowContact(port, g, unit));
     return true;
   }
   function target(unit) {
@@ -504,7 +503,7 @@ export function createOrders({ byId, node, listen, model, port, current, finishS
       const payload = (unit.type === "kate" && unit.state !== "air" && draft?.payload) || unit.order?.payload || unit.payload;
       if (payload) row.push(tr(payload === "torpedo" ? "flightTorpedo" : "flightBombs"));
       const order = cmd?.order ?? unit.order;
-      if (!draft && unit.order?.target) row.push(label(unit.order.target));
+      if (!draft && unit.order?.target && unit.order.kind !== "follow") row.push(label(unit.order.target));
       if (order && !order.coordination && (!draft || cmd.order && (targets[mode] ? objective : route.length))) {
         const projection = flightForecast(port, unit, cmd?.order);
         if (projection?.search) searches.push(projection.search);

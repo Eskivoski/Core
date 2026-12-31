@@ -119,6 +119,11 @@ export function flightForecast(port, group, order) {
   return port.preview({ kind: "forecast", id: group.id, order });
 }
 
+export function canFollowContact(port, group, contact) {
+  return !!(port?.preview && group.state === "air" && contact.kind === "naval" && contact.live &&
+    !contact.sunk && !contact.eliminated && flightForecast(port, group, { kind: "follow", target: contact.id }));
+}
+
 export function remainingRoutes(seat, unit) {
   if (!unit.type) return unit.route?.length ? [[unit.pos, ...unit.route]] : [];
   const wave = seat.airWaveRoutes?.find(w => w.memberIds.includes(unit.id));

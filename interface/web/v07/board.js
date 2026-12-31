@@ -5,6 +5,7 @@ import { createChart } from "./map-events.js";
 import { createReports, reportedClass } from "./reports.js";
 import { reportLabels } from "./report-labels.js";
 import { createAlarm, createChat } from "./communications.js";
+import { canFollowContact } from "./order-plans.js";
 
 const byId = id => document.getElementById(id);
 const all = selector => document.querySelectorAll(selector);
@@ -187,7 +188,7 @@ export async function createBoard(assetBase, { chartPort, definition, chartChang
     if (!unit || model.replay || model.flights[unit.id] !== unit || unit.side !== model.side) return [];
     const levels = ["lowFlightLevel", "mediumFlightLevel", "highFlightLevel"];
     const details = [];
-    const air = unit.elements?.find(element => element.status === "air");
+    const air = unit.elements.find(e => e.status === "air");
     if (levels[air?.level]) {
       let altitude = tr("flightAltitude") + " · " + tr(levels[air.level]);
       if (levels[air.levelTarget] && air.levelChangeAt > model.clock.time) {
@@ -202,12 +203,47 @@ export async function createBoard(assetBase, { chartPort, definition, chartChang
     return details;
   }
 
+  const numbers = values => [...new Set(values)].sort((a, b) => a - b).join(" / ");
+  const speedDetail = speeds => tr("currentSpeed", tr("aircraftCardKnots", numbers(speeds)));
+
+  function operatingDetails(unit) {
+    if (!unit || model.replay || unit.side !== model.side) return [];
+    if (model.bases[unit.id] === unit && !unit.island && Number.isFinite(unit.speed)) {
+      const speed = unit.hp > 0 && unit.route.length ? unit.routeSpeed ?? unit.speed : 0;
+      return [speedDetail([Math.round(speed)])];
+    }
+    if (model.flights[unit.id] !== unit) return [];
+    const airborne = unit.elements.filter(e => e.status === "air");
+    const speeds = airborne.map(e => e.speed).filter(Number.isFinite).map(Math.round);
+    const radii = airborne.map(e => e.navalDetectionRadius).filter(Number.isFinite);
+    const details = [];
+    if (speeds.length) details.push(speedDetail(speeds));
+    else if (!airborne.length && unit.count > 0) details.push(speedDetail([0]));
+    if (radii.length) details.push(tr("scoutRadius", numbers(radii)));
+    return details;
+  }
+
+  function trackingDetails(unit) {
+    const targets = new Map();
+    for (const e of unit.elements ?? []) {
+      if (e.status !== "air" || e.kind !== "follow" || e.returning || !e.target) continue;
+      targets.set(e.target, targets.get(e.target) || e.observingTarget);
+    }
+    return [...targets].map(([id, observing]) => {
+      const target = model.contacts.find(c => c.id === id);
+      return tr(observing ? "trackingTarget" : "reacquiringTarget", target ? title(target) : tr("contactExpired"));
+    });
+  }
+
   function selection() {
     const units = current();
     reports.inspect(units[0]);
     const details = units.length === 1 ? flightDetails(units[0]) : [];
+    byId("selection-tracking").textContent = units.flatMap(trackingDetails).join("\n");
     byId("selection-detail").textContent = [...units.map(title), ...details].join(" · ");
+    byId("selection-operating").textContent = units.length === 1 ? operatingDetails(units[0]).join(" · ") : "";
     byId("close-selection").hidden = !units.length;
+    renderContacts(units);
     for (const row of all("[data-unit]")) row.setAttribute("aria-pressed", selected.has(row.dataset.unit));
     chart.sync(units[0]);
   }
@@ -299,6 +335,23 @@ export async function createBoard(assetBase, { chartPort, definition, chartChang
     roster();
   });
 
+  function renderContacts(units) {
+    const list = byId("contacts");
+    const focus = list.contains(document.activeElement) ? document.activeElement.dataset.unit : null;
+    const scroll = list.scrollTop;
+    const canTrack = model.phase === "play" && !model.replay && !model.waitingForResume;
+    const contacts = [...tracks.contacts]
+      .sort((a, b) => Number(!!(a.eliminated || a.sunk)) - Number(!!(b.eliminated || b.sunk)))
+      .map(c => {
+        const trackable = canTrack && c.source === "visual" && units.some(g => canFollowContact(chartPort, g, c));
+        const status = reports.status(c);
+        return unitButton(c, "contact", trackable ? status + " · " + tr("canFollowContact") : status);
+      });
+    list.replaceChildren(...(contacts.length ? contacts : [node("p", tr("noContacts"), "small")]));
+    list.scrollTop = scroll;
+    if (focus) contacts.find(row => row.dataset.unit === focus)?.focus({ preventScroll: true });
+  }
+
   function roster() {
     const { baseStatus, flightStatus } = rosterStatus(model, config(), tr, time);
     const focus = document.activeElement;
@@ -344,10 +397,6 @@ export async function createBoard(assetBase, { chartPort, definition, chartChang
       fleet.replaceChildren(...rows);
       fleet.scrollTop = scroll;
     }
-    const contacts = [...tracks.contacts]
-      .sort((a, b) => Number(!!(a.eliminated || a.sunk)) - Number(!!(b.eliminated || b.sunk)))
-      .map(c => unitButton(c, "contact", reports.status(c)));
-    byId("contacts").replaceChildren(...(contacts.length ? contacts : [node("p", tr("noContacts"), "small")]));
     if (focused && !focus.isConnected) {
       const row = [...all("[data-unit]")].find(item => item.dataset.unit === focused);
       const next = focus.classList.contains("base-toggle") ? row?.nextElementSibling : row;

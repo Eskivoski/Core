@@ -19,7 +19,7 @@ const id = n => "c-" + String(n).padStart(32, "0");
 const contact = (n, extra) => ({ id: id(n), kind: "naval", live: true, source: "radar", seen: 46.5,
   pos: { x: 65 + n * 10, y: 80 }, velocity: { x: 0, y: 0 }, heading: 0, ...extra });
 
-async function mount(t, mobile = false, audio = true) {
+async function mount(t, mobile = false, audio = true, definition) {
   const origin = await localHost(t);
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
   const errors = [], requests = [];
@@ -29,20 +29,25 @@ async function mount(t, mobile = false, audio = true) {
   page.on("pageerror", e => errors.push(e.message));
   page.on("request", r => requests.push(r.url().slice(origin.length)));
   await page.goto(origin + "/index.html");
-  await page.evaluate(async audio => {
+  await page.evaluate(async ({ audio, definition }) => {
     window.sounds = [];
     if (!audio) window.AudioContext = undefined;
     // Decode the real local WAV but intercept the speaker boundary.
     AudioBufferSourceNode.prototype.start = function() { sounds.push(this.buffer.duration); };
     AudioBufferSourceNode.prototype.stop = function() { this.onended?.(); };
     document.getElementById("language").value = "en";
-    window.board = await (await import("./board.js")).createBoard("./midway-v07-assets/");
-  }, audio);
-  const paint = snapshot => page.evaluate(model => {
+    const chartPort = definition && {
+      preview: draft => window.previews?.[JSON.stringify(draft)] ?? null,
+      command: () => { throw new Error("Unexpected order during an inspection test"); }
+    };
+    window.board = await (await import("./board.js")).createBoard("./midway-v07-assets/", { definition, chartPort });
+  }, { audio, definition });
+  const paint = (snapshot, previews) => page.evaluate(({ model, previews }) => {
     const before = JSON.stringify(model);
+    window.previews = previews;
     board.boardSnapshot(model);
     if (JSON.stringify(model) !== before) throw new Error("Seat mutated");
-  }, snapshot);
+  }, { model: snapshot, previews });
   return { page, paint, requests };
 }
 
@@ -278,6 +283,122 @@ test("Japanese contacts show a Midway card and plot confirmed losses at the repo
     ["F2A Buffalo 3 · Última posición conocida · 05:50"]);
   await page.click("#toggle-map-notes");
   assert.ok(await page.locator("#place-map-note").isVisible());
+});
+
+test("the scout sheet, follow targets and visual circles use the current 6/5 seat data", async t => {
+  const { createHmac } = require("node:crypto");
+  const { createMapPreview } = require("../server/adapters/midway-1942/simulation.cjs");
+  const { projectCounters, projectClassifications } = require("../server/adapters/midway-1942/counters.cjs");
+  const { serverOperations } = require("../scripts/measure-midway-rooms.cjs");
+  const { previewOrders } = require("../interface/web/v07/order-plans.js");
+  const preview = createMapPreview(process.env.LIBRARY_DIR);
+  const M = preview.engine;
+  const state = M.create({ human: "jp", computerSide: "us" });
+  M.start(state);
+  state.time = 60;
+  const scout = state.flights["chikuma-e13a-1"];
+  scout.state = "air";
+  const element = { ...scout.elements[0], count: 1, status: "air", fuel: 220, kind: "route", returning: false,
+    engagement: null, level: 0, levelTarget: 1, levelChangeAt: 63, pos: { x: 100, y: 95 } };
+  scout.elements = [element, { ...element, id: element.id + "-second", level: 2, levelTarget: 2,
+    levelChangeAt: null, pos: { x: 136, y: 113 } }];
+  const close = contact(1, { label: "Enterprise", unitType: "carrier", source: "visual", seen: 60,
+    pos: { x: 103, y: 96 } });
+  const distant = contact(2, { label: "Hornet", unitType: "carrier", source: "visual", seen: 60,
+    pos: { x: 230, y: 154 } });
+  state.intel.jp = { [close.id]: close, [distant.id]: distant };
+  const visible = serverOperations().visible(() => preview, projectCounters, projectClassifications, createHmac);
+  const room = { state, mode: "ai", secret: "local" };
+  const { page, paint } = await mount(t, false, false, {
+    rulesVersion: 5, types: M.TYPES, surface: preview.scenario.balance.surface
+  });
+  const model = play("jp");
+  Object.assign(model.scenario, { version: 6, rulesVersion: 5 });
+  Object.assign(model, { mode: "ai", definition: preview.definition, map: M.MAP, zone: M.ZONES.jp });
+  const show = async () => {
+    const game = visible(room, "jp");
+    const contacts = Object.values(game.intel.jp);
+    const current = game.flights[scout.id];
+    Object.assign(model, { bases: game.bases, flights: game.flights, contacts, coordinated: game.coordinated,
+      airWaveRoutes: game.airWaveRoutes, midwayIntel: game.midwayIntel });
+    model.clock.time = game.time;
+    const drafts = [{ kind: "options", id: scout.id }, { kind: "forecast", id: scout.id },
+      ...contacts.map(c => ({ kind: "forecast", id: scout.id, order: { kind: "follow", target: c.id } }))];
+    const previews = Object.fromEntries(drafts.map(draft => [JSON.stringify(draft), previewOrders(M, game, draft)]));
+    await paint(model, previews);
+    return current;
+  };
+  await page.evaluate(() => {
+    const ctx = document.getElementById("map").getContext("2d");
+    const { strokeRect, arc } = ctx;
+    ctx.strokeRect = function(x, y, w, h) {
+      window.scoutDraw = { frame: { x, y, w, h }, circles: [] };
+      return strokeRect.apply(this, arguments);
+    };
+    ctx.arc = function(x, y, radius) {
+      if (this.strokeStyle === "#496982") window.scoutDraw?.circles.push({ x, y, radius, dash: this.getLineDash() });
+      return arc.apply(this, arguments);
+    };
+  });
+  const cruise = await show();
+  await page.selectOption("#language", "es");
+  const base = page.locator('#fleet .base-row[data-base="chikuma"]');
+  await base.locator(".base-toggle").click();
+  await page.locator(`#fleet [data-unit="${scout.id}"]`).click();
+  const format = values => [...new Set(values)].sort((a, b) => a - b).join(" / ");
+  const stats = page.locator("#selection-operating");
+  const speedLabel = current => `Velocidad actual: ${format(current.elements.map(e => Math.round(e.speed)))} nudos`;
+  assert.ok(cruise.elements.every(e => e.speed === M.TYPES[scout.type].cruise));
+  assert.ok((await stats.textContent()).includes(speedLabel(cruise)));
+  assert.ok(await page.locator('#actions [data-key="follow"]').isVisible());
+  const order = await page.evaluate(() => {
+    const y = selector => document.querySelector(selector).getBoundingClientRect().top;
+    return [y("#selection-operating"), y(".order-forecast"), y('#actions [data-key="follow"]')];
+  });
+  assert.ok(order[0] < order[1] && order[1] < order[2]);
+  assert.match(await page.locator(".order-forecast").textContent(), /Combustible mínimo/);
+  const { frame, circles } = await page.evaluate(() => scoutDraw);
+  const radii = cruise.elements.map(e => e.navalDetectionRadius);
+  assert.notEqual(radii[0], radii[1]);
+  assert.deepEqual(radii, scout.elements.map(e => M.navalDetectionRadius(scout, e)));
+  assert.ok((await stats.textContent()).includes(`Alcance visual naval: ${format(radii)} mn`));
+  assert.equal(circles.length, 2);
+  for (const [i, c] of circles.entries()) {
+    const { pos, navalDetectionRadius } = cruise.elements[i];
+    const scale = frame.w / M.MAP.width;
+    assert.ok(Math.abs(c.radius / scale - navalDetectionRadius) < .01);
+    assert.ok(Math.abs(c.x - (frame.x + pos.x * scale)) < .01);
+    assert.ok(Math.abs(c.y - (frame.y + pos.y * scale)) < .01);
+    assert.deepEqual(c.dash, [4, 4]);
+  }
+  await page.click("#tab-contacts");
+  const nearRow = page.locator("#contacts .contact").filter({ hasText: "Enterprise" });
+  const farRow = page.locator("#contacts .contact").filter({ hasText: "Hornet" });
+  assert.equal(M.canFollow(state, scout, close.id), true);
+  assert.equal(M.canFollow(state, scout, distant.id), false);
+  assert.match(await nearRow.textContent(), /Se puede seguir/);
+  assert.doesNotMatch(await farRow.textContent(), /Se puede seguir/);
+
+  M.setFlightProfile(state, "jp", [scout.id], { maxSpeed: true });
+  const fast = await show();
+  assert.ok(fast.elements[0].speed < fast.elements[1].speed);
+  assert.equal(fast.elements[1].speed, M.TYPES[scout.type].speed);
+  assert.ok((await stats.textContent()).includes(speedLabel(fast)));
+  Object.assign(element, { kind: "follow", target: close.id });
+  scout.order = { kind: "follow", target: close.id };
+  const following = await show();
+  assert.equal(following.elements[0].observingTarget, true);
+  assert.equal(await page.locator("#selection-tracking").textContent(), "Siguiendo al Enterprise");
+  assert.ok(await page.evaluate(() => document.getElementById("selection-tracking")
+    .compareDocumentPosition(document.getElementById("selection-detail")) & Node.DOCUMENT_POSITION_FOLLOWING));
+  assert.doesNotMatch(await page.locator(".order-forecast").textContent(), /Enterprise/);
+  close.live = false;
+  await show();
+  assert.equal(await page.locator("#selection-tracking").textContent(), "Intentando recuperar el contacto con Enterprise");
+  assert.doesNotMatch(await nearRow.textContent(), /Se puede seguir/);
+  await page.click("#close-selection");
+  assert.equal(await page.locator("#selection-tracking").textContent(), "");
+  assert.deepEqual(await page.evaluate(() => scoutDraw.circles), []);
 });
 
 test("opt-in WAV, group sightings, duplicate and reconnect baselines, replay and waiting", async t => {

@@ -207,7 +207,8 @@ canvas.placing-note, canvas.aiming { cursor: crosshair }
 #actions button:disabled { opacity: .6; cursor: default }
 #actions .controls { gap: .28rem }
 #actions strong { width: 100%; color: var(--teal) }
-.order-detail, .order-forecast, #order-status { white-space: pre-line; font-variant-numeric: tabular-nums }
+.selection-status, .order-detail, .order-forecast, #order-status { white-space: pre-line; font-variant-numeric: tabular-nums }
+.selection-status:empty, .order-forecast:empty { display: none }
 .order-forecast, #order-status { border-top: 1px solid var(--border); padding-top: .32rem }
 #order-status { color: var(--gold) }
 .order-point { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem }

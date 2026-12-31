@@ -505,6 +505,15 @@ function visibleState(room, side) {
           "last", "landing", "recoveryBase", "orbitSince", "escortPackage", "deniedLanding", "posOrder", "routeEnd", "noBaseReported"]),
         ...(M.draftFlight ? fields(e, ["level", "levelTarget", "levelChangeAt"]) : {}),
         ...(M.draftMissions ? fields(e, ["ammo"]) : {}),
+        ...(e.status === "air" && {
+          speed: M.airSpeed(s, g, e),
+          ...(M.TYPES[g.type].scout && {
+            navalDetectionRadius: M.navalDetectionRadius(g, e),
+            ...(e.kind === "follow" && !e.returning && {
+              observingTarget: M.scoutSeesContact(g, e, M.contactFor(s, side, e.target))
+            })
+          })
+        }),
         engagement: Boolean(e.engagement),
         opponents: e.engagement ? (e.engagement.a === e ? [e.engagement.d, e.engagement.escort] : [e.engagement.a])
           .map(opponent => opponent && target(opponent.id)).filter(Boolean) : undefined,

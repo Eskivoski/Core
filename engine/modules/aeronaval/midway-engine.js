@@ -3824,7 +3824,8 @@ function createMidwayEngine({ computerFactory, flightOperations, formationRoute,
   // BEGIN SERVER SIMULATION
   if (coordination) Object.assign(api, { scheduleCoordinated, resolveCoordination, coordinationStatus });
   Object.assign(api, { taskForces, create, attachRandom, nextAircraftNumber, normalizeLoadedMidway, start, deploy, restoreDeployment, tick, point, shadow,
-    returnWave, airWaveRoutes, sectorPoint, setCourse, setCourses, order, retargetWave, cancelOrder, score, launchCanReach, setFlightProfile, setLaunchPriority });
+    returnWave, airWaveRoutes, airSpeed, sectorPoint, setCourse, setCourses, order, retargetWave, cancelOrder, score, launchCanReach,
+    setFlightProfile, setLaunchPriority });
   // END SERVER SIMULATION
   return api;
 }
