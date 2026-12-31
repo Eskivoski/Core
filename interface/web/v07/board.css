@@ -94,7 +94,8 @@ main {
 #urgent-report { flex-shrink: 0; max-height: 10rem; color: var(--gold) }
 #urgent-report button { min-width: 24px; min-height: 24px }
 #contact-detail { border-color: var(--teal); max-height: 9rem }
-#urgent-report button, #contact-detail button, #midway-report { font-size: .75rem; padding: .2rem .4rem; margin-block: .16rem }
+#urgent-report button, #contact-detail button { font-size: .75rem; padding: .2rem .4rem; margin-block: .16rem }
+#midway-report { flex: none; margin-block: .16rem .35rem }
 #midway-report[aria-pressed=true] { border-color: var(--teal) }
 #chat-error { padding: .25rem .4rem; color: var(--gold) }
 [data-faction=us] { --unit-color: var(--us-panel) }
@@ -328,7 +329,8 @@ canvas.placing-note, canvas.aiming { cursor: crosshair }
   text-align: left;
 }
 .flight { margin-left: .5rem; border-left: 2px solid #476b70 }
-.unit small { display: block; color: var(--muted); font-size: .74rem }
+.unit small { display: block; font-size: .74rem }
+.unit small:not([data-tone]) { color: var(--muted) }
 .roster-card {
   display: grid;
   grid-template-rows: 10px 1fr 10px;

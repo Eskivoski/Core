@@ -466,9 +466,27 @@ function hoverLabel(ctx, sprite, t, title, ui, groups, active) {
   ctx.restore();
 }
 
+export function lossMarker(unit) {
+  if (!unit) return null;
+  if (unit.sunk && unit.pos && Number.isFinite(unit.sunkAt ?? unit.seen)) {
+    return { pos: unit.pos, at: unit.sunkAt ?? unit.seen, status: "sunkAt" };
+  }
+  if ((unit.eliminated || unit.state === "lost") && unit.lostPosition && Number.isFinite(unit.lostAt)) {
+    return { pos: unit.lostPosition, at: unit.lostAt, status: "eliminatedAt" };
+  }
+  if (!unit.island && unit.hp <= 0 && unit.pos && Number.isFinite(unit.lostAt)) {
+    return { pos: unit.pos, at: unit.lostAt, status: "sunkAt" };
+  }
+  // Older saves can have a confirmed loss without an exact position or time.
+  if (unit.eliminated && unit.pos && Number.isFinite(unit.seen)) {
+    return { pos: unit.pos, at: unit.seen, status: "lastKnownAt" };
+  }
+  return null;
+}
+
 export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
   const { map, bases, flights, side, phase } = model;
-  const { measure, patrols, drag, tracks, stacks, hovering, interactive, title } = overlay;
+  const { measure, patrols, drag, tracks, stacks, hovering, interactive, title, time } = overlay;
   const { ui } = assets.palette;
   const { width, height, scale } = t;
   const w = Math.round(width * devicePixelRatio), h = Math.round(height * devicePixelRatio);
@@ -574,6 +592,22 @@ export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
       caption(ctx, label, best.x + 3, best.y + 12, color, 11, ui.ocean);
       meetingObstacles.push(best);
     }
+  }
+  for (const id of selected) {
+    const unit = flights[id] ?? bases[id] ?? tracks.contacts.find(c => c.id === id);
+    const loss = lossMarker(unit);
+    if (!loss) continue;
+    const p = t.to(loss.pos);
+    if (!inside(p, t)) continue;
+    ring(ctx, p, 9, ink);
+    line(ctx, [{ x: p.x - 4, y: p.y - 4 }, { x: p.x + 4, y: p.y + 4 }], ink);
+    line(ctx, [{ x: p.x - 4, y: p.y + 4 }, { x: p.x + 4, y: p.y - 4 }], ink);
+    const label = title(unit) + " · " + tr(loss.status, time(loss.at));
+    ctx.save();
+    ctx.font = "600 12px system-ui";
+    const x = Math.max(4, Math.min(p.x + 13, width - ctx.measureText(label).width - 4));
+    caption(ctx, label, x, Math.max(15, p.y - 9), ink, 12, ui.ocean);
+    ctx.restore();
   }
   const preview = active ? active.stack.members.find(s => s.unit.id === active.preview) :
     interactive && hovering && hitAt(faces, hovering);

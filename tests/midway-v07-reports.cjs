@@ -230,6 +230,93 @@ for (const side of ["jp", "us"]) test(side + " radar, provisional silhouette, id
   assert.ok(requests.every(r => !/Local|chat|orden|confusion|randomState/.test(r)));
 });
 
+test("Japanese contacts show a Midway card and plot confirmed losses at the reported position and time", async t => {
+  const { createHmac } = require("node:crypto");
+  const { createMapPreview } = require("../server/adapters/midway-1942/simulation.cjs");
+  const { projectCounters, projectClassifications } = require("../server/adapters/midway-1942/counters.cjs");
+  const { serverOperations } = require("../scripts/measure-midway-rooms.cjs");
+  const preview = createMapPreview(process.env.LIBRARY_DIR);
+  const M = preview.engine;
+  const state = M.create({ human: "jp", computerSide: "us" });
+  M.start(state);
+  state.time = 90;
+  const lostPosition = { x: 162, y: 121 };
+  const wildcat = contact(1, { kind: "air", label: "F4F Wildcat", unitType: "wildcat", number: 4,
+    eliminated: true, live: false, seen: 79, assessedAt: 85, lostAt: 84, lostPosition });
+  const enterprise = contact(2, { label: "Enterprise", unitType: "carrier", source: "visual", seen: 89,
+    lostAt: 84, lostPosition });
+  const buffalo = contact(3, { kind: "air", label: "F2A Buffalo", unitType: "buffalo", number: 3,
+    eliminated: true, live: false, seen: 80 });
+  for (const c of [wildcat, enterprise, buffalo]) state.intel.jp[c.id] = c;
+  const visible = serverOperations().visible(() => preview, projectCounters, projectClassifications, createHmac);
+  const room = { state, mode: "ai", secret: "local" };
+  const jp = visible(room, "jp");
+  const contacts = Object.values(jp.intel.jp);
+  const [confirmed, active, legacy] = contacts;
+  assert.deepEqual(confirmed.lostPosition, lostPosition);
+  assert.equal(confirmed.lostAt, 84);
+  assert.equal(active.lostPosition, undefined);
+  assert.equal(active.lostAt, undefined);
+  assert.equal(legacy.lostPosition, undefined);
+  assert.ok(Object.values(visible(room, "us").intel.us).every(c => c.lostPosition == null));
+
+  const { page, paint } = await mount(t);
+  const model = play("jp");
+  Object.assign(model.scenario, { version: 6, rulesVersion: 5 });
+  Object.assign(model, { mode: "ai", definition: preview.definition, map: M.MAP, zone: M.ZONES.jp,
+    bases: jp.bases, flights: jp.flights, contacts, midwayIntel: jp.midwayIntel, coordinated: jp.coordinated });
+  model.clock.time = jp.time;
+  await page.evaluate(() => {
+    const ctx = document.getElementById("map").getContext("2d");
+    const { strokeRect, arc, fillText } = ctx;
+    ctx.strokeRect = function(x, y, w, h) {
+      window.lossDraw = { frame: { x, y, w, h }, marks: [], captions: [] };
+      return strokeRect.apply(this, arguments);
+    };
+    ctx.arc = function(x, y, radius) {
+      if (radius === 9) window.lossDraw?.marks.push({ x, y });
+      return arc.apply(this, arguments);
+    };
+    ctx.fillText = function(label) {
+      if (label.includes("Wildcat") || label.includes("Buffalo")) window.lossDraw?.captions.push(label);
+      return fillText.apply(this, arguments);
+    };
+  });
+  await paint(model);
+  await page.selectOption("#language", "es");
+  await page.click("#tab-contacts");
+  const island = page.getByRole("button", { name: "Midway", exact: true });
+  const card = island.locator(".roster-card");
+  const box = await card.boundingBox();
+  assert.equal(box.width, box.height);
+  assert.ok(box.width > 0);
+  assert.equal(await card.locator("svg path:not(.icon-detail)").count(), 1);
+  assert.deepEqual(await page.locator("#contacts .contact strong").allTextContents(),
+    ["Enterprise", "F4F Wildcat 4", "F2A Buffalo 3"]);
+
+  const lossRow = page.locator("#contacts .contact").filter({ hasText: "F4F Wildcat 4" });
+  const status = lossRow.getByText("Eliminado", { exact: true });
+  assert.equal(await status.evaluate(el => getComputedStyle(el).color), "rgb(255, 141, 141)");
+  await lossRow.click();
+  assert.ok(await page.locator("#note-contact").isHidden());
+  const { frame, marks, captions } = await page.evaluate(() => lossDraw);
+  assert.deepEqual(captions, ["F4F Wildcat 4 · Eliminado · 05:54"]);
+  assert.equal(marks.length, 1);
+  assert.ok(Math.abs(marks[0].x - (frame.x + lostPosition.x * frame.w / M.MAP.width)) < .01);
+  assert.ok(Math.abs(marks[0].y - (frame.y + lostPosition.y * frame.h / M.MAP.height)) < .01);
+
+  await island.click();
+  await paint(model);
+  assert.equal(await island.getAttribute("aria-pressed"), "true");
+  assert.equal(await page.textContent("#contact-name"), "Midway");
+  assert.deepEqual(await page.evaluate(() => lossDraw.captions), []);
+  await page.locator("#contacts .contact").filter({ hasText: "F2A Buffalo 3" }).click();
+  assert.deepEqual(await page.evaluate(() => lossDraw.captions),
+    ["F2A Buffalo 3 · Última posición conocida · 05:50"]);
+  await page.click("#toggle-map-notes");
+  assert.ok(await page.locator("#place-map-note").isVisible());
+});
+
 test("opt-in WAV, group sightings, duplicate and reconnect baselines, replay and waiting", async t => {
   const { page, paint, requests } = await mount(t);
   const seat = play(), alarm = page.locator("#detection-alarm");
