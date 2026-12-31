@@ -223,11 +223,7 @@ canvas.placing-note, canvas.aiming { cursor: crosshair }
 .aircraft-guide > * { flex: none }
 .map-tool-buttons { align-items: flex-end }
 .map-tool-buttons button { display: grid; place-items: center; padding: .22rem; min-width: 28px }
-#measure-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem; font-size: .75rem }
-#measure-form strong, #measure-result { grid-column: 1 / -1 }
-#measure-form label, #measure-form input { display: block; min-width: 0; width: 100% }
-#measure-form input { padding: .2rem }
-#measure-form button { padding: .3rem; font-size: .75rem }
+#measure-result { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 #unit-actions { padding: .4rem; gap: .32rem }
 .selection-heading { align-items: start; margin: 0 }
 #close-selection { padding: .08rem .36rem }

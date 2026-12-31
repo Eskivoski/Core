@@ -1,4 +1,4 @@
-import { createCamera, distance, inside, zoomStep } from "./camera.js";
+import { compassBearing, createCamera, distance, inside, zoomStep } from "./camera.js";
 import { hitAt, paintChart, symbolId } from "./chart.js";
 import { createOrders } from "./orders.js";
 import { createDeployment } from "./deployment.js";
@@ -7,7 +7,7 @@ import { createStacks } from "./stacks.js";
 
 export function createChart({ byId, listen, model, selected, select, time, tr, assets, profile, port, tracks, title, icon, node, current, name, finishSelection, chartChanged }) {
   const canvas = byId("map"), camera = createCamera(canvas);
-  const measureForm = byId("measure-form"), measureResult = byId("measure-result");
+  const measureResult = byId("measure-result");
   let sprites = [], pointer, measure, drag, focus, hovering;
   const shared = { byId, listen, model, time, tr, paint };
   const notes = createNotes({ ...shared, ui: assets.palette.ui, chartChanged });
@@ -19,7 +19,7 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     if (!pointer) return;
     const { id, ruler } = pointer;
     pointer = drag = null;
-    if (ruler) { measure = null; showMeasure(); }
+    if (ruler) measure = null;
     canvas.classList.remove("panning");
     if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
   }
@@ -30,10 +30,12 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     const t = camera.projection();
     canvas.classList.toggle("aiming", setup.aiming || orders.aiming);
     const cursor = hovering && inside(hovering, t) ? t.from(hovering) : null;
+    const rulerLabel = measure ? measurementLabel(...measure) : "";
+    if (!pointer?.ruler && measureResult.textContent !== rulerLabel) measureResult.textContent = rulerLabel;
     sprites = paintChart(canvas, t, seat, assets, selected,
       { measure, drag, patrols: setup.patrols, search: setup.search, ...orders.overlay(cursor), profile, title,
         tracks: tracks(), stacks, hovering, interactive: !pointer?.moved && !pointer?.ruler &&
-          !setup.aiming && !notes.editing }, tr);
+          !setup.aiming && !notes.editing, rulerLabel }, tr);
     notes.draw(canvas.getContext("2d"), t);
   }
   function sync(unit) {
@@ -44,33 +46,16 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     orders.sync();
     focus = setup.position(unit);
     notes.localize();
-    for (const input of measureForm.querySelectorAll("input")) {
-      input.max = input.name.startsWith("x") ? model().map.width : model().map.height;
-    }
-    showMeasure();
     paint();
   }
 
-  function showMeasure() {
-    const value = measure && new Intl.NumberFormat(document.documentElement.lang,
-      { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(distance(...measure));
-    measureResult.textContent = measure ? tr("measureResult", value) : "";
+  function measurementLabel(from, to) {
+    const value = new Intl.NumberFormat(document.documentElement.lang,
+      { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(distance(from, to));
+    const length = tr("mapScale", value);
+    const bearing = compassBearing(from, to);
+    return bearing === null ? length : length + " · " + tr("measureBearing", String(bearing).padStart(3, "0"));
   }
-  listen(measureForm, "submit", event => {
-    event.preventDefault();
-    const inputs = measureForm.elements;
-    cancelPointer();
-    measure = [{ x: inputs.x1.valueAsNumber, y: inputs.y1.valueAsNumber },
-      { x: inputs.x2.valueAsNumber, y: inputs.y2.valueAsNumber }];
-    showMeasure();
-    paint();
-  });
-  listen(byId("measure-clear"), "click", () => {
-    measure = null;
-    measureForm.reset();
-    showMeasure();
-    paint();
-  });
 
   for (const [id, factor] of [["zoom-in", zoomStep], ["zoom-out", 1 / zoomStep]]) {
     listen(byId(id), "click", () => {
@@ -176,7 +161,6 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     const { opened, moved, ruler, hit: startedOn, aiming } = pointer;
     pointer = null;
     canvas.classList.remove("panning");
-    if (ruler) showMeasure();
     if (drag) {
       const drop = drag;
       drag = null;
@@ -213,7 +197,7 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
     if (pointer) cancelPointer();
     else if (stacks.dismiss() || notes.dismiss() || setup.cancel() || orders.cancel()) return;
-    else { measure = null; showMeasure(); }
+    else measure = null;
     paint();
   });
   return {
@@ -223,8 +207,7 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     reset() {
       cancelPointer();
       measure = focus = hovering = null;
-      measureForm.reset();
-      showMeasure();
+      measureResult.textContent = "";
       camera.reset();
       setup.reset();
       orders.reset();

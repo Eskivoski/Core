@@ -12,6 +12,21 @@ const sizes = [[390, 844], [390, 500], [849, 768], [850, 768], [1024, 768],
   [1119, 768], [1120, 768], [1440, 900], [1920, 1080]];
 const languages = ["en", "es", "de", "zh-CN", "pt-BR"];
 
+test("chart bearings are clockwise from north and have exact reciprocals after rounding", async () => {
+  const { compassBearing } = await import("../interface/web/v07/camera.js");
+  const origin = { x: 0, y: 0 };
+  for (const [end, expected] of [
+    [{ x: 0, y: -1 }, 0], [{ x: 1, y: 0 }, 90], [{ x: 0, y: 1 }, 180], [{ x: -1, y: 0 }, 270],
+    [{ x: -.001, y: -1 }, 0], [{ x: 30, y: 40 }, 143]
+  ]) {
+    assert.equal(compassBearing(origin, end), expected);
+    assert.equal(compassBearing(end, origin), (expected + 180) % 360);
+  }
+  const halfDegree = { x: Math.tan(Math.PI / 360), y: -1 };
+  assert.equal(compassBearing(halfDegree, origin), (compassBearing(origin, halfDegree) + 180) % 360);
+  assert.equal(compassBearing(origin, origin), null);
+});
+
 test("board translations have all five values and matching placeholders", async () => {
   const { labels } = await import("../interface/web/v07/labels.js");
   const { reportLabels } = await import("../interface/web/v07/report-labels.js");
@@ -61,6 +76,7 @@ test("setup, play and final controls and reference dialogs across languages and 
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(origin + "/index.html");
+  assert.equal(await page.locator("#toggle-measure, #measure-form").count(), 0);
   await page.evaluate(async () => { window.board = await (await import("./board.js")).createBoard("./midway-v07-assets/"); });
   const fixtures = process.env.M07_BOARD_FIXTURES;
   assert.ok(fixtures, "M07_BOARD_FIXTURES must point to detached protocol models");
@@ -73,7 +89,7 @@ test("setup, play and final controls and reference dialogs across languages and 
         await page.selectOption("#language", language);
         const context = `${phase} ${width}x${height} ${language}`;
         assert.ok((await page.textContent("#clock")).trim(), context + " clock");
-        for (const id of ["clock", "map", "toggle-aircraft-guide", "toggle-measure"]) {
+        for (const id of ["clock", "map", "toggle-aircraft-guide"]) {
           assert.ok((await page.locator("#" + id).getAttribute("aria-label"))?.trim(), context + " accessible name " + id);
         }
         for (const id of ["open-help", "open-controls"]) {
@@ -128,27 +144,6 @@ test("setup, play and final controls and reference dialogs across languages and 
         assert.ok(await page.locator("#aircraft-guide-list li").count() >= 16, context + " guide entries");
         await page.locator("#toggle-aircraft-guide").click();
         assert.ok(await page.locator("#aircraft-guide-list").isHidden(), context + " guide closed");
-        await page.locator("#toggle-measure").focus();
-        await page.keyboard.press("Enter");
-        assert.ok(await page.locator("#measure-form").isVisible(), context + " measurement form");
-        for (const [name, value] of [["x1", "0"], ["y1", "0"], ["x2", "3"], ["y2", "4"]]) {
-          const input = page.locator(`#measure-form [name=${name}]`);
-          assert.match(await input.ariaSnapshot(), /spinbutton "[^"]+"/, context + " accessible input " + name);
-          await input.fill(value);
-        }
-        await page.locator("#measure-form button[type=submit]").focus();
-        await page.keyboard.press("Enter");
-        assert.match(await page.locator("#measure-result").innerText(), /5[.,]0/, context + " measurement");
-        const x2 = page.locator("#measure-form [name=x2]");
-        const max = Number(await x2.getAttribute("max"));
-        await x2.fill(String(max + 1));
-        assert.ok(await x2.evaluate(el => !el.validity.valid), context + " invalid coordinate");
-        await x2.press("Enter");
-        assert.match(await page.locator("#measure-result").innerText(), /5[.,]0/, context + " invalid measurement ignored");
-        await page.locator("#measure-clear").focus();
-        await page.keyboard.press("Enter");
-        assert.equal(await page.locator("#measure-result").textContent(), "", context + " measurement clear");
-        await page.locator("#toggle-measure").click();
       }
     }
   }
