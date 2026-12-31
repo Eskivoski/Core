@@ -372,14 +372,30 @@ async function notesTest(page, model, engine) {
   const { frame } = await measure(page);
   const to = p => pixel(frame, model.map, p);
   const a = { x: 60, y: 120 }, b = { x: 90, y: 160 };
+  const result = () => page.evaluate(() => paint.labels.find(l => l.text.includes(" · Rumbo "))?.text);
   await gesture(page, to(a), to(b), { button: "right", exact: true });
-  const result = () => page.evaluate(() => paint.labels.some(l => l.text === "50,0 mn"));
   assert.equal(engine.distance(a, b), 50);
-  assert.ok(await result());
+  assert.equal(await result(), "50,0 mn · Rumbo 143°");
+  assert.equal(await page.textContent("#measure-result"), await result());
+  await gesture(page, to(b), to(a), { button: "right", exact: true });
+  assert.equal(await result(), "50,0 mn · Rumbo 323°");
+  assert.equal(await page.textContent("#measure-result"), await result());
+
+  // Real pointer input is rounded to screen pixels. Its distance may differ
+  // from 50.0 NM, but reversing the same screen points must give a reciprocal.
+  await gesture(page, to(a), to(b), { button: "right" });
+  const [, forwardDistance, forwardBearing] = (await result()).match(/^(.+) · Rumbo (\d{3})°$/);
+  await gesture(page, to(b), to(a), { button: "right" });
+  const [, reverseDistance, reverseBearing] = (await result()).match(/^(.+) · Rumbo (\d{3})°$/);
+  assert.equal(reverseDistance, forwardDistance);
+  assert.equal(Number(reverseBearing), (Number(forwardBearing) + 180) % 360);
+
   await page.keyboard.press("Escape");
-  assert.ok(!await result());
+  assert.equal(await result(), undefined);
+  assert.equal(await page.textContent("#measure-result"), "");
   await gesture(page, to(a), to(b), { button: "right", cancel: "pointercancel" });
-  assert.ok(!await result());
+  assert.equal(await result(), undefined);
+  assert.equal(await page.textContent("#measure-result"), "");
   const secret = "<img onerror=alert(1)> private";
   await page.click("#toggle-map-notes");
   await page.click("#place-map-note");

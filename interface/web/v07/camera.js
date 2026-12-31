@@ -5,6 +5,15 @@ const maxZoom = 5 * Math.exp(.18 * 3);
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 export const inside = (p, size) => p.x >= 0 && p.x <= size.width && p.y >= 0 && p.y <= size.height;
 
+export function compassBearing(from, to) {
+  const east = to.x - from.x, north = from.y - to.y;
+  if (!east && !north) return null;
+  // Round the same half-circle in both directions so reciprocals differ by exactly 180°.
+  const reverse = east < 0 || (east === 0 && north < 0);
+  const angle = Math.atan2(reverse ? -east : east, reverse ? -north : north);
+  return (Math.round(angle * 180 / Math.PI) + (reverse ? 180 : 0)) % 360;
+}
+
 // Only absorb round-off at a map edge. Leave points outside for validation.
 function edge(n, limit) {
   const tolerance = 16 * Number.EPSILON * limit;

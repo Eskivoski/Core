@@ -622,11 +622,10 @@ export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
   if (measure) {
     const [a, b] = measure.map(t.to);
     line(ctx, [a, b], "#704725", [5, 4]);
-    const amount = new Intl.NumberFormat(document.documentElement.lang,
-      { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(distance(...measure));
+    const label = overlay.rulerLabel;
     ctx.font = "600 13px system-ui";
-    const x = Math.max(4, Math.min(width - ctx.measureText(nm(amount)).width - 4, (a.x + b.x) / 2 + 6));
-    caption(ctx, nm(amount), x, Math.max(15, (a.y + b.y) / 2 - 8), "#704725", 13, ui.ocean);
+    const x = Math.max(4, Math.min(width - ctx.measureText(label).width - 4, (a.x + b.x) / 2 + 6));
+    caption(ctx, label, x, Math.max(15, (a.y + b.y) / 2 - 8), "#704725", 13, ui.ocean);
   }
   return faces;
 }
