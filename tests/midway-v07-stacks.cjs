@@ -365,6 +365,27 @@ test("isolated v.07 stack gestures on detached private seats", async t => {
     assert.equal(await page.textContent("#selection-detail"), ships[0].name);
   });
 
+  await t.test("board regions keep accessible names and only the chart labels a hovered unit", async t => {
+    const model = load("jp");
+    model.phase = "play";
+    const ship = model.bases.akagi;
+    ship.pos = p(model.map.width * .6, model.map.height * .6);
+    const page = await mount(t, browser, origin, model);
+    await page.selectOption("#language", "es");
+
+    for (const selector of ["#map", "#pane-units", ".aircraft-guide", "#unit-actions"]) {
+      const region = page.locator(selector);
+      assert.ok(await region.getAttribute("aria-label"), selector);
+      assert.equal(await region.evaluate(el => el.closest("[title]") !== null), false, selector);
+    }
+
+    assert.equal((await trace(page)).preview, undefined);
+    await page.hover("#map", { position: await project(page, ship.pos) });
+    assert.equal((await trace(page)).preview?.text, ship.name);
+    await page.mouse.move(1, 1);
+    assert.equal((await trace(page)).preview, undefined);
+  });
+
   await t.test("naval chain, pan, zoom and old hit areas", async t => {
     const model = load("us");
     model.phase = "play";
