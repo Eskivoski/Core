@@ -538,6 +538,9 @@ export function paintChart(canvas, t, model, assets, selected, overlay, tr) {
     const size = scout && active && marks.length > 1 ? marker * .82 : marker;
     const scale = airScale(unit.type) * size * .75;
     for (const [index, e] of marks.entries()) {
+      if (active && Number.isFinite(e.navalDetectionRadius)) {
+        ring(ctx, t.to(e.pos), e.navalDetectionRadius * t.scale, "#496982", [4, 4]);
+      }
       const display = e.mapPos ?? tracks.positions.get(e) ?? e.pos;
       sprites.push({ unit, pos: e.pos, p: t.to(display), heading: e.heading, color: ui[unit.side],
         caption: active && marks.length === 1 ? overlay.profile(unit.type)?.label ?? unit.name.title : null,
