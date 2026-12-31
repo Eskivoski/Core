@@ -35,9 +35,9 @@ button:hover, select:hover { border-color: var(--teal) }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: -2px }
 button[aria-pressed=true], button[aria-expanded=true] {
   border-color: var(--teal);
-  color: var(--teal);
   background: #223e41;
 }
+button:where(:not([data-tone])):is([aria-pressed=true], [aria-expanded=true]) { color: var(--teal) }
 .primary { color: #102420; background: var(--teal); border-color: var(--teal); font-weight: 730 }
 [aria-disabled=true], input[readonly] { cursor: default }
 button[aria-disabled=true]:not(.primary) { color: var(--muted) }
@@ -88,7 +88,7 @@ main {
 #log li:not([data-tone]) { color: var(--muted) }
 #log li { border-top: 1px solid #283940; padding: .32rem .08rem; line-height: 1.4; font-size: .82rem; overflow-wrap: anywhere }
 #log time { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: .28rem }
-#log button { text-align: start; padding: 0; background: none; border: 0; line-height: inherit }
+#log button { color: inherit; text-align: start; padding: 0; background: none; border: 0; line-height: inherit }
 #log button:hover time { text-decoration: underline }
 #urgent-report, #contact-detail { font-size: .8rem; overflow: auto; overflow-wrap: anywhere; padding: .35rem; border-inline-start: 3px solid var(--gold); margin-bottom: .35rem }
 #urgent-report { flex-shrink: 0; max-height: 10rem; color: var(--gold) }

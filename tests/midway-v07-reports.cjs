@@ -102,6 +102,43 @@ test("a long log leaves both urgent actions visible and reachable by keyboard", 
   assert.equal(await page.evaluate(() => document.activeElement.id), "log");
 });
 
+test("enemy reports and the active enemy filter retain their category color", async t => {
+  const { page, paint } = await mount(t);
+  const seat = play("jp");
+  seat.events = [
+    { key: "evShipRadar", args: [{ kind: "naval" }], time: 32, position: { x: 65, y: 80 } },
+    { key: "evShipRadar", args: [{ kind: "naval" }], time: 31 },
+    { key: "evStart", time: 0, args: [] }
+  ];
+  await paint(seat);
+  await page.selectOption("#language", "es");
+
+  const toggle = page.locator("#toggle-report-filters");
+  const enemy = page.locator('#report-filters [data-tone="notice"]');
+  const notices = page.locator('#log li[data-tone="notice"]');
+  const textColor = locator => locator.evaluate(el => getComputedStyle(el).color);
+  const noticeColor = await textColor(notices.nth(1));
+  assert.notEqual(noticeColor, await textColor(toggle));
+  assert.equal(await textColor(notices.first().locator("button")), noticeColor);
+
+  await toggle.click();
+  assert.equal(await textColor(enemy), noticeColor);
+  await enemy.click();
+  assert.equal(await enemy.getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator("#log li").count(), 2);
+  assert.equal(await textColor(enemy), noticeColor);
+  assert.equal(await textColor(toggle), noticeColor);
+  assert.equal(await textColor(notices.first().locator("button")), noticeColor);
+
+  await toggle.click();
+  assert.equal(await textColor(toggle), noticeColor);
+  await toggle.click();
+  await enemy.click();
+  assert.equal(await enemy.getAttribute("aria-pressed"), "false");
+  assert.equal(await textColor(enemy), noticeColor);
+  assert.equal(await page.locator("#log li").count(), 3);
+});
+
 test("private reports filter tones, locate friendly units, honor the 12-minute boundary and retain dismissal", async t => {
   const { page, paint, requests } = await mount(t);
   const seat = play();

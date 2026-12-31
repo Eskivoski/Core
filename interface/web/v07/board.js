@@ -362,8 +362,9 @@ export async function createBoard(assetBase, { chartPort, definition, chartChang
     document.documentElement.lang = lang;
     for (const item of all("[data-text]")) item.textContent = tr(item.dataset.text);
     for (const item of all("[data-label]")) {
-      item.title = tr(item.dataset.label);
-      item.setAttribute("aria-label", item.title);
+      const label = tr(item.dataset.label);
+      item.setAttribute("aria-label", label);
+      if (item.matches("button, input, select")) item.title = label;
     }
     const { phase, side, clock, results } = model;
     byId("clock").textContent = time(clock.time);
