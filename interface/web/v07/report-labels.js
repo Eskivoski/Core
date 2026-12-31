@@ -15,6 +15,7 @@ export const reportLabels = {
   detectionAlarmForSide: ["Detection alarm · {0}", "Alarma de detección · {0}", "Ortungsalarm · {0}", "侦测警报 · {0}", "Alarme de detecção · {0}"],
   dismissUrgent: ["Dismiss alert", "Cerrar aviso", "Meldung schließen", "关闭警报", "Dispensar alerta"],
   eliminatedContact: ["Eliminated", "Eliminado", "Ausgeschaltet", "已消灭", "Eliminado"],
+  eliminatedAt: ["Eliminated · {0}", "Eliminado · {0}", "Ausgeschaltet · {0}", "已消灭 · {0}", "Eliminado · {0}"],
   estimatedInstallations: ["Facilities (estimated): {0}%", "Instalaciones (estimación): {0} %", "Anlagen (geschätzt): {0} %", "设施（估计）：{0}%", "Instalações (estimativa): {0}%"],
   evBaseDestroyed: ["The base at {0} has been destroyed.", "La base de {0} ha sido destruida.", "Die Basis auf {0} wurde zerstört.", "{0} 的基地已被摧毁。", "A base em {0} foi destruída."],
   evCancelContact: ["{0} aborts launch. Contact lost.", "{0} cancela el despegue. El contacto ya no está disponible.", "{0} bricht den Start ab. Kontakt verloren.", "{0} 取消起飞。已失去接触。", "{0} cancela a decolagem. Contato perdido."],

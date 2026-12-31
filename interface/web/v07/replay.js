@@ -66,7 +66,9 @@ function validateFrame(frame, previous, v07) {
   for (const side of sides) {
     const contacts = frame.contacts?.[side];
     check(list(contacts, 1024) && contacts.every(c => id(c?.id) && ["air", "naval"].includes(c.kind) &&
-      point(c.pos) && (c.mapPos == null || point(c.mapPos)) && tick(c.seen) && c.seen <= frame.time &&
+      point(c.pos) && (c.mapPos == null || point(c.mapPos)) &&
+      (c.lostPosition == null || point(c.lostPosition)) && tick(c.seen) && c.seen <= frame.time &&
+      (c.lostAt == null || tick(c.lostAt) && c.lostAt <= frame.time) &&
       optionalNumbers(c, ["heading", "number", "assessedAt", "sunkAt", "observedLosses"]) &&
       (c.damage == null || text(c.damage)) && (c.source == null || text(c.source)) &&
       (c.observedClass == null || ["carrier", "cruiser", "vessel"].includes(c.observedClass)) &&
@@ -106,7 +108,7 @@ export function validateReplay(data) {
 
 const contactFields = ["id", "kind", "pos", "mapPos", "label", "source", "seen", "live", "unitType",
   "observedClass", "heading", "number", "damage", "closed", "assessedAt", "sunk", "sunkAt", "eliminated",
-  "observedLosses", "airGroup"];
+  "observedLosses", "airGroup", "lostAt", "lostPosition"];
 const shipFields = ["id", "side", "name", "kind", "island", "pos", "heading", "route", "hp", "deck",
   "installations", "runways", "disabledUntil", "lostAt", "capacity", "capacityUnit", "aboard"];
 const groupFields = ["id", "side", "name", "type", "base", "origin", "home", "count", "initial", "state",

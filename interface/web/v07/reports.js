@@ -29,11 +29,11 @@ export function reportedClass(c) {
     (["carrier", "cruiser"].includes(c.observedClass) ? c.observedClass : null) : null;
 }
 
-export function createReports({ byId, node, listen, model, tr, name, title, time, chart, select }) {
+export function createReports({ byId, node, listen, model, tr, name, title, time, chart, select, selectIsland }) {
   const filters = byId("report-filters"), toggle = byId("toggle-report-filters");
   const log = byId("log"), banner = byId("urgent-report"), locate = byId("urgent-locate");
   const detail = byId("contact-detail"), island = byId("midway-report");
-  let filter, dismissed, latest, fixed, marked, previous;
+  let filter, dismissed, latest, previous;
 
   function render() {
     const seat = model();
@@ -125,15 +125,16 @@ export function createReports({ byId, node, listen, model, tr, name, title, time
   }
   function inspect(unit) {
     const seat = model(), intel = seat.midwayIntel;
-    if (unit?.id !== marked) fixed = false;
-    marked = unit?.id;
-    const c = !fixed && seat.contacts.includes(unit) ? unit : null;
+    const fixed = !!unit && unit === seat.bases.midway;
+    const c = seat.contacts.includes(unit) ? unit : null;
     island.hidden = seat.phase === "setup" || !seat.bases.midway;
-    island.textContent = seat.bases.midway?.name ?? "";
+    const islandName = seat.bases.midway?.name ?? "";
+    byId("midway-card-name").textContent = islandName;
+    byId("midway-contact-name").textContent = islandName;
     island.setAttribute("aria-pressed", fixed);
     detail.hidden = !fixed && !c;
     const note = byId("note-contact");
-    note.hidden = !c?.pos || seat.replay || c.live || !(c.kind === "naval" || c.eliminated);
+    note.hidden = !c?.pos || seat.replay || c.live || c.kind !== "naval" || c.sunk || c.eliminated;
     note.onclick = note.hidden ? null : () => chart.note(c.pos);
     let assessment, at;
     if (fixed) {
@@ -149,20 +150,16 @@ export function createReports({ byId, node, listen, model, tr, name, title, time
       assessment = estimate(c);
       if (!c.sunk) at = c.assessedAt;
     }
-    byId("contact-name").textContent = fixed ? island.textContent : c ? title(c) : "";
+    byId("contact-name").textContent = fixed ? islandName : c ? title(c) : "";
     byId("contact-assessment").textContent = (assessment ?? "") +
       (at != null ? " · " + tr("assessmentTime", time(at)) : "");
   }
   listen(island, "click", () => {
     const midway = model().bases.midway;
-    if (chart.target(midway)) return;
-    fixed = !fixed;
-    inspect(model().contacts.find(c => c.id === marked) ?? model().bases[marked] ?? model().flights[marked]);
-    if (fixed) chart.locate(midway.pos);
+    if (midway && !chart.target(midway)) selectIsland(midway);
   });
   return { render, inspect, status, reset() {
-    filter = dismissed = latest = marked = previous = null;
-    fixed = false;
+    filter = dismissed = latest = previous = null;
     log.scrollTop = 0;
   } };
 }

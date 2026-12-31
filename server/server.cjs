@@ -519,6 +519,7 @@ function visibleState(room, side) {
     return [id, { ...fields(c, ["kind", "pos", "label", "source", "seen", "live", "velocity", "unitType",
       "observedClass", "heading", "number", "maxSpeed", "damage", "closed", "assessedAt", "sunk", "sunkAt",
       "eliminated", "observedLosses", "initialCount"]),
+      ...(c.eliminated && fields(c, ["lostAt", "lostPosition"])),
       ...(preview && c.source === "visual" && c.kind === "air" ? fields(c, ["observedLevel"]) : {}),
       airGroup: c.airGroup ? contactId(room, side, "group:" + c.airGroup) : undefined, id }];
   });

@@ -31,7 +31,7 @@ export function createChart({ byId, listen, model, selected, select, time, tr, a
     canvas.classList.toggle("aiming", setup.aiming || orders.aiming);
     const cursor = hovering && inside(hovering, t) ? t.from(hovering) : null;
     sprites = paintChart(canvas, t, seat, assets, selected,
-      { measure, drag, patrols: setup.patrols, search: setup.search, ...orders.overlay(cursor), profile, title,
+      { measure, drag, patrols: setup.patrols, search: setup.search, ...orders.overlay(cursor), profile, title, time,
         tracks: tracks(), stacks, hovering, interactive: !pointer?.moved && !pointer?.ruler &&
           !setup.aiming && !notes.editing }, tr);
     notes.draw(canvas.getContext("2d"), t);

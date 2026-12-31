@@ -135,6 +135,9 @@ test("only completed, compatible recordings open, with reports cut at the select
   advance(r, 1);
   const seat = { ...r, roomId: r.id, game: r.state };
   const live = replayPayload(ops, { context }, r);
+  const loss = { id: "observed-loss", kind: "air", pos: { x: 100, y: 80 }, seen: .25,
+    live: false, eliminated: true, lostAt: .75, lostPosition: { x: 110, y: 85 } };
+  live.frames[1].contacts.jp.push(loss);
   assert.throws(() => completedReplay(live, seat));
   const end = { ...seat, game: { ...r.state, phase: "end", results: { winner: "draw", jp: 21, us: 20 } } };
   const file = completedReplay(live, end);
@@ -146,6 +149,8 @@ test("only completed, compatible recordings open, with reports cut at the select
     x => x.frames[1].ships.pop(), x => x.frames[1].ships[1].pos.x = Infinity,
     x => x.frames[0].flights[0].id = "__proto__", x => x.frames[1].flights[0].type = "unknown",
     x => x.frames[1].flights[0].airborne.push({}), x => x.frames[1].contacts.jp = null,
+    x => x.frames[1].contacts.jp.at(-1).lostAt = 2,
+    x => x.frames[1].contacts.jp.at(-1).lostPosition = { x: 110 },
     x => x.reports[0].side = "all", x => x.reports[0].time = 10, x => x.reports[0].args = null
   ]) {
     const bad = structuredClone(file);
@@ -160,6 +165,10 @@ test("only completed, compatible recordings open, with reports cut at the select
   assert.equal(us.midwayIntel, null);
   assert.equal(us.bases.kaga, undefined);
   assert.ok(us.events.every(e => e.side === "us" && e.time === 0));
+  const confirmed = projectReplay(file, 1, "jp", 2).contacts.at(-1);
+  assert.equal(confirmed.lostAt, loss.lostAt);
+  assert.deepEqual(confirmed.lostPosition, loss.lostPosition);
+  assert.ok(projectReplay(file, 1, "us", 2).contacts.every(c => c.lostAt == null));
   assert.equal(projectReplay(file, 1, "all", 3).events.length, file.reports.length);
 });
 

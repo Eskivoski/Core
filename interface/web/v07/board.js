@@ -1,5 +1,5 @@
 import { languages, labels } from "./labels.js";
-import { symbolId, shipLabel, resolveIcon, projectTracks } from "./chart.js";
+import { symbolId, shipLabel, resolveIcon, projectTracks, lossMarker } from "./chart.js";
 import { createGuide, rosterStatus } from "./cards.js";
 import { createChart } from "./map-events.js";
 import { createReports, reportedClass } from "./reports.js";
@@ -57,9 +57,8 @@ export async function createBoard(assetBase, { chartPort, definition, chartChang
   const profile = type => config()?.types[type];
   const ownBases = () => Object.values(model.bases).filter(b => model.side === "all" || b.side === model.side);
   const flights = () => Object.values(model.flights);
-  const entries = () => [...ownBases(), ...flights(), ...tracks.contacts];
-  const current = () => [...selected].map(id =>
-    model.flights[id] ?? model.bases[id] ?? tracks.contacts.find(c => c.id === id)).filter(Boolean);
+  const unitById = id => model.flights[id] ?? model.bases[id] ?? tracks.contacts.find(c => c.id === id);
+  const current = () => [...selected].map(unitById).filter(Boolean);
 
   function icon(type) {
     const symbol = resolveIcon(assets, type);
@@ -107,6 +106,7 @@ export async function createBoard(assetBase, { chartPort, definition, chartChang
     image.src = new URL(assets.files[assets.flags[flag.dataset.faction]].href, root);
     flag.prepend(image);
   }
+  byId("midway-card-name").after(icon("ww2-pacific.midway"));
   const guide = createGuide({ byId, node, assets, root, tr, icon, listen, profile });
 
   function name(value) {
@@ -144,6 +144,8 @@ export async function createBoard(assetBase, { chartPort, definition, chartChang
     byId(contact ? "tab-contacts" : "tab-units").click();
     if (toggle) selection();
     else roster();
+    const loss = remove ? null : lossMarker(unit);
+    if (loss) chart.locate(loss.pos);
   }
 
   const chart = createChart({
@@ -163,6 +165,13 @@ export async function createBoard(assetBase, { chartPort, definition, chartChang
   const alarm = createAlarm({ button: byId("detection-alarm"), listen, tr, assets, root });
   const chat = createChat({ byId, node, listen, port: chartPort, tr });
   const reports = createReports({ byId, node, listen, model: () => model, tr, name, title, time, chart,
+    selectIsland(unit) {
+      const active = selected.has(unit.id);
+      selected.clear();
+      if (!active) selected.add(unit.id);
+      selection();
+      if (!active) chart.locate(unit.pos);
+    },
     select(unit) {
       if (chart.aiming) return;
       selected.clear();
@@ -229,8 +238,9 @@ export async function createBoard(assetBase, { chartPort, definition, chartChang
       footer = unit.number;
     }
     card.append(node("span", code), icon(symbolId(unit)), node("span", footer));
-    const copy = node("span");
-    copy.append(node("strong", title(unit)), node("small", detail));
+    const copy = node("span"), status = node("small", detail);
+    if (kind === "contact" && (unit.eliminated || unit.sunk)) status.dataset.tone = "loss";
+    copy.append(node("strong", title(unit)), status);
     button.append(card, copy);
     button.onclick = event => choose(unit, event.shiftKey, true);
     return button;
@@ -334,7 +344,9 @@ export async function createBoard(assetBase, { chartPort, definition, chartChang
       fleet.replaceChildren(...rows);
       fleet.scrollTop = scroll;
     }
-    const contacts = tracks.contacts.map(c => unitButton(c, "contact", reports.status(c)));
+    const contacts = [...tracks.contacts]
+      .sort((a, b) => Number(!!(a.eliminated || a.sunk)) - Number(!!(b.eliminated || b.sunk)))
+      .map(c => unitButton(c, "contact", reports.status(c)));
     byId("contacts").replaceChildren(...(contacts.length ? contacts : [node("p", tr("noContacts"), "small")]));
     if (focused && !focus.isConnected) {
       const row = [...all("[data-unit]")].find(item => item.dataset.unit === focused);
@@ -468,7 +480,7 @@ export async function createBoard(assetBase, { chartPort, definition, chartChang
     alarm.snapshot(next);
     model = next;
     tracks = projectTracks(model, selected);
-    for (const id of selected) if (!entries().some(unit => unit.id === id)) selected.delete(id);
+    for (const id of selected) if (!unitById(id)) selected.delete(id);
     document.body.hidden = false;
     render();
   }
